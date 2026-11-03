@@ -1,6 +1,45 @@
 # Security release TODO
 
-Status on 2026-11-02: CLI 0.6.0 and 0.6.1 and most binding packages are public.
+## Publication closeout — November 3, 2026
+
+Package publication and coordinated advisory disclosure are complete. Bindings
+0.6.2 passed candidate `41411932831` from main
+`a3fcdbd9559ebed61557d5ac7d6ad102785100e4`. Publication resumed successfully
+after the crate-specific trusted publisher was corrected. Registry payloads
+and companion package trees were checked against the sealed candidate.
+Already-public versions and tags were preserved.
+
+The corrective `revault_secure_memory` 0.1.1 publication passed run
+`41545983359` from main `d249065dc3ea304af03c2742934d140bd34c9341`.
+A public Rust 0.6.2 consumer passed Lockbox and Vault lifecycles after updating
+that dependency. Fresh resolution selects 0.1.1; existing Cargo lockfiles may
+retain 0.1.0 and should run
+`cargo update -p revault_secure_memory --precise 0.1.1`.
+
+All eight advisories are public. CLI 0.6.0 and bindings 0.6.0/0.6.1/0.6.2
+GitHub release notes link to them and include the Rust update guidance.
+
+This closeout did not deploy a production server or verify its installed
+revision. RustSec submissions were not made. At the last binary-release check,
+the CLI 0.6.1 crate was public but its GitHub binary release was absent;
+verify that separate publication before claiming binary delivery.
+Issues #350 (intermittent Android startup) and #353 (publication provenance
+guard) remain follow-ups.
+
+Public advisory records:
+
+- [GHSA-6wg9-rg68-69v6](https://github.com/onepub-dev/reVault/security/advisories/GHSA-6wg9-rg68-69v6)
+- [GHSA-hm5c-7xh9-3wgc](https://github.com/onepub-dev/reVault/security/advisories/GHSA-hm5c-7xh9-3wgc)
+- [GHSA-xww5-725p-f6hc](https://github.com/onepub-dev/reVault/security/advisories/GHSA-xww5-725p-f6hc)
+- [GHSA-48j6-c3j4-83m3](https://github.com/onepub-dev/reVault/security/advisories/GHSA-48j6-c3j4-83m3)
+- [GHSA-7jxm-8453-75wf](https://github.com/onepub-dev/reVault/security/advisories/GHSA-7jxm-8453-75wf)
+- [GHSA-rgp7-g6f6-jx3f](https://github.com/onepub-dev/reVault/security/advisories/GHSA-rgp7-g6f6-jx3f)
+- [GHSA-gx4w-7f7m-jr43](https://github.com/onepub-dev/reVault/security/advisories/GHSA-gx4w-7f7m-jr43)
+- [GHSA-xcpq-38j3-f3wj](https://github.com/onepub-dev/reVault/security/advisories/GHSA-xcpq-38j3-f3wj)
+
+## Earlier checkpoints
+
+Historical status on 2026-11-02: CLI 0.6.0 and 0.6.1 and most binding packages are public.
 The first fixed Rust versions in the advisory mappings are also public and
 not yanked. All eight advisories remain private drafts pending coordinated
 closeout. Ruby 0.6.0 gems were empty; public 0.6.1 gems contain the validated
@@ -78,20 +117,20 @@ authorization. See the [October 25 review](history/security-release-review-2026-
 
 ## Publication and disclosure
 
-- [ ] With release authorization, publish the validated packages from `main`
-  to their applicable registries and verify that the exact versions and
-  artifacts are available. Deploy and verify the patched key server with
-  separate production deployment authorization.
-- [ ] Update all eight private GitHub advisories with accurate affected and
+- [x] Publish the validated packages from `main` and verify registry versions
+  and artifacts.
+- [ ] Verify the deployed key-server revision and any required remediation;
+  deployment requires separate production authorization.
+- [x] Update all eight GitHub advisories with accurate affected and
   patched package versions, impact, mitigations, and public release links.
   Include binding packages only where their published versions are affected.
-- [ ] Publish the advisories promptly after the fixes are available. Check that
+- [x] Publish the advisories promptly after the fixes are available. Check that
   the public records contain the correct package names and version ranges so
   dependency alerts can identify affected users. Request CVE identifiers only
   if useful; they are optional.
-- [ ] Publish the prepared changelogs and release notes with links to the
-  advisories. Make any necessary direct notice to users of the hosted key
-  server or other affected deployments.
+- [x] Publish the changelogs and release notes with advisory links.
+- [ ] Determine and arrange necessary notices to affected hosted users after
+  checking their deployed versions.
 - [ ] After public disclosure, consider RustSec submissions for qualifying
   crates, using the published GHSA identifiers as aliases. RustSec submissions
   are public; do not submit them while an advisory is still embargoed.
