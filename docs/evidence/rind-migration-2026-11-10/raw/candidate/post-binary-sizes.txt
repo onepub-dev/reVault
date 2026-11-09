@@ -1,0 +1,32 @@
+candidate binaries (original and stripped copy)
+target/rind-evidence/post-bin/lbx 23428584 bytes
+target/rind-evidence/post-bin/lbx.stripped 19738152 bytes
+30b070267f9a0b965ef518c2bd91423309f9d8e874877ba8090925ea7571f4a6  target/rind-evidence/post-bin/lbx
+1d3495ddd6f092c8d96d4e50a4b0e3f31b58f9dbecfe942d917828ebb7876583  target/rind-evidence/post-bin/lbx.stripped
+target/rind-evidence/post-bin/lbxv 23429320 bytes
+target/rind-evidence/post-bin/lbxv.stripped 19738152 bytes
+5962cb069b88c8101a1d07f9b56bcabb056a185820b961e79b54567a5063dccf  target/rind-evidence/post-bin/lbxv
+4755535cad20d49eb92fb3e6b435ff66ddb30880b586246b6b5e75519f9c09ce  target/rind-evidence/post-bin/lbxv.stripped
+target/rind-evidence/post-bin/lbxx 23428888 bytes
+target/rind-evidence/post-bin/lbxx.stripped 19738152 bytes
+1bdf398782e527878714174003a181116b2b7a9f77846508e99f5871ffcda0df  target/rind-evidence/post-bin/lbxx
+a87e828bd4e4c22c1b7a012118ee6beffc443bc0c1ea9b48c5b804026753fad5  target/rind-evidence/post-bin/lbxx.stripped
+target/rind-evidence/post-bin/lockbox 23431016 bytes
+target/rind-evidence/post-bin/lockbox.stripped 19738024 bytes
+9b971317efccd02111a25845183745de9dfa77b355720a35ec9593d7329aabfc  target/rind-evidence/post-bin/lockbox
+35391abb65ff80ea0d3465f42dc5de922adad6a3193738e93d6d8c9b473200d7  target/rind-evidence/post-bin/lockbox.stripped
+target/rind-evidence/post-bin/revault_key_server 11936320 bytes
+target/rind-evidence/post-bin/revault_key_server.stripped 9418552 bytes
+60b496a2f206fa6cc019e55bbe87b1f240866f8de6f8506f54df64c5e848d99a  target/rind-evidence/post-bin/revault_key_server
+b5c8de24d723747f829da87bf514abdbcbbb6006042663dbc6ac8e4eee36fa38  target/rind-evidence/post-bin/revault_key_server.stripped
+baseline originals
+target/rind-evidence/baseline-bin/lbx 22385336 bytes
+60ca239de59a3c4fd47b8753a36afbe552302f5e24af8c473d1ff31468ae81df  target/rind-evidence/baseline-bin/lbx
+target/rind-evidence/baseline-bin/lockbox 22387304 bytes
+747f97c401aeffc074f773637835b72a562f8bb18ae4bb19a4788f01da83f09e  target/rind-evidence/baseline-bin/lockbox
+target/rind-evidence/baseline-bin/lbx 22385336 bytes
+target/rind-evidence/baseline-bin-stripped/lbx.stripped 18729512 bytes
+bcd579f2a46ee568414a070992498423edb9da8caa0329d2fcf340fd56e7b3e4  target/rind-evidence/baseline-bin-stripped/lbx.stripped
+target/rind-evidence/baseline-bin/lockbox 22387304 bytes
+target/rind-evidence/baseline-bin-stripped/lockbox.stripped 18729512 bytes
+1ef08edd0b0903158328ee6cf01697950766c98224f3f9f453c2832a5edb5fbc  target/rind-evidence/baseline-bin-stripped/lockbox.stripped

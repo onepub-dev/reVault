@@ -22,6 +22,7 @@ use crate::crypto::strong_checksum;
 use crate::file_chunk::{CompressionFrameSegment, FileChunk, PendingFileChunk};
 use crate::file_format::decode_compression_frame_segment_payload_view;
 use crate::lockbox_path::LockboxPath;
+use crate::native_crypto::Sha256;
 use crate::node_kind::NodeKind;
 use crate::page::{PageObject, PageObjectKind, DEFAULT_PAGE_BYTES};
 use crate::page_buffer::{SensitiveBytes, ZeroizingBytes};
@@ -29,7 +30,6 @@ use crate::page_object_packer::PageObjectPacker;
 use crate::security::validate_permissions;
 use crate::toc_entry::TocEntry;
 use crate::{Error, Result, WorkloadProfile};
-use sha2::{Digest, Sha256};
 use zeroize::Zeroize;
 
 #[cfg(any(unix, windows))]
@@ -517,7 +517,7 @@ impl<State> Lockbox<State> {
                     "source file grew while it was imported".to_string(),
                 ));
             }
-            let digest = Sha256::digest(&data).into();
+            let digest = Sha256::digest(&data);
             self.add_file(destination, &data, replace)?;
             digest
         } else {
@@ -526,7 +526,7 @@ impl<State> Lockbox<State> {
                 hasher: Sha256::new(),
             };
             self.add_file_from_reader(destination, &mut reader, replace)?;
-            reader.hasher.finalize().into()
+            reader.hasher.finalize()
         };
         if &actual != expected_sha256 {
             return Err(Error::InvalidOperation(format!(
@@ -1177,7 +1177,7 @@ impl<State> Lockbox<State> {
                 .checked_add(segment.segment_len)
                 .ok_or(Error::CorruptRecord)?;
         }
-        let digest: [u8; 32] = hash.finalize().into();
+        let digest: [u8; 32] = hash.finalize();
         if position != chunk.compressed_len || digest != chunk.compression_frame_digest {
             return Err(Error::CorruptRecord);
         }

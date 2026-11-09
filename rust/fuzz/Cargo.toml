@@ -9,6 +9,10 @@ cargo-fuzz = true
 
 [workspace]
 
+# Keep aligned with the main workspace's upstream Wasm fix.
+[patch.crates-io]
+rind = { git = "https://github.com/bsutton/rind.git", rev = "eb78013f16aefc1f3c6511144c33356f41dfd015" }
+
 [dependencies]
 libfuzzer-sys = "0.4"
 revault_lockbox_api = { path = "../revault_lockbox_api" , version = "0.0.66" }

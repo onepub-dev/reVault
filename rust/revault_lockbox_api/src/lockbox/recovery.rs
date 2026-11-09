@@ -158,12 +158,10 @@ impl<'a> RecoverySession<'a> {
                 NodeKind::Symlink => recover_symlink_target(&self.scanner, entry).map(|_| ()),
                 NodeKind::Directory => Ok(()),
             };
-            if result.is_ok() {
-                intact_file_count += 1;
-            } else {
+            if let Err(error) = result {
                 partial_files += 1;
                 corrupt_records += 1;
-                let reason = match result.unwrap_err() {
+                let reason = match error {
                     Error::InvalidKey => "payload authentication failed",
                     Error::Truncated => "file data is truncated",
                     Error::SecurityLimitExceeded(_) => "file exceeds recovery safety limits",
@@ -172,6 +170,7 @@ impl<'a> RecoverySession<'a> {
                 partial_file_details.push((entry.path.to_string(), reason.to_owned()));
                 continue;
             }
+            intact_file_count += 1;
             intact_files.push(LockboxEntry {
                 path: entry.path.clone(),
                 kind: entry.entry_kind(),

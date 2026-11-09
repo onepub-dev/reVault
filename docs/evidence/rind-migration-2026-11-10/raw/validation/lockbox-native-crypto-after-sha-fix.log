@@ -1,0 +1,15 @@
+2026-11-10T09:05:20+11:00
+   Compiling hmac v0.13.0
+   Compiling hkdf v0.13.0
+   Compiling revault_lockbox_api v0.0.66 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_lockbox_api)
+    Finished `test` profile [optimized + debuginfo] target(s) in 1m 20s
+     Running unittests src/lib.rs (target/debug/deps/revault_lockbox_api-fd7f66b462745365)
+
+running 3 tests
+test native_crypto::tests::domain_separated_hashes_and_mac_preserve_bytes ... ok
+test native_crypto::tests::native_aead_matches_rustcrypto_bytes_and_rejects_tampering ... ok
+test native_crypto::tests::native_ed25519_seed_signatures_and_x25519_scalars_preserve_bytes ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 393 filtered out; finished in 0.00s
+
+EXIT=0

@@ -1,0 +1,56 @@
+2026-11-10T10:04:05+11:00
+ 10:04:05 up 8 days, 16:32,  1 user,  load average: 6.07, 8.93, 9.39
+Architecture:                            x86_64
+CPU(s):                                  16
+Model name:                              AMD Ryzen 7 3700X 8-Core Processor
+Thread(s) per core:                      2
+Core(s) per socket:                      8
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology nonstop_tsc cpuid extd_apicid aperfmperf rapl pni pclmulqdq monitor ssse3 fma cx16 sse4_1 sse4_2 movbe popcnt aes xsave avx f16c rdrand lahf_lm cmp_legacy svm extapic cr8_legacy abm sse4a misalignsse 3dnowprefetch osvw ibs skinit wdt tce topoext perfctr_core perfctr_nb bpext perfctr_llc mwaitx cpb cat_l3 cdp_l3 hw_pstate ssbd mba ibpb stibp vmmcall fsgsbase bmi1 avx2 smep bmi2 cqm rdt_a rdseed adx smap clflushopt clwb sha_ni xsaveopt xsavec xgetbv1 cqm_llc cqm_occup_llc cqm_mbm_total cqm_mbm_local clzero irperf xsaveerptr rdpru wbnoinvd arat npt lbrv svm_lock nrip_save tsc_scale vmcb_clean flushbyasid decodeassists pausefilter pfthreshold avic v_vmsave_vmload vgif v_spec_ctrl umip rdpid overflow_recov succor smca sev sev_es
+NUMA node0 CPU(s):                       0-15
+source-diff hash
+db3528e9c6fc881e347a39665c572738e388a101666c00363ff749c8cd2f8304  -
+untracked implementation source checksums
+6a5ba07040651fc0f3b1cff65e08a4d0965c712ceb4a8fa7d19e558d09536bbf  revault_key_server/src/acme_native/acceptor.rs
+337ea652a644e1b6752be054de58ce12551c4cfa650c897668d4e15fa2d1f619  revault_key_server/src/acme_native/acme.rs
+2d81b3aa9086f36046457f3405966e963c34d6eeabe922814ffa442f6946e49b  revault_key_server/src/acme_native/axum.rs
+fea3f529501a5b533bc0675cef1262e57fbc1fcef49bec69c989d5260a8ce5f5  revault_key_server/src/acme_native/cache.rs
+d575ee27c8b1d3b0fc5570e63c11c1ada559e38a23b1f4a45cbb98b666473536  revault_key_server/src/acme_native/caches/boxed.rs
+06009fea37937e720e3b1c8f30c0362549a0ac69a006d9b6c7a14684cd51f5fb  revault_key_server/src/acme_native/caches/composite.rs
+1e9e5ae58f2837256dc8d1325d4bee78d5da378b7f2578feffcb2e14bd0a575d  revault_key_server/src/acme_native/caches/dir.rs
+fe5e56f3fb4e3a0f40a52a3f8c7a4d3ce74de1e72a0159029b534b59e12d5d0c  revault_key_server/src/acme_native/caches/mod.rs
+a2018739cac600131144a4b52cdc0f599430aaf1e41b7194be5a137ece2b3270  revault_key_server/src/acme_native/caches/no.rs
+18dcb1c7caf0e442100137e370542c00f73e8e85d407332056dae6d82f91aa3d  revault_key_server/src/acme_native/config.rs
+fa569378245dd6273eefe492e05341975b33e12c682ea0aa27c35e0fbf8ed346  revault_key_server/src/acme_native/helpers.rs
+fc0d6e1324ac7dbcc36c6cd3a374555e9d1794f60f23b85423a003b9599f21a5  revault_key_server/src/acme_native/https_helper.rs
+fcd57fd758e8ec0ed4cd9d149108f8b6d3c706d42f35f08c29ddd4e9e4931f96  revault_key_server/src/acme_native/incoming.rs
+06474fae2fd0e2a3b28a8c3b60a1a69f5ccab4e545db9af06579207888c51b78  revault_key_server/src/acme_native/jose.rs
+1ffa8193d7a6b7c262290d348338a67b0d11b75dd9478d7f8a97b7b143452611  revault_key_server/src/acme_native/mod.rs
+2abd485202e535e34af7820d004417b90de5da31d478f1ab959c63eb65bdcf56  revault_key_server/src/acme_native/resolver.rs
+12002784e05e7f4a775dcce7b92824a119b0b7350496fe98f3d4a92082fe146a  revault_key_server/src/acme_native/state.rs
+13dee2bd5a481b98612768c86c76b793b64499147e4d3779295ad67971bbd934  revault_key_server/src/acme_native/tokio.rs
+61ae296306b34aa5cc5784b1a0ddad8882bef2c1150e8315a71e80cbd959e6b4  revault_key_server/src/acme_native/tower.rs
+a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2  revault_key_server/src/acme_native/LICENSE-APACHE
+23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3  revault_key_server/src/acme_native/LICENSE-MIT
+0ee2b5f6200fb228512b9f31ba8f6bcedaabeaa36203c36b42ea319a7a4fe693  revault_key_server/src/acme_native/PROVENANCE
+fbbad15f9a551552d284223c4c983bcdb39f0a7876e34d737ad991209c69758a  revault_lockbox_api/src/native_crypto/tests.rs
+0495535ee6102a502e76d7899a2f1a52d6029ccea4e28472c7865388b722ff99  revault_lockbox_api/src/native_crypto.rs
+candidate release build logs
+4c21db946f86c1e794f2b226b406fe45ceb7edf29fd9c0fea5a34cfbdc159569  target/rind-evidence/post-build-1.log
+b6ce3615af9f882b2711bc355be7c646ac8095dc03f4895bf1ee388be9d9f5b3  target/rind-evidence/post-build-2.log
+benchmark outputs
+210ccf33f45430d0fbc24d2037865042afbe1c68bac422d2ceaeafd44fe657ad  target/rind-evidence/pairs/16m-compressed-stream.csv
+667baead9e216ee584e544ed4f0335f2a9dabb3cdd1b7bf95366a6ca8938c330  target/rind-evidence/pairs/16m-compressed-stream.summary.csv
+c2ff46bbb28da0c867461e25765ca86bbda128cbe3b9cc87061846d79dbb6711  target/rind-evidence/pairs/16m-compressed-write.csv
+ee7be39eb2b0b590e099cc5a85d516d0b5d681d6d21d7b7f52766b842290f782  target/rind-evidence/pairs/16m-compressed-write.summary.csv
+8097308c7d850b8704414f4f725c27f11ac5f93ed01d37c025bc83305e56f1ca  target/rind-evidence/pairs/16m-uncompressed-stream.csv
+23cda57ea35c5e672210989fac5ebab5c7fe64dd37ef7b3b97a00aaca5d02581  target/rind-evidence/pairs/16m-uncompressed-stream.summary.csv
+0b2937cdded639a430304ff4301ac2094acfb9c2192baf01cc696b38f32fc902  target/rind-evidence/pairs/16m-uncompressed-write.csv
+c1384804b6fb058f9adf1794b0b0edfeb919109ab2ca15a33da101f9b9e6ff79  target/rind-evidence/pairs/16m-uncompressed-write.summary.csv
+6ddf4727340ff6dfff02c22f7a395b358139061373728bb317879e1ccf9fff5c  target/rind-evidence/pairs/1m-compressed-stream.csv
+a114d66438d8fbf3a5431086349f6656416704ec802920508491092eaca5db3d  target/rind-evidence/pairs/1m-compressed-stream.summary.csv
+a4ccd17166d54f9916055424dd14af9042cdb0077057b142e1215207fbf897a3  target/rind-evidence/pairs/1m-compressed-write.csv
+4b11ed59a8f38579aa9abcd5bb2f9835f2958873e66bb7ad43d061faecb9fe5d  target/rind-evidence/pairs/1m-compressed-write.summary.csv
+427ef49216f7c4d89873d5ac4662338110e9ea497a93d777eee3db89e43223ad  target/rind-evidence/pairs/1m-uncompressed-stream.csv
+6d2bac7afc3201bf431a5705b8d6baad072a31062e8a993718dfe82e95050843  target/rind-evidence/pairs/1m-uncompressed-stream.summary.csv
+0e8b5cebe52d3767800cfe2898ee9cc3624ea6760ac8bf7f44b543bbc4dddd69  target/rind-evidence/pairs/1m-uncompressed-write.csv
+4dec8b231c0309f5770173d74933d205c576a88d0edc67f8c2ca680f6b91dace  target/rind-evidence/pairs/1m-uncompressed-write.summary.csv

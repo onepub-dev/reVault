@@ -1,0 +1,11 @@
+warning: revault_key_server@0.0.53: reVault key/topology server production operation requires a separate commercial license from OnePub IP Pty Ltd; see revault_key_server/LICENSE
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.29s
+     Running tests/e2e_failover.rs (target/debug/deps/e2e_failover-587b65523184be33)
+
+running 2 tests
+test resync_recovers_cold_standby_after_missed_replication ... ok
+test two_server_failover_receive_delete_and_edge_cases ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.06s
+
+EXIT=0

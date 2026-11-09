@@ -2,7 +2,7 @@
 name = "revault_lockbox_api"
 version = "0.0.66"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.95"
 license-file = "LICENSE"
 description = "reVault lockbox API to create and manage lockboxes"
 repository = "https://github.com/onepub-dev/reVault"
@@ -28,18 +28,16 @@ issue303-protocol = []
 
 [dependencies]
 argon2 = { version = "0.6", features = ["zeroize"] }
-chacha20poly1305 = "0.11"
-ed25519-dalek = "3"
+rind = { version = "0.3.3", features = ["wipe"] }
+# rind's digest contexts are deliberately not wiped, including with `wipe`.
+# Archive hashes can buffer content keys and plaintext, so retain zeroizing state.
+sha2 = { version = "0.11", features = ["zeroize"] }
 getrandom = "0.4"
-hkdf = "0.13"
-hmac = { version = "0.13", features = ["zeroize"] }
 revault_secure_memory = { version = "0.1.1", path = "../revault_secure_memory" }
 ml-dsa = { version = "0.1", features = ["getrandom", "zeroize"] }
 ml-kem = { version = "0.3.2", features = ["getrandom", "zeroize"] }
-sha2 = { version = "0.11", features = ["zeroize"] }
 serde_json = "1"
 unicode-normalization = "=0.1.25"
-x25519-dalek = { version = "3", features = ["static_secrets"] }
 zeroize = "1.9"
 zstd-complete = { version = "0.3.0", features = ["c-port-validation"] }
 
@@ -47,6 +45,12 @@ zstd-complete = { version = "0.3.0", features = ["c-port-validation"] }
 getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [dev-dependencies]
+ed25519-dalek = "3"
+x25519-dalek = { version = "3", features = ["static_secrets"] }
+hkdf = "0.13"
+hmac = "0.13"
+sha2 = "0.11"
+chacha20poly1305 = "0.11"
 subtle = "2.6"
 rayon = "1.12"
 criterion = "0.8.2"

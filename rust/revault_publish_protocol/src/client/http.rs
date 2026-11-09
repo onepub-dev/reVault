@@ -268,6 +268,14 @@ fn tls_request(
     server_token: Option<&str>,
 ) -> Result<Vec<u8>, ClientError> {
     let agent = ureq::Agent::config_builder()
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .unversioned_rustls_crypto_provider(std::sync::Arc::new(
+                    rind_rustls::default_provider()
+                        .map_err(|err| ClientError::Http(err.to_string()))?,
+                ))
+                .build(),
+        )
         .timeout_global(Some(timeout))
         .build()
         .new_agent();

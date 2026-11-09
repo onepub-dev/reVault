@@ -924,6 +924,7 @@ impl Lockbox<Writable> {
         allow_recovery: bool,
         backup: Option<&[u8]>,
     ) -> Result<Self> {
+        crate::native_crypto::check_cpu()?;
         let backup = backup
             .map(crate::key_directory::read_key_directory_backup)
             .transpose()?;

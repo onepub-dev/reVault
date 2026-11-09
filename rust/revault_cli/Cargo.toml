@@ -2,7 +2,7 @@
 name = "revault_cli"
 version = "0.6.1"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.95"
 authors = ["OnePub IP Pty Ltd <support@onepub.dev>"]
 license-file = "LICENSE"
 description = "CLI for reVault encrypted lockboxes, store files, variables and forms with integration to your platform key storage"

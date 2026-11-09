@@ -1,0 +1,212 @@
+2026-11-10T09:08:19+11:00
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.24
+   Compiling serde_core v1.0.229
+   Compiling quote v1.0.47
+   Compiling version_check v0.9.5
+   Compiling num-traits v0.2.19
+   Compiling winnow v1.0.4
+   Compiling equivalent v1.0.2
+   Compiling hashbrown v0.17.1
+   Compiling toml_datetime v1.1.1+spec-1.1.0
+   Compiling event-listener v5.4.2
+   Compiling endi v1.1.1
+   Compiling errno v0.3.14
+   Compiling cpufeatures v0.2.17
+   Compiling async-executor v1.14.0
+   Compiling ordered-stream v0.2.0
+   Compiling hex v0.4.3
+   Compiling memchr v2.8.3
+   Compiling keyring-core v1.0.0
+   Compiling smallvec v1.16.0
+   Compiling signal-hook-registry v1.4.8
+   Compiling socket2 v0.6.5
+   Compiling event-listener-strategy v0.5.4
+   Compiling async-channel v2.5.0
+   Compiling async-lock v3.4.2
+   Compiling async-signal v0.2.14
+   Compiling async-broadcast v0.7.2
+   Compiling blocking v1.7.0
+   Compiling indexmap v2.14.2
+   Compiling syn v3.0.5
+   Compiling syn v2.0.119
+   Compiling generic-array v0.14.7
+   Compiling num-integer v0.1.47
+   Compiling toml_parser v1.1.3+spec-1.1.0
+   Compiling num-bigint v0.4.8
+   Compiling num-iter v0.1.46
+   Compiling module-lattice v0.2.3
+   Compiling num-complex v0.4.6
+   Compiling async-process v2.5.0
+   Compiling crypto-common v0.1.7
+   Compiling block-padding v0.3.3
+   Compiling toml_edit v0.25.15+spec-1.1.0
+   Compiling block-buffer v0.10.4
+   Compiling inout v0.1.4
+   Compiling ml-dsa v0.1.1
+   Compiling digest v0.10.7
+   Compiling ml-kem v0.3.2
+   Compiling cipher v0.4.4
+   Compiling hmac v0.12.1
+   Compiling sha2 v0.10.9
+   Compiling hkdf v0.12.4
+   Compiling cbc v0.1.2
+   Compiling aes v0.8.4
+   Compiling proc-macro-crate v3.5.0
+   Compiling uuid v1.26.0
+   Compiling serde_json v1.0.151
+   Compiling num-rational v0.4.2
+   Compiling num v0.4.3
+   Compiling revault_lockbox_api v0.0.66 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_lockbox_api)
+   Compiling synstructure v0.13.2
+   Compiling serde_derive v1.0.229
+   Compiling zerovec-derive v0.11.6
+   Compiling displaydoc v0.2.7
+   Compiling async-trait v0.1.92
+   Compiling zerofrom-derive v0.1.7
+   Compiling yoke-derive v0.8.2
+   Compiling enumflags2_derive v0.7.12
+   Compiling tracing-attributes v0.1.31
+   Compiling async-recursion v1.1.1
+   Compiling futures-macro v0.3.34
+   Compiling serde_repr v0.1.21
+   Compiling serde v1.0.229
+   Compiling zvariant_utils v4.2.0
+   Compiling enumflags2 v0.7.12
+   Compiling zcheapstr v1.1.0
+   Compiling zerofrom v0.1.8
+   Compiling revault_publish_protocol v0.0.60 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_publish_protocol)
+   Compiling yoke v0.8.3
+   Compiling zerovec v0.11.8
+   Compiling futures-util v0.3.34
+   Compiling zerotrie v0.2.5
+   Compiling tinystr v0.8.4
+   Compiling potential_utf v0.1.6
+   Compiling icu_locale_core v2.3.0
+   Compiling icu_collections v2.3.0
+   Compiling icu_provider v2.3.1
+   Compiling tracing v0.1.44
+   Compiling icu_properties v2.3.0
+   Compiling icu_normalizer v2.3.0
+   Compiling zvariant_derive v5.15.0
+   Compiling zvariant v5.15.0
+   Compiling zbus_names v4.3.4
+   Compiling zbus_macros v5.19.0
+   Compiling zbus v5.19.0
+   Compiling secret-service v5.1.0
+   Compiling zbus-secret-service-keyring-store v1.0.1
+   Compiling revault_vault_api v0.0.67 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_vault_api)
+   Compiling keyring v4.2.0
+    Finished `test` profile [optimized + debuginfo] target(s) in 2m 03s
+     Running unittests src/lib.rs (target/debug/deps/revault_vault_api-a30b0b55a273525b)
+
+running 42 tests
+test agent_config::tests::parses_agent_config_assignments ... ok
+test agent_protocol::tests::compatibility_depends_on_protocol_not_package_version ... ok
+test active_secret::tests::registration_validates_individual_pid_before_state_changes ... ok
+test agent_protocol::tests::protocol_parses_put_and_cache_commands ... ok
+test key_format::tests::raw_hex_remains_importable ... ok
+test platform_secret_store::tests::platform_secret_store_mode_parses_disabled_values ... ok
+test active_secret::tests::elapsed_ms_is_monotonic_enough_for_logs ... ok
+test active_secret::tests::registry_registers_and_unregisters_without_inhibitor ... ok
+test active_secret::tests::suspend_clears_registry_when_termination_disabled ... ok
+test unix::tests::buffered_framed_reply_is_read_after_peer_closes ... FAILED
+test sleep_watcher::platform::tests::unresponsive_system_bus_handshake_is_bounded ... FAILED
+test unix::tests::control_exchange_reads_reply_without_request_eof ... FAILED
+test local_secret_activity::tests::nested_scopes_and_readiness_follow_policy_without_process_actions ... ok
+test platform_secret_store::tests::platform_secret_store_mode_rejects_unknown_values ... ok
+test local_secret_activity::tests::unavailable_idle_watcher_cannot_admit_new_secret_scope ... ok
+test agent_protocol::tests::protocol_reports_agent_compatibility ... ok
+test unix::tests::sleep_watcher_suspend_event_is_detected ... ok
+test unix::tests::request_deadline_is_shared_by_reads_and_writes ... FAILED
+test key_format::tests::jwk_and_jwks_round_trip ... ok
+test unix::tests::cache_exchange_reads_reply_without_request_eof ... FAILED
+test unix::tests::stalled_write_obeys_absolute_deadline ... FAILED
+test unix::tests::socket_dir_validation_rejects_unsafe_paths ... ok
+test unix::tests::stop_accepts_only_transport_disconnect_errors ... ok
+test unix::tests::stale_socket_cleanup_rejects_non_socket_paths ... ok
+test unix::tests::listener_readiness_accepts_a_connection_without_changing_nonblocking_mode ... FAILED
+test vault_directory::alias_name::tests::derivation_repairs_each_character_and_checks_normalized_bytes ... ok
+test vault_directory::alias_name::tests::unicode_grammar_and_nfc_are_shared ... ok
+test vault_directory::lockbox_aliases::tests::alias_record_is_strict_and_names_cannot_escape_collection ... ok
+test unix::tests::cache_ttl_admission_preserves_existing_entry ... ok
+test agent_protocol::tests::protocol_rejects_line_based_and_oversized_requests ... ok
+test unix::tests::listener_readiness_timeout_returns_for_maintenance ... FAILED
+test unix::tests::peer_owner_check_accepts_current_user_socket ... ok
+test key_format::tests::native_pem_round_trips_private_and_public_keys ... ok
+test agent_protocol::tests::protocol_parses_list_and_activity_responses ... ok
+test platform_secret_store::tests::auto_open_off_forgets_stored_vault_password ... ok
+test unix::tests::suspend_event_clears_cached_lockboxes ... ok
+test unix::tests::idle_read_obeys_absolute_deadline ... ok
+test unix::tests::cached_requests_work_without_sleep_watcher ... ok
+test unix::tests::typed_named_entries_have_ttl_and_are_hidden_from_archive_listing ... ok
+test key_format::tests::pem_import_tolerates_shortened_boundary_dashes ... ok
+test vault_directory::lockbox_aliases::tests::persisted_unicode_and_legacy_aliases_work_in_read_only_and_writable_vaults ... ok
+test sleep_watcher::platform::tests::private_logind_delivers_events_and_releases_inhibitor_after_handler ... FAILED
+
+failures:
+
+---- unix::tests::buffered_framed_reply_is_read_after_peer_closes stdout ----
+
+thread 'unix::tests::buffered_framed_reply_is_read_after_peer_closes' (4690) panicked at revault_vault_api/src/unix.rs:1250:36:
+called `Result::unwrap()` on an `Err` value: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- sleep_watcher::platform::tests::unresponsive_system_bus_handshake_is_bounded stdout ----
+
+thread 'sleep_watcher::platform::tests::unresponsive_system_bus_handshake_is_bounded' (4689) panicked at revault_vault_api/src/sleep_watcher.rs:277:90:
+called `Result::unwrap()` on an `Err` value: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
+
+---- unix::tests::control_exchange_reads_reply_without_request_eof stdout ----
+
+thread 'unix::tests::control_exchange_reads_reply_without_request_eof' (4696) panicked at revault_vault_api/src/unix.rs:1240:54:
+called `Result::unwrap()` on an `Err` value: Custom { kind: PermissionDenied, error: "Session Agent write: Operation not permitted (os error 1)" }
+
+---- unix::tests::request_deadline_is_shared_by_reads_and_writes stdout ----
+
+thread 'unix::tests::request_deadline_is_shared_by_reads_and_writes' (4702) panicked at revault_vault_api/src/unix.rs:1170:31:
+called `Result::unwrap()` on an `Err` value: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
+
+---- unix::tests::cache_exchange_reads_reply_without_request_eof stdout ----
+
+thread 'unix::tests::cache_exchange_reads_reply_without_request_eof' (4691) panicked at revault_vault_api/src/unix.rs:1213:67:
+called `Result::unwrap()` on an `Err` value: Custom { kind: PermissionDenied, error: "Session Agent write: Operation not permitted (os error 1)" }
+
+---- unix::tests::stalled_write_obeys_absolute_deadline stdout ----
+
+thread 'unix::tests::stalled_write_obeys_absolute_deadline' (4706) panicked at revault_vault_api/src/unix.rs:1284:9:
+assertion `left == right` failed
+  left: PermissionDenied
+ right: TimedOut
+
+---- unix::tests::listener_readiness_accepts_a_connection_without_changing_nonblocking_mode stdout ----
+
+thread 'unix::tests::listener_readiness_accepts_a_connection_without_changing_nonblocking_mode' (4699) panicked at revault_vault_api/src/unix.rs:1139:50:
+called `Result::unwrap()` on an `Err` value: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
+
+---- unix::tests::listener_readiness_timeout_returns_for_maintenance stdout ----
+
+thread 'unix::tests::listener_readiness_timeout_returns_for_maintenance' (4700) panicked at revault_vault_api/src/unix.rs:1154:83:
+called `Result::unwrap()` on an `Err` value: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
+
+---- sleep_watcher::platform::tests::private_logind_delivers_events_and_releases_inhibitor_after_handler stdout ----
+
+thread 'sleep_watcher::platform::tests::private_logind_delivers_events_and_releases_inhibitor_after_handler' (4688) panicked at revault_vault_api/src/sleep_watcher.rs:319:25:
+Failed to connect to address `unix:path=/tmp/lbx-logind-4668-1794262222680029387/bus`: Operation not permitted (os error 1)
+
+
+failures:
+    sleep_watcher::platform::tests::private_logind_delivers_events_and_releases_inhibitor_after_handler
+    sleep_watcher::platform::tests::unresponsive_system_bus_handshake_is_bounded
+    unix::tests::buffered_framed_reply_is_read_after_peer_closes
+    unix::tests::cache_exchange_reads_reply_without_request_eof
+    unix::tests::control_exchange_reads_reply_without_request_eof
+    unix::tests::listener_readiness_accepts_a_connection_without_changing_nonblocking_mode
+    unix::tests::listener_readiness_timeout_returns_for_maintenance
+    unix::tests::request_deadline_is_shared_by_reads_and_writes
+    unix::tests::stalled_write_obeys_absolute_deadline
+
+test result: FAILED. 33 passed; 9 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.01s
+
+error: test failed, to rerun pass `-p revault_vault_api --lib`
+EXIT=101

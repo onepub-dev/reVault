@@ -1,0 +1,34 @@
+2026-11-10T09:49:04+11:00
+warning: revault_key_server@0.0.53: reVault key/topology server production operation requires a separate commercial license from OnePub IP Pty Ltd; see revault_key_server/LICENSE
+    Checking revault_cli v0.6.1 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_cli)
+    Checking xtask v0.0.0 (/home/bsutton/git/revault/.worktrees/rind/rust/xtask)
+error: manual implementation of `.is_multiple_of()`
+   --> revault_cli/src/bin/../commands/recovery.rs:548:61
+    |
+548 |     if *last_percent != Some(percent) && (percent == 100 || percent % 5 == 0) {
+    |                                                             ^^^^^^^^^^^^^^^^ help: replace with: `percent.is_multiple_of(5)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#manual_is_multiple_of
+    = note: `-D clippy::manual-is-multiple-of` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::manual_is_multiple_of)]`
+
+error: manual implementation of `.is_multiple_of()`
+   --> revault_cli/src/commands/recovery.rs:548:61
+    |
+548 |     if *last_percent != Some(percent) && (percent == 100 || percent % 5 == 0) {
+    |                                                             ^^^^^^^^^^^^^^^^ help: replace with: `percent.is_multiple_of(5)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#manual_is_multiple_of
+    = note: `-D clippy::manual-is-multiple-of` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::manual_is_multiple_of)]`
+
+error: could not compile `revault_cli` (bin "lbx") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `revault_cli` (bin "lockbox") due to 1 previous error
+error: could not compile `revault_cli` (bin "lbxx") due to 1 previous error
+error: could not compile `revault_cli` (bin "lbxv" test) due to 1 previous error
+error: could not compile `revault_cli` (bin "lockbox" test) due to 1 previous error
+error: could not compile `revault_cli` (bin "lbxv") due to 1 previous error
+error: could not compile `revault_cli` (bin "lbx" test) due to 1 previous error
+error: could not compile `revault_cli` (bin "lbxx" test) due to 1 previous error
+EXIT=101

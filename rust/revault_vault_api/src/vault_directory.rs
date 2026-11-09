@@ -6,7 +6,7 @@ use revault_lockbox_api::{
     LockboxId, LockboxOpen, LockboxPath, LockboxProtection, OwnerSigningKeyPair,
     OwnerSigningPublicKey, ReadOnly, Result, ScopedFileLock, SecretString, SecretVec, VariableName,
 };
-use sha2::{Digest, Sha256};
+use rind::digest::{Context, SHA256};
 use std::cell::RefCell;
 use std::env;
 use std::fs::{self, File, OpenOptions};
@@ -1660,7 +1660,11 @@ fn backup_vault_bytes(
     overwrite: bool,
     vault_bytes: &[u8],
 ) -> Result<VaultBackupManifest> {
-    let digest: [u8; 32] = Sha256::digest(vault_bytes).into();
+    revault_lockbox_api::check_crypto_support()?;
+    let digest: [u8; 32] = rind::digest::digest(&SHA256, vault_bytes)
+        .as_ref()
+        .try_into()
+        .expect("SHA-256 length");
     let manifest = VaultBackupManifest {
         format_version: 1,
         created_at_unix_ms: unix_ms(SystemTime::now()),
@@ -1818,8 +1822,9 @@ fn copy_verified_vault_backup(
     destination: &mut File,
     manifest: &VaultBackupManifest,
 ) -> Result<()> {
+    revault_lockbox_api::check_crypto_support()?;
     let mut remaining = manifest.vault_size;
-    let mut digest = Sha256::new();
+    let mut digest = Context::new(&SHA256);
     let mut buffer = [0u8; 64 * 1024];
     while remaining > 0 {
         let size = usize::try_from(remaining.min(buffer.len() as u64))
@@ -1845,7 +1850,7 @@ fn copy_verified_vault_backup(
             "vault backup has trailing data".to_string(),
         ));
     }
-    let digest: [u8; 32] = digest.finalize().into();
+    let digest: [u8; 32] = digest.finish().as_ref().try_into().expect("SHA-256 length");
     if crate::encode_hex(&digest) != manifest.vault_sha256 {
         return Err(Error::InvalidInput(
             "vault backup checksum does not match manifest".to_string(),
@@ -2230,9 +2235,9 @@ fn lockbox_password_variable_name(lockbox_id: LockboxId) -> Result<VariableName>
 }
 
 fn known_lockbox_record_path(path: impl AsRef<Path>) -> Result<LockboxPath> {
-    let mut hasher = Sha256::new();
+    let mut hasher = Context::new(&SHA256);
     hasher.update(path.as_ref().to_string_lossy().as_bytes());
-    let digest: [u8; 32] = hasher.finalize().into();
+    let digest: [u8; 32] = hasher.finish().as_ref().try_into().expect("SHA-256 length");
     let encoded = crate::encode_hex(&digest);
     LockboxPath::new(format!("/known_lockboxes/{encoded}.lkl"))
 }
@@ -2594,9 +2599,9 @@ fn generation_status_from_u16(value: u16) -> Result<ProfileGenerationStatus> {
 }
 
 fn contact_fingerprint(public_key: &ContactPublicKey) -> Vec<u8> {
-    let mut hasher = Sha256::new();
-    hasher.update(public_key.to_bytes());
-    hasher.finalize()[..16].to_vec()
+    let mut hasher = Context::new(&SHA256);
+    hasher.update(&public_key.to_bytes());
+    hasher.finish().as_ref()[..16].to_vec()
 }
 
 fn unix_ms(time: SystemTime) -> u64 {

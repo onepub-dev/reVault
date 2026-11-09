@@ -1,0 +1,41 @@
+2026-11-10T09:45:40+11:00
+    Checking revault_lockbox_api v0.0.66 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_lockbox_api)
+    Checking zbus-secret-service-keyring-store v1.0.1
+warning: revault_key_server@0.0.53: reVault key/topology server production operation requires a separate commercial license from OnePub IP Pty Ltd; see revault_key_server/LICENSE
+    Checking revault_vault_v3_reader v0.0.8 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_migrate_archive_v3/legacy_vault)
+    Checking keyring v4.2.0
+    Checking revault_migrate_v2 v0.1.1 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_migrate_v2)
+    Checking revault_vault_v2_container_v1_reader v0.0.4 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_vault_v2_container_v1_reader)
+    Checking revault_vault_v1_reader v0.0.4 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_vault_v1_reader)
+    Checking revault_vault_api v0.0.10
+    Checking revault_publish_protocol v0.0.60 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_publish_protocol)
+    Checking revault_vault_api v0.0.67 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_vault_api)
+    Checking revault_key_server v0.0.53 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_key_server)
+error: called `unwrap_err` on `result` after checking its variant with `is_ok`
+   --> revault_migrate_v2/src/archive_reader/lockbox/recovery.rs:209:29
+    |
+198 |             if result.is_ok() {
+    |             ----------------- help: try: `if let Err(<item>) = result`
+...
+209 |                             result.unwrap_err(),
+    |                             ^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#unnecessary_unwrap
+    = note: `-D clippy::unnecessary-unwrap` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::unnecessary_unwrap)]`
+
+error: manual implementation of `.is_multiple_of()`
+  --> revault_vault_api/src/unix.rs:97:40
+   |
+97 |             .saturating_add(u128::from(remaining.subsec_nanos() % 1_000_000 != 0))
+   |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: replace with: `!remaining.subsec_nanos().is_multiple_of(1_000_000)`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#manual_is_multiple_of
+   = note: `-D clippy::manual-is-multiple-of` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::manual_is_multiple_of)]`
+
+error: could not compile `revault_vault_api` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `revault_vault_api` (lib test) due to 1 previous error
+error: could not compile `revault_migrate_v2` (lib) due to 1 previous error
+EXIT=101

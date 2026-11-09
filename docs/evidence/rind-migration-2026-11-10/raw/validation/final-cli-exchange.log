@@ -1,0 +1,13 @@
+warning: revault_key_server@0.0.53: reVault key/topology server production operation requires a separate commercial license from OnePub IP Pty Ltd; see revault_key_server/LICENSE
+   Compiling revault_cli v0.6.1 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_cli)
+    Finished `test` profile [optimized + debuginfo] target(s) in 1.73s
+     Running tests/exchange_cli.rs (target/debug/deps/exchange_cli-905891152de98426)
+
+running 3 tests
+test waiting_for_relay_does_not_keep_the_vault_locked ... ok
+test reciprocal_exchange_verifies_both_keys_and_real_archives_in_both_directions ... ok
+test recipient_selection_cancellation_and_changed_identity_refusals ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 48.68s
+
+EXIT=0

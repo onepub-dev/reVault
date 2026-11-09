@@ -76,6 +76,7 @@ pub(crate) fn authenticated_initial_header(
     lockbox_id: LockboxId,
     key: &crate::SecretVec,
 ) -> Result<Vec<u8>> {
+    crate::native_crypto::check_cpu()?;
     let mut bytes = Vec::new();
     write_header(&mut bytes, 0, 0, 0, lockbox_id, 0);
     let tag = key.with_bytes(|key| crate::crypto::metadata_auth_tag(key, &bytes[..128]))?;
@@ -130,6 +131,7 @@ pub(crate) fn read_header_for_scan(bytes: &[u8]) -> Result<LockboxHeader> {
 }
 
 pub(crate) fn read_header(bytes: &[u8]) -> Result<LockboxHeader> {
+    crate::native_crypto::check_cpu()?;
     if let Some(found) = future_format_version(bytes) {
         return Err(Error::UnsupportedFormatVersion {
             artifact: ArtifactKind::Lockbox,
@@ -230,6 +232,7 @@ fn future_format_version(bytes: &[u8]) -> Option<u16> {
 /// Known layouts require a valid checksum. A newer versioned magic is reported
 /// without validating its unknown layout; this does not establish integrity.
 pub fn probe_lockbox_format_version(bytes: &[u8]) -> Result<u16> {
+    crate::native_crypto::check_cpu()?;
     if let Some(version) = future_format_version(bytes) {
         return Ok(version);
     }

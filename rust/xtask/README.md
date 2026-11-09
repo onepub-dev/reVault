@@ -17,13 +17,13 @@ revault-tool dev upgrade-deps
 `upgrade-deps` uses `cargo upgrade` from `cargo-edit` with incompatible
 versions enabled, so it can widen dependency requirements across major
 releases. It processes the main workspace, fuzz workspace, Rust bindings, and
-Rust binding conformance workspace. It preserves and checks the Rust 1.88
+Rust binding conformance workspace. It checks the active Rust 1.95
 toolchain policy, then runs Clippy, tests, and `cargo tree` for each workspace.
 CLI integration tests use the same command shards as CI so session-agent and
 vault-locking scenarios remain isolated without disabling test parallelism.
 
 If `cargo-upgrade` is not already available, `upgrade-deps` installs the
-Rust-1.88-compatible `cargo-edit` 0.13.7 release automatically.
+`cargo-edit` 0.13.7 release automatically.
 
 Cargo maps `cargo xtask` to `cargo run -p xtask --` through
 `.cargo/config.toml`.

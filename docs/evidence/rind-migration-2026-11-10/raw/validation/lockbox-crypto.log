@@ -1,0 +1,11 @@
+2026-11-10T08:56:30+11:00
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.16s
+     Running unittests src/lib.rs (target/debug/deps/revault_lockbox_api-57383a5784d59ba9)
+
+running 2 tests
+test keys::crypto::tests::seal_with_random_nonce_uses_unique_nonce ... ok
+test keys::crypto::tests::owned_in_place_open_matches_allocating_authentication_and_errors ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 394 filtered out; finished in 0.00s
+
+EXIT=0

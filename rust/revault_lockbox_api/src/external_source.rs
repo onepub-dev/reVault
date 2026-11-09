@@ -163,6 +163,7 @@ impl ExternalReader {
         source: Arc<dyn ReadAtSource>,
         options: ExternalReaderOptions,
     ) -> Result<Self, ExternalReadError> {
+        crate::native_crypto::check_cpu().map_err(ExternalReadError::Archive)?;
         if source.is_empty()
             || options.max_read_bytes == 0
             || options.max_missing_attempts == 0

@@ -2,7 +2,7 @@
 name = "revault_tooling"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.95"
 publish = false
 license-file = "../revault_lockbox_api/LICENSE"
 description = "Repository-owned generation, release, and conformance tooling for reVault"
@@ -21,7 +21,8 @@ semver = "1"
 sha2 = "0.11"
 tar = "0.4"
 tempfile = "3"
-ureq = { version = "3.4.1", default-features = false, features = ["json", "multipart", "rustls"] }
+ureq = { version = "3.4.1", default-features = false, features = ["json", "multipart", "rustls-no-provider", "rustls-webpki-roots"] }
+rind-rustls = "0.23.3"
 walkdir = "2"
 syn = { version = "2", features = ["full", "visit"] }
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }

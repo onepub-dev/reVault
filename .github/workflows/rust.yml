@@ -38,10 +38,10 @@ jobs:
     if: github.event_name != 'push' || github.ref != 'refs/heads/main' || !startsWith(github.event.head_commit.message, '[release candidate] Prepare ')
     name: Linux CLI installation without desktop development packages
     runs-on: ubuntu-latest
-    container: rust:1.88-bookworm
+    container: rust:1.95-bookworm
     timeout-minutes: 40
     env:
-      RUSTUP_TOOLCHAIN: 1.88.0
+      RUSTUP_TOOLCHAIN: 1.95.0
     defaults:
       run:
         working-directory: rust
@@ -69,7 +69,7 @@ jobs:
 
   tooling-msrv:
     if: github.event_name != 'push' || github.ref != 'refs/heads/main' || !startsWith(github.event.head_commit.message, '[release candidate] Prepare ')
-    name: Workspace and Rust binding / Rust 1.88
+    name: Workspace and Rust binding / Rust 1.95
     runs-on: ubuntu-latest
 
     defaults:
@@ -80,14 +80,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Rust 1.88
-        uses: dtolnay/rust-toolchain@1.88.0
+      - name: Install Rust 1.95
+        uses: dtolnay/rust-toolchain@1.95.0
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-          key: msrv-1.88
+          key: msrv-1.95
 
       - name: Install Linux dependencies
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
@@ -113,7 +113,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@1.88.0
+        uses: dtolnay/rust-toolchain@1.95.0
         with:
           components: rustfmt, clippy
 
@@ -145,12 +145,24 @@ jobs:
           --check
 
       - name: Clippy production workspace
+        # Keep frozen exporters unchanged under newer Clippy versions; their
+        # build, compatibility and test gates remain enabled.
         run: >-
-          cargo clippy --workspace --all-targets
+          cargo clippy --workspace --all-targets --no-deps
           --exclude revault_bindings
           --exclude revault_wasm_bindings
           --exclude revault_tooling
+          --exclude revault_migrate_v1
+          --exclude revault_migrate_v2
+          --exclude revault_migrate_v3
+          --exclude revault_migrate_v4
           -- -D warnings
+
+      - name: Install frozen-exporter Clippy
+        run: rustup toolchain install 1.88.0 --profile minimal --component clippy
+
+      - name: Clippy frozen exporters on their retained toolchain
+        run: cargo xtask internal-dev clippy-frozen
 
   linux-tests:
     if: github.event_name != 'push' || github.ref != 'refs/heads/main' || !startsWith(github.event.head_commit.message, '[release candidate] Prepare ')
@@ -203,7 +215,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@1.88.0
+        uses: dtolnay/rust-toolchain@1.95.0
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
@@ -258,7 +270,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@1.88.0
+        uses: dtolnay/rust-toolchain@1.95.0
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
@@ -368,7 +380,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@1.88.0
+        uses: dtolnay/rust-toolchain@1.95.0
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
@@ -430,7 +442,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@1.88.0
+        uses: dtolnay/rust-toolchain@1.95.0
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
@@ -467,7 +479,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@1.88.0
+        uses: dtolnay/rust-toolchain@1.95.0
         with:
           targets: ${{ matrix.target }}
 
@@ -505,7 +517,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@1.88.0
+        uses: dtolnay/rust-toolchain@1.95.0
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2

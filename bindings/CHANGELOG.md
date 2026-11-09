@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Raise the source-build requirement for the Rust facade and active native
+  carriers to Rust 1.95 for the native rind cryptography migration. Prebuilt
+  binding users do not need to install Rust. Existing archive and Vault formats
+  remain unchanged.
+
 - Correct Ruby gem packaging so the six platform gems include the binding
   sources and native libraries. Install and exercise the exact frozen Linux
   gem before it becomes eligible for publication. Ruby 0.6.0 was published

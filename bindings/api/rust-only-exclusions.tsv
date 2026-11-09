@@ -1,4 +1,5 @@
 rust_api	rationale
+check_crypto_support	Rust executable startup check for the native cryptographic CPU requirements; foreign APIs perform admission checks through their fallible archive and key constructors.
 abort	Rust writable-handle transaction rollback; the foreign ABI does not expose transaction abort, and this is not equivalent to freeing a handle or committing it.
 compact	Rust/CLI archive maintenance with atomic file replacement and established-owner enforcement; the foreign ABI does not expose explicit compaction or history removal.
 verify_storage	Rust inspector/CLI deep physical-allocation and reusable-space verification; ordinary foreign open validation does not promise this full storage audit.

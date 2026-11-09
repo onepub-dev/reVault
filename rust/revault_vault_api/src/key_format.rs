@@ -1,7 +1,7 @@
 use base64ct::{Base64, Base64UrlUnpadded, Encoding};
 use revault_lockbox_api::{ContactKeyPair, ContactPublicKey, Error, Result, SecretVec};
+use rind::digest::{Context, SHA256};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Read;
 use std::path::Path;
@@ -103,6 +103,7 @@ pub fn export_private_key(keypair: &ContactKeyPair, format: KeyFormat) -> Result
 /// The input buffer is normalized in place and remains secret memory for the
 /// duration of parsing.
 pub fn import_private_key(mut bytes: SecretVec) -> Result<ContactKeyPair> {
+    revault_lockbox_api::check_crypto_support()?;
     normalize_private_key_record(&mut bytes)?;
     ContactKeyPair::from_private_key_record(bytes)
 }
@@ -365,6 +366,7 @@ pub fn export_public_key(key: &ContactPublicKey, format: KeyFormat) -> Result<Ve
 
 /// Imports a contact public key from Lockbox PEM, JWK, JWKS, or raw hex.
 pub fn import_public_key(bytes: &[u8]) -> Result<ContactPublicKey> {
+    revault_lockbox_api::check_crypto_support()?;
     let text = std::str::from_utf8(bytes)
         .map_err(|_| Error::InvalidKeyMaterial("public key is not UTF-8 text".to_string()))?;
     if text_starts_with_pem_begin(text, PUBLIC_LABEL) {
@@ -816,10 +818,10 @@ fn fingerprint(public_key: &[u8]) -> String {
 }
 
 fn fingerprint_bytes(public_key: &[u8]) -> Vec<u8> {
-    let mut hasher = Sha256::new();
+    let mut hasher = Context::new(&SHA256);
     hasher.update(b"lockbox-key-fingerprint-v1");
     hasher.update(public_key);
-    hasher.finalize()[..PUBLIC_KEY_FINGERPRINT_LEN].to_vec()
+    hasher.finish().as_ref()[..PUBLIC_KEY_FINGERPRINT_LEN].to_vec()
 }
 
 #[cfg(test)]

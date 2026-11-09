@@ -2,7 +2,7 @@
 name = "revault_bindings"
 version = "0.2.48"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.95"
 license-file = "../revault_lockbox_api/LICENSE"
 description = "C ABI and WebAssembly bindings for the reVault APIs"
 repository = "https://github.com/onepub-dev/reVault"

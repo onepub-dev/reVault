@@ -1,0 +1,6 @@
+phase,mode,compressed,size,corpus,sample,open_us,read_us,total_us,archive_bytes
+stream,encrypted,false,1048576,pattern,0,429.105,1785.713,2358.509,1318272
+stream,encrypted,false,1048576,pattern,1,177.982,1894.734,2119.127,1318272
+stream,encrypted,false,1048576,pattern,2,188.143,1387.287,1636.301,1318272
+stream,encrypted,false,1048576,pattern,3,230.472,1421.038,1701.371,1318272
+stream,encrypted,false,1048576,pattern,4,183.982,1406.848,1654.840,1318272

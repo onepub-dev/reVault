@@ -1,28 +1,22 @@
-use chacha20poly1305::aead::{Aead, AeadInOut, KeyInit, Payload};
-use chacha20poly1305::Tag;
-use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
-use getrandom::fill as getrandom;
-use hmac::{Hmac, Mac};
-use sha2::{Digest, Sha256};
-use zeroize::Zeroize;
-
+use crate::native_crypto::Sha256;
+use crate::native_crypto::{cipher, nonce};
 use crate::secret_vec::SecureVec;
 use crate::{Error, Result};
+use getrandom::fill as getrandom;
+use zeroize::Zeroizing;
 
 pub(crate) fn seal_with_random_nonce(
     payload: &[u8],
     key: &[u8],
     aad: &[u8],
 ) -> Result<([u8; 12], Vec<u8>)> {
-    let mut content_key = derive_content_key(key);
-    let cipher = ChaCha20Poly1305::new(&Key::from(content_key));
-    content_key.zeroize();
-    let mut nonce = [0u8; 12];
-    getrandom(&mut nonce).map_err(|err| Error::Io(err.to_string()))?;
-    let ciphertext = cipher
-        .encrypt(&Nonce::from(nonce), Payload { msg: payload, aad })
+    crate::native_crypto::check_cpu()?;
+    let content_key = Zeroizing::new(derive_content_key(key));
+    let mut nonce_bytes = [0u8; 12];
+    getrandom(&mut nonce_bytes).map_err(|err| Error::Io(err.to_string()))?;
+    let ciphertext = crate::native_crypto::seal(&content_key, &nonce_bytes, aad, payload)
         .map_err(|_| Error::SecurityLimitExceeded("encryption failed".to_string()))?;
-    Ok((nonce, ciphertext))
+    Ok((nonce_bytes, ciphertext))
 }
 
 pub(crate) fn seal_in_place_with_random_nonce(
@@ -30,33 +24,31 @@ pub(crate) fn seal_in_place_with_random_nonce(
     key: &[u8],
     aad: &[u8],
 ) -> Result<([u8; 12], [u8; 16])> {
-    let mut content_key = derive_content_key(key);
-    let cipher = ChaCha20Poly1305::new(&Key::from(content_key));
-    content_key.zeroize();
-    let mut nonce = [0u8; 12];
-    getrandom(&mut nonce).map_err(|err| Error::Io(err.to_string()))?;
+    crate::native_crypto::check_cpu()?;
+    let content_key = Zeroizing::new(derive_content_key(key));
+    let cipher = cipher(&content_key)?;
+    let mut nonce_bytes = [0u8; 12];
+    getrandom(&mut nonce_bytes).map_err(|err| Error::Io(err.to_string()))?;
     let tag = cipher
-        .encrypt_inout_detached(&Nonce::from(nonce), aad, payload.into())
+        .seal_in_place_separate_tag(nonce(&nonce_bytes)?, aad, payload)
         .map_err(|_| Error::SecurityLimitExceeded("encryption failed".to_string()))?;
-    Ok((nonce, tag.into()))
+    Ok((nonce_bytes, tag.as_ref().try_into().expect("16-byte tag")))
 }
 
 pub(crate) fn open_with_nonce(
     payload: &[u8],
     key: &[u8],
-    nonce: &[u8],
+    nonce_bytes: &[u8],
     aad: &[u8],
 ) -> Result<Vec<u8>> {
-    if nonce.len() != 12 {
-        return Err(Error::CorruptRecord);
-    }
-    let mut content_key = derive_content_key(key);
-    let cipher = ChaCha20Poly1305::new(&Key::from(content_key));
-    content_key.zeroize();
-    let nonce = Nonce::try_from(nonce).map_err(|_| Error::CorruptRecord)?;
-    cipher
-        .decrypt(&nonce, Payload { msg: payload, aad })
-        .map_err(|_| Error::InvalidKey)
+    nonce(nonce_bytes)?;
+    crate::native_crypto::check_cpu()?;
+    crate::native_crypto::open(
+        &Zeroizing::new(derive_content_key(key)),
+        nonce_bytes,
+        aad,
+        payload,
+    )
 }
 
 /// Authenticate/decrypt an already guarded owned page body without allocating
@@ -64,46 +56,34 @@ pub(crate) fn open_with_nonce(
 pub(crate) fn open_in_place_with_nonce(
     payload: &mut [u8],
     key: &[u8],
-    nonce: &[u8],
+    nonce_bytes: &[u8],
     aad: &[u8],
 ) -> Result<usize> {
-    if nonce.len() != 12 {
-        return Err(Error::CorruptRecord);
-    }
-    // Aead::decrypt reports InvalidKey for a missing/truncated tag as well.
-    let message_len = payload.len().checked_sub(16).ok_or(Error::InvalidKey)?;
-    let mut content_key = derive_content_key(key);
-    let cipher = ChaCha20Poly1305::new(&Key::from(content_key));
-    content_key.zeroize();
-    let nonce = Nonce::try_from(nonce).map_err(|_| Error::CorruptRecord)?;
-    let (message, tag_bytes) = payload.split_at_mut(message_len);
-    let tag = Tag::try_from(&*tag_bytes).map_err(|_| Error::CorruptRecord)?;
-    cipher
-        .decrypt_inout_detached(&nonce, aad, message.into(), &tag)
-        .map_err(|_| Error::InvalidKey)?;
-    Ok(message_len)
+    let nonce = nonce(nonce_bytes)?;
+    payload.len().checked_sub(16).ok_or(Error::InvalidKey)?;
+    crate::native_crypto::check_cpu()?;
+    let content_key = Zeroizing::new(derive_content_key(key));
+    cipher(&content_key)?
+        .open_in_place(nonce, aad, payload)
+        .map(|message| message.len())
+        .map_err(|_| Error::InvalidKey)
 }
 
 pub(crate) fn open_with_content_key_secure(
     payload: &mut SecureVec,
     content_key: &[u8; 32],
-    nonce: &[u8],
+    nonce_bytes: &[u8],
     aad: &[u8],
 ) -> Result<()> {
-    if nonce.len() != 12 {
-        return Err(Error::CorruptRecord);
-    }
+    let nonce = nonce(nonce_bytes)?;
     if payload.len() < 16 {
         return Err(Error::CorruptRecord);
     }
-    let cipher = ChaCha20Poly1305::new(&Key::from(*content_key));
-    let nonce = Nonce::try_from(nonce).map_err(|_| Error::CorruptRecord)?;
+    let cipher = cipher(content_key)?;
     payload.with_mut_bytes(|bytes| {
-        let tag_offset = bytes.len() - 16;
-        let (message, tag_bytes) = bytes.split_at_mut(tag_offset);
-        let tag = Tag::try_from(&*tag_bytes).map_err(|_| Error::CorruptRecord)?;
         cipher
-            .decrypt_inout_detached(&nonce, aad, message.into(), &tag)
+            .open_in_place(nonce, aad, bytes)
+            .map(|_| ())
             .map_err(|_| Error::InvalidKey)
     })??;
     payload.truncate(payload.len() - 16)?;
@@ -115,25 +95,16 @@ pub(crate) fn seal_with_content_key_secure(
     content_key: &[u8; 32],
     aad: &[u8],
 ) -> Result<[u8; 12]> {
-    let mut nonce = [0u8; 12];
-    getrandom(&mut nonce).map_err(|err| Error::Io(err.to_string()))?;
-    seal_secure_nonce(payload, content_key, aad, nonce)
-}
-
-fn seal_secure_nonce(
-    payload: &mut SecureVec,
-    content_key: &[u8; 32],
-    aad: &[u8],
-    nonce: [u8; 12],
-) -> Result<[u8; 12]> {
-    let cipher = ChaCha20Poly1305::new(&Key::from(*content_key));
+    let mut nonce_bytes = [0u8; 12];
+    getrandom(&mut nonce_bytes).map_err(|err| Error::Io(err.to_string()))?;
+    let cipher = cipher(content_key)?;
     let tag = payload.with_mut_bytes(|bytes| {
         cipher
-            .encrypt_inout_detached(&Nonce::from(nonce), aad, bytes.into())
+            .seal_in_place_separate_tag(nonce(&nonce_bytes)?, aad, bytes)
             .map_err(|_| Error::SecurityLimitExceeded("encryption failed".to_string()))
     })??;
-    payload.try_extend_from_slice(&tag)?;
-    Ok(nonce)
+    payload.try_extend_from_slice(tag.as_ref())?;
+    Ok(nonce_bytes)
 }
 
 pub(crate) fn derive_page_content_key(key: &[u8]) -> [u8; 32] {
@@ -143,11 +114,10 @@ pub(crate) fn derive_page_content_key(key: &[u8]) -> [u8; 32] {
 pub(crate) fn strong_checksum(data: &[u8]) -> [u8; 32] {
     let mut hasher = strong_checksum_hasher(data.len() as u64);
     hasher.update(data);
-    hasher.finalize().into()
+    hasher.finalize()
 }
 
-/// Incremental checksum state with the same domain and total-length binding as
-/// `strong_checksum`. The caller must hash exactly `length` bytes before finalizing.
+/// Incremental checksum with domain and total-length binding.
 pub(crate) fn strong_checksum_hasher(length: u64) -> Sha256 {
     let mut hasher = Sha256::new();
     hasher.update(b"lockbox-v1-public-checksum/sha256");
@@ -156,13 +126,14 @@ pub(crate) fn strong_checksum_hasher(length: u64) -> Sha256 {
 }
 
 pub(crate) fn metadata_auth_tag(key: &[u8], message: &[u8]) -> [u8; 24] {
-    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC accepts arbitrary key lengths");
+    let key = rind::hmac::Key::new(&rind::hmac::HMAC_SHA256, key);
+    let mut mac = rind::hmac::Context::with_key(&key);
     mac.update(b"lockbox-v2-header-metadata-auth/hmac-sha256");
     mac.update(&(message.len() as u64).to_le_bytes());
     mac.update(message);
-    let digest = mac.finalize().into_bytes();
+    let digest = mac.sign();
     let mut tag = [0u8; 24];
-    tag.copy_from_slice(&digest[..24]);
+    tag.copy_from_slice(&digest.as_ref()[..24]);
     tag
 }
 
@@ -171,7 +142,7 @@ fn derive_content_key(key: &[u8]) -> [u8; 32] {
     hasher.update(b"lockbox-v1-content-key/chacha20poly1305");
     hasher.update((key.len() as u64).to_le_bytes());
     hasher.update(key);
-    hasher.finalize().into()
+    hasher.finalize()
 }
 
 #[cfg(test)]

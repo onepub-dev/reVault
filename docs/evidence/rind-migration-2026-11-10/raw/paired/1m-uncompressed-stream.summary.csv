@@ -1,0 +1,4 @@
+case,metric,main_us,branch_us,paired_change_pct,low95_pct,high95_pct,pairs
+encrypted/false/stream,open,149.382,137.732,-7.105,-12.800,-4.893,10
+encrypted/false/stream,read,1286.418,1045.845,-17.910,-19.477,-13.259,10
+encrypted/false/stream,total,1465.501,1213.167,-16.320,-18.844,-11.956,10

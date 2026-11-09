@@ -2,7 +2,7 @@
 name = "revault-api"
 version = "0.2.0"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.95"
 description = "Complete Rust API for reVault lockboxes and vaults"
 keywords = ["encryption", "credentials", "archive", "security", "vault"]
 categories = ["cryptography", "filesystem"]
@@ -14,3 +14,7 @@ readme = "README.md"
 [dependencies]
 revault_lockbox_api = { version = "0.0.66", path = "../../rust/revault_lockbox_api", features = ["bindings"] }
 revault_vault_api = { version = "0.0.67", path = "../../rust/revault_vault_api", features = ["exchange-http"] }
+
+# Temporary upstream Wasm fix; registry releases await a published fixed rind.
+[patch.crates-io]
+rind = { git = "https://github.com/bsutton/rind.git", rev = "eb78013f16aefc1f3c6511144c33356f41dfd015" }

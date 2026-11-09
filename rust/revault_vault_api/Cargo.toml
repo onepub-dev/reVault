@@ -2,7 +2,7 @@
 name = "revault_vault_api"
 version = "0.0.67"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.95"
 license-file = "LICENSE"
 description = "reVault API for creating and managing vaults"
 repository = "https://github.com/onepub-dev/reVault"
@@ -11,6 +11,7 @@ readme = "README.md"
 exclude = ["AGENT_SLEEP_VM_TESTING.md"]
 
 [dev-dependencies]
+sha2 = "0.11"
 tempfile = "3"
 
 [features]
@@ -23,7 +24,6 @@ path = "src/lib.rs"
 [dependencies]
 revault_publish_protocol = { version = "0.0.60", path = "../revault_publish_protocol", default-features = false }
 base64ct = { version = "1", features = ["alloc"] }
-chacha20poly1305 = "0.11"
 getrandom = "0.4"
 # Unicode 17.0 grammar and NFC data are a single pinned contract.
 icu_normalizer = { version = "=2.3.0", default-features = false, features = ["compiled_data"] }
@@ -33,7 +33,7 @@ icu_properties_data = "=2.3.0"
 revault_lockbox_api = { version = "0.0.66", path = "../revault_lockbox_api", features = ["vault-integration"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.11"
+rind = { version = "0.3.3", features = ["wipe"] }
 zeroize = "1.9"
 
 [target.'cfg(unix)'.dependencies]
@@ -45,8 +45,8 @@ async-io = "2"
 futures-lite = "2"
 secret-service = { version = "=5.1.0", features = ["rt-async-io-crypto-rust"] }
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
-# Keep fresh edition-2021 consumers compatible with the declared Rust 1.88 MSRV.
-# zbus accepts newer uuid releases whose MSRV exceeds ours.
+# Retain the reviewed UUID range when resolving zbus for fresh consumers.
+# The cryptography/toolchain migration does not widen unrelated dependencies.
 uuid = ">=1.8, <1.27"
 
 [target.'cfg(target_os = "macos")'.dependencies]

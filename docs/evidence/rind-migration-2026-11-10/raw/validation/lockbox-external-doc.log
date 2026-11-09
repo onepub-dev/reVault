@@ -1,0 +1,19 @@
+2026-11-10T09:08:08+11:00
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.15s
+   Doc-tests revault_lockbox_api
+
+running 10 tests
+test revault_lockbox_api/src/lockbox/lockbox_rewrite.rs - lockbox::lockbox_rewrite::Lockbox::compact (line 501) - compile ... ok
+test revault_lockbox_api/src/lockbox/accounting.rs - lockbox::accounting::LockboxInspector<'_,State>::verify_storage (line 314) - compile ... ok
+test revault_lockbox_api/src/external_source.rs - external_source (line 11) - compile fail ... ok
+test revault_lockbox_api/src/external_source.rs - external_source (line 18) - compile fail ... ok
+test revault_lockbox_api/src/creation_options.rs - creation_options::LockboxCreateOptions (line 111) ... ok
+test revault_lockbox_api/src/lockbox/variables.rs - lockbox::variables::Lockbox<State>::clear_description (line 134) ... ok
+test revault_lockbox_api/src/lockbox/variables.rs - lockbox::variables::Lockbox<State>::set_description (line 105) ... ok
+test revault_lockbox_api/src/lockbox/variables.rs - lockbox::variables::Lockbox<State>::description (line 82) ... ok
+test revault_lockbox_api/src/external_source.rs - external_source (line 25) ... ok
+test revault_lockbox_api/src/lib.rs - (line 20) ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.43s
+
+EXIT=0

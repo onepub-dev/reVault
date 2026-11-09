@@ -1,0 +1,37 @@
+2026-11-10T09:34:53+11:00
+    Checking block-buffer v0.12.1
+   Compiling rind v0.3.3 (https://github.com/bsutton/rind.git?rev=eb78013f16aefc1f3c6511144c33356f41dfd015#eb78013f)
+    Checking digest v0.10.7
+    Checking ureq v3.4.2
+    Checking clap_builder v4.6.7
+   Compiling flatbuffers v25.12.19
+    Checking zbus v5.19.0
+    Checking tokio-rustls v0.26.6
+    Checking lettre v0.11.23
+warning: revault_key_server@0.0.53: reVault key/topology server production operation requires a separate commercial license from OnePub IP Pty Ltd; see revault_key_server/LICENSE
+    Checking async-web-client v0.6.4
+    Checking digest v0.11.3
+    Checking hmac v0.12.1
+    Checking sha2 v0.10.9
+    Checking hkdf v0.12.4
+    Checking axum-server v0.8.0
+    Checking signature v3.0.0
+    Checking blake2 v0.11.0
+    Checking shake v0.1.0
+    Checking sha3 v0.11.0
+    Checking sha2 v0.11.0
+    Checking ml-dsa v0.1.1
+    Checking argon2 v0.6.0
+    Checking ml-kem v0.3.2
+    Checking clap v4.6.7
+    Checking criterion v0.8.2
+    Checking secret-service v5.1.0
+    Checking rind-rustls v0.23.3
+    Checking revault_lockbox_api v0.0.66 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_lockbox_api)
+    Checking rind-rcgen v0.14.3
+    Checking revault_publish_protocol v0.0.60 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_publish_protocol)
+    Checking revault_vault_api v0.0.67 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_vault_api)
+    Checking revault_key_server v0.0.53 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_key_server)
+    Checking revault_bindings v0.2.48 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_bindings)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.80s
+EXIT=0

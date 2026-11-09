@@ -1,0 +1,29 @@
+ Downloading crates ...
+  Downloaded syn v3.0.10
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling libc v0.2.191
+   Compiling semver v1.0.28
+   Compiling rand_core v0.10.1
+   Compiling libcrux-intrinsics v0.0.9
+   Compiling libcrux-secrets v0.0.7
+   Compiling cfg-if v1.0.5
+   Compiling libcrux-aes v0.0.10
+   Compiling subtle v2.6.1
+   Compiling fiat-crypto v0.3.0
+   Compiling getrandom v0.4.3
+   Compiling rind v0.3.3 (/home/bsutton/git/revault/.worktrees/rind-upstream/rind)
+   Compiling rand v0.10.3
+   Compiling rustc_version v0.4.1
+   Compiling curve25519-dalek v5.0.0
+   Compiling libcrux-traits v0.0.9
+   Compiling syn v3.0.10
+   Compiling libcrux-platform v0.0.4
+   Compiling libcrux-macros v0.0.4
+   Compiling libcrux-hacl-rs v0.0.6
+   Compiling libcrux-poly1305 v0.0.7
+   Compiling libcrux-sha2 v0.0.9
+   Compiling rind-release-codegen-check v0.0.0 (/home/bsutton/git/revault/.worktrees/rind/rust/target/rind-evidence/platforms/final-release-codegen/manifest)
+    Finished `release` profile [optimized] target(s) in 13.95s
+EXIT=0

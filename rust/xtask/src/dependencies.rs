@@ -2,7 +2,7 @@ use crate::command::{self, TaskResult};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const EXPECTED_RUST_VERSION: &str = "1.88";
+const EXPECTED_RUST_VERSION: &str = "1.95";
 const CARGO_EDIT_VERSION: &str = "0.13.7";
 
 /// Upgrade every Cargo workspace and then validate the resulting dependency graph.
@@ -48,10 +48,19 @@ pub fn upgrade() -> TaskResult {
     check_rust_version()?;
 
     let rust_workspace = repo.join("rust");
-    run_in(
-        &rust_workspace,
-        ["clippy", "--workspace", "--all-targets", "--all-features"],
-    )?;
+    let mut clippy = command::command("cargo");
+    clippy.current_dir(&rust_workspace).args([
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--no-deps",
+    ]);
+    for package in crate::quality::FROZEN_EXPORTERS {
+        clippy.args(["--exclude", package]);
+    }
+    command::run(&mut clippy)?;
+    crate::quality::clippy_frozen()?;
     run_in(
         &rust_workspace,
         ["test", "--workspace", "--exclude", "revault_cli"],
@@ -254,8 +263,8 @@ fn check_rust_version() -> TaskResult {
     let repo = command::repo_root()?;
     let toolchain = fs::read_to_string(repo.join("rust-toolchain.toml"))
         .map_err(|error| format!("cannot read rust-toolchain.toml: {error}"))?;
-    if !toolchain.contains("channel = \"1.88.0\"") {
-        return Err("rust-toolchain.toml does not pin Rust 1.88.0".to_owned());
+    if !toolchain.contains("channel = \"1.95.0\"") {
+        return Err("rust-toolchain.toml does not pin Rust 1.95.0".to_owned());
     }
 
     let manifests = cargo_manifests(&repo);
@@ -266,7 +275,26 @@ fn check_rust_version() -> TaskResult {
             .lines()
             .find(|line| line.starts_with("rust-version"))
         {
-            let expected = format!("rust-version = \"{EXPECTED_RUST_VERSION}\"");
+            let relative = manifest.strip_prefix(&repo).unwrap_or(&manifest);
+            let frozen = relative.components().any(|part| {
+                let name = part.as_os_str().to_string_lossy();
+                name.starts_with("revault_migrate_")
+                    || name.starts_with("revault_archive_v1_")
+                    || matches!(
+                        name.as_ref(),
+                        "revault_vault_v1_reader"
+                            | "revault_vault_v2_container_v1_reader"
+                            | "revault_secure_memory"
+                            | "revault_page_api"
+                            | "revault_migration_format"
+                    )
+            });
+            let minimum = if frozen {
+                "1.88"
+            } else {
+                EXPECTED_RUST_VERSION
+            };
+            let expected = format!("rust-version = \"{minimum}\"");
             if line.trim() != expected {
                 return Err(format!(
                     "{} changes the Rust minimum version: {}",
@@ -278,9 +306,9 @@ fn check_rust_version() -> TaskResult {
     }
 
     let version = command::output_lossy(command::command("rustc").arg("--version"))?;
-    if !version.contains("1.88") {
+    if !version.starts_with("rustc 1.95.0 ") {
         return Err(format!(
-            "dependency validation must run on Rust 1.88, found {version}"
+            "dependency validation must run on Rust 1.95.0, found {version}"
         ));
     }
     Ok(())
@@ -301,7 +329,10 @@ fn collect_manifests(root: &Path) -> Vec<PathBuf> {
         .filter_map(Result::ok)
         .flat_map(|entry| {
             let path = entry.path();
-            if path.file_name().is_some_and(|name| name == "target") {
+            if path
+                .file_name()
+                .is_some_and(|name| name == "target" || name == "vendor")
+            {
                 Vec::new()
             } else if path.file_name().is_some_and(|name| name == "Cargo.toml") {
                 vec![path]

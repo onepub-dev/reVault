@@ -1,0 +1,219 @@
+   Compiling serde_core v1.0.229
+   Compiling zeroize_derive v1.5.0
+   Compiling displaydoc v0.2.7
+   Compiling serde v1.0.229
+   Compiling toml_edit v0.25.15+spec-1.1.0
+   Compiling digest v0.10.7
+   Compiling futures-util v0.3.34
+   Compiling curve25519-dalek-derive v0.1.1
+   Compiling num-rational v0.4.2
+   Compiling num-iter v0.1.46
+   Compiling num-complex v0.4.6
+   Compiling uuid v1.26.0
+   Compiling rand_core v0.6.4
+   Compiling tokio-macros v2.7.2
+   Compiling utf8parse v0.2.2
+   Compiling anstyle-query v1.1.5
+   Compiling anstyle-parse v1.0.0
+   Compiling sha2 v0.10.9
+   Compiling hmac v0.12.1
+   Compiling blake2 v0.10.6
+   Compiling hkdf v0.12.4
+   Compiling password-hash v0.5.0
+   Compiling enumflags2 v0.7.12
+   Compiling zcheapstr v1.1.0
+   Compiling proc-macro-crate v3.5.0
+   Compiling zvariant_utils v4.2.0
+   Compiling num v0.4.3
+   Compiling argon2 v0.5.3
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling colorchoice v1.0.5
+   Compiling pkg-config v0.3.34
+   Compiling anstream v1.0.0
+   Compiling curve25519-dalek v4.1.3
+   Compiling clap_builder v4.6.7
+   Compiling thiserror-impl v2.0.20
+   Compiling ruzstd v0.9.1
+   Compiling asn1-rs-derive v0.6.0
+   Compiling asn1-rs-impl v0.2.0
+   Compiling is_executable v1.0.6
+   Compiling shlex v2.0.1
+   Compiling signature v2.2.0
+   Compiling ed25519 v2.2.3
+   Compiling libdbus-sys v0.2.7
+   Compiling clap v4.6.7
+   Compiling clap_complete v4.6.11
+   Compiling futures-executor v0.3.34
+   Compiling zstd-complete v0.1.0
+   Compiling dbus v0.9.12
+   Compiling sysinfo v0.38.4
+   Compiling futures v0.3.34
+   Compiling serde_urlencoded v0.7.1
+   Compiling async-http-codec v0.8.0
+   Compiling async-net v2.0.0
+   Compiling toml_parser v1.1.3+spec-1.1.0
+warning: revault_key_server@0.0.53: reVault key/topology server production operation requires a separate commercial license from OnePub IP Pty Ltd; see revault_key_server/LICENSE
+   Compiling toml v1.1.6+spec-1.1.0
+   Compiling tinystr v0.8.4
+   Compiling zerotrie v0.2.5
+   Compiling icu_collections v2.3.0
+   Compiling icu_locale_core v2.3.0
+   Compiling zeroize v1.9.0
+   Compiling hybrid-array v0.4.15
+   Compiling der v0.8.2
+   Compiling rustls-pki-types v1.15.1
+   Compiling crypto-common v0.2.2
+   Compiling block-buffer v0.12.1
+   Compiling inout v0.2.2
+   Compiling digest v0.11.3
+   Compiling spki v0.8.0
+   Compiling sha2 v0.11.0
+   Compiling signature v3.0.0
+   Compiling module-lattice v0.2.3
+   Compiling pkcs8 v0.11.0
+   Compiling sha3 v0.11.0
+   Compiling shake v0.1.0
+   Compiling kem v0.3.0
+   Compiling cipher v0.5.2
+   Compiling universal-hash v0.6.1
+   Compiling poly1305 v0.9.1
+   Compiling chacha20 v0.10.2
+   Compiling ml-kem v0.3.2
+   Compiling ml-dsa v0.1.1
+   Compiling aead v0.6.1
+   Compiling rustls-webpki v0.103.15
+   Compiling blake2 v0.11.0
+   Compiling chacha20poly1305 v0.11.0
+   Compiling argon2 v0.6.0
+   Compiling rustls v0.23.46
+   Compiling icu_provider v2.3.1
+   Compiling hmac v0.13.0
+   Compiling webpki-roots v1.0.11
+   Compiling revault_secure_memory v0.1.1 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_secure_memory)
+   Compiling icu_properties v2.3.0
+   Compiling icu_normalizer v2.3.0
+   Compiling hkdf v0.13.0
+   Compiling tokio v1.53.1
+   Compiling curve25519-dalek v5.0.0
+   Compiling idna_adapter v1.2.2
+   Compiling revault_lockbox_api v0.0.66 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_lockbox_api)
+   Compiling idna v1.1.0
+   Compiling ed25519 v3.0.0
+   Compiling thiserror v2.0.20
+   Compiling url v2.5.8
+   Compiling revault_page_api v0.0.4
+   Compiling x25519-dalek v3.0.0
+   Compiling ed25519-dalek v3.0.0
+   Compiling revault_migration_format v0.0.44 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_migration_format)
+   Compiling rind-rustls v0.23.3
+   Compiling ureq v3.4.2
+   Compiling asn1-rs v0.7.2
+   Compiling ed25519-dalek v2.2.0
+   Compiling zvariant_derive v5.15.0
+   Compiling x25519-dalek v2.0.1
+   Compiling revault_page_api v0.0.2
+   Compiling oid-registry v0.8.1
+   Compiling der-parser v10.0.0
+   Compiling futures-rustls v0.26.0
+   Compiling rcgen v0.14.10
+   Compiling revault_page_api v0.0.41 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_page_api)
+   Compiling tokio-util v0.7.20
+   Compiling tower v0.5.3
+   Compiling h2 v0.4.20
+   Compiling fs-err v3.3.2
+   Compiling tokio-rustls v0.26.6
+   Compiling revault_secure_memory v0.1.0
+   Compiling revault_migration_format v0.0.43
+   Compiling rind-rcgen v0.14.3
+   Compiling revault_archive_v3_reader v0.0.8 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_migrate_archive_v3/legacy)
+   Compiling x509-parser v0.18.1
+   Compiling async-web-client v0.6.4
+   Compiling zvariant v5.15.0
+   Compiling revault_publish_protocol v0.0.60 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_publish_protocol)
+   Compiling revault_archive_v1_initial_reader v0.0.4 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_archive_v1_initial_reader)
+   Compiling hyper v1.11.1
+   Compiling lettre v0.11.23
+   Compiling zbus_names v4.3.4
+   Compiling hyper-util v0.1.20
+   Compiling zbus_macros v5.19.0
+   Compiling axum-server v0.8.0
+   Compiling axum v0.8.9
+   Compiling revault_archive_v1_reader v0.0.4 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_archive_v1_reader)
+   Compiling revault_lockbox_api v0.0.9
+   Compiling revault_migration_format v0.0.4
+   Compiling revault_archive_v1_legacy_reader v0.0.4 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_archive_v1_legacy_reader)
+   Compiling revault_key_server v0.0.53 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_key_server)
+   Compiling zbus v5.19.0
+   Compiling secret-service v5.1.0
+   Compiling revault_vault_api v0.0.67 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_vault_api)
+   Compiling zbus-secret-service-keyring-store v1.0.1
+   Compiling revault_migration v0.0.55 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_migration)
+   Compiling keyring v4.2.0
+   Compiling revault_vault_api v0.0.10
+   Compiling revault_migrate_v2 v0.1.1 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_migrate_v2)
+   Compiling revault_vault_v2_container_v1_reader v0.0.4 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_vault_v2_container_v1_reader)
+   Compiling revault_vault_v1_reader v0.0.4 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_vault_v1_reader)
+   Compiling revault_vault_v3_reader v0.0.8 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_migrate_archive_v3/legacy_vault)
+   Compiling revault_cli v0.6.1 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_cli)
+    Finished `test` profile [optimized + debuginfo] target(s) in 5m 51s
+     Running tests/publish_integration.rs (target/debug/deps/publish_integration-ed587adf52592a94)
+
+running 2 tests
+Owned test agent namespace: /tmp/rv-agent-jkxX7F
+CLI operation: vault initialization
+Owned test agent namespace: /tmp/rv-agent-GUhUhV
+CLI operation: vault initialization
+CLI status: exit status: 0
+CLI duration: 1.022707338s
+CLI output bytes: stdout=3758, stderr=0
+CLI operation: fixture CLI operation
+CLI status: exit status: 0
+CLI duration: 1.185373978s
+CLI output bytes: stdout=3765, stderr=0
+CLI operation: fixture CLI operation
+CLI status: exit status: 0
+CLI duration: 205.622763ms
+CLI output bytes: stdout=41, stderr=0
+CLI operation: fixture CLI operation
+CLI status: exit status: 0
+CLI duration: 210.641801ms
+CLI output bytes: stdout=41, stderr=0
+CLI operation: fixture CLI operation
+CLI status: exit status: 0
+CLI duration: 169.85484ms
+CLI output bytes: stdout=421, stderr=0
+Owned test agent stopped and fixture directories removed
+test cli_publish_can_be_received_from_failover_path ... ok
+CLI status: exit status: 0
+CLI duration: 169.908711ms
+CLI output bytes: stdout=421, stderr=0
+CLI operation: fixture CLI operation
+CLI status: exit status: 0
+CLI duration: 216.645864ms
+CLI output bytes: stdout=1069, stderr=0
+CLI operation: fixture CLI operation
+CLI status: exit status: 0
+CLI duration: 176.823536ms
+CLI output bytes: stdout=797, stderr=0
+CLI operation: fixture CLI operation
+CLI status: exit status: 0
+CLI duration: 247.420108ms
+CLI output bytes: stdout=1069, stderr=0
+CLI operation: fixture CLI operation
+CLI status: exit status: 0
+CLI duration: 172.919852ms
+CLI output bytes: stdout=909, stderr=0
+CLI operation: fixture CLI operation
+CLI status: exit status: 0
+CLI duration: 267.490864ms
+CLI output bytes: stdout=1073, stderr=0
+CLI operation: fixture CLI operation
+CLI status: exit status: 0
+CLI duration: 181.693143ms
+CLI output bytes: stdout=39, stderr=0
+Owned test agent stopped and fixture directories removed
+test cli_publish_and_receive_with_two_servers ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.86s
+
+EXIT=0

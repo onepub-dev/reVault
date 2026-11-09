@@ -1503,6 +1503,15 @@ impl PublishStore {
                 log_server_event(format!("verification email build failed: {err}"));
                 StoreError::Config("could not send verification email".to_string())
             })?;
+        // lettre only supports a process-wide provider. The executable installs
+        // rind at startup; embedded callers must select their own provider.
+        if !matches!(config.smtp_tls, SmtpTlsMode::None)
+            && futures_rustls::rustls::crypto::CryptoProvider::get_default().is_none()
+        {
+            return Err(StoreError::Config(
+                "SMTP TLS requires an installed rustls crypto provider".to_string(),
+            ));
+        }
         let mut builder = match config.smtp_tls {
             SmtpTlsMode::StartTls => SmtpTransport::starttls_relay(host).map_err(|err| {
                 log_server_event(format!("smtp setup failed: {err}"));

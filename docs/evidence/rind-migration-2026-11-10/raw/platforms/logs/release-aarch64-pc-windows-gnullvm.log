@@ -1,0 +1,6 @@
+   Compiling getrandom v0.4.3
+   Compiling cfg-if v1.0.5
+   Compiling rind v0.3.3 (/home/bsutton/git/revault/.worktrees/rind-upstream/rind)
+   Compiling rind-release-codegen-check v0.0.0 (/home/bsutton/git/revault/.worktrees/rind/rust/target/rind-evidence/platforms/final-release-codegen/manifest)
+    Finished `release` profile [optimized] target(s) in 3.44s
+EXIT=0

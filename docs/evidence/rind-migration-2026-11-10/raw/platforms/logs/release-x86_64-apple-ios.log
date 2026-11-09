@@ -1,0 +1,22 @@
+   Compiling libc v0.2.191
+   Compiling cfg-if v1.0.5
+   Compiling getrandom v0.4.3
+   Compiling rind v0.3.3 (/home/bsutton/git/revault/.worktrees/rind-upstream/rind)
+warning: unused macro definition: `PageRef`
+  --> /home/bsutton/git/revault/.worktrees/rind-upstream/rind/src/low/macros.rs:40:14
+   |
+40 | macro_rules! PageRef {
+   |              ^^^^^^^
+   |
+   = note: `#[warn(unused_macros)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused macro definition: `PageOffRef`
+  --> /home/bsutton/git/revault/.worktrees/rind-upstream/rind/src/low/macros.rs:45:14
+   |
+45 | macro_rules! PageOffRef {
+   |              ^^^^^^^^^^
+
+   Compiling rind-release-codegen-check v0.0.0 (/home/bsutton/git/revault/.worktrees/rind/rust/target/rind-evidence/platforms/final-release-codegen/manifest)
+warning: `rind` (lib) generated 2 warnings
+    Finished `release` profile [optimized] target(s) in 6.76s
+EXIT=0

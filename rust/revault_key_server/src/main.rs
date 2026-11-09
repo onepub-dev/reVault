@@ -29,6 +29,9 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
+    rind_rustls::default_provider()?
+        .install_default()
+        .map_err(|_| "a TLS provider was already installed")?;
     let mut args: Vec<String> = env::args().skip(1).collect();
     let wants_help = args.iter().any(|arg| arg == "--help" || arg == "-h");
     let wants_version = args.iter().any(|arg| arg == "--version" || arg == "-V");

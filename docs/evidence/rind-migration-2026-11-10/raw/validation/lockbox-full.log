@@ -1,0 +1,533 @@
+2026-11-10T08:59:43+11:00
+   Compiling revault_lockbox_api v0.0.66 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_lockbox_api)
+    Finished `test` profile [optimized + debuginfo] target(s) in 1m 24s
+     Running unittests src/lib.rs (target/debug/deps/revault_lockbox_api-57383a5784d59ba9)
+
+running 396 tests
+test api_tests::content_keys_can_be_wrapped_with_hybrid_contact_key ... ok
+test api_tests::add_file_requires_explicit_replace_intent ... ok
+test api_tests::contact_slot_names_are_bounded ... ok
+test api_tests::auto_extract_many_budget_restores_profiles_and_packed_reads ... ok
+test api_tests::compressible_page_content_uses_less_space_than_raw_chunks ... ok
+test api_tests::create_path_refuses_to_overwrite_existing_file ... ok
+test api_tests::committed_file_names_and_content_are_not_visible_in_cleartext ... ok
+test api_tests::add_file_stages_small_disk_files_until_commit ... ok
+test api_tests::create_put_get_list_stat_commit_open ... ok
+test api_tests::content_streaming_reports_logical_and_physical_chunks ... ok
+test api_tests::contact_slot_labels_are_not_persisted ... ok
+test api_tests::decoded_page_cache_records_hits_and_can_be_trimmed ... ok
+test api_tests::decoded_page_cache_can_be_disabled ... ok
+test api_tests::delete_and_rename_update_the_toc ... ok
+test api_tests::empty_and_large_files_round_trip ... ok
+test api_tests::bulk_import_flushes_file_pages_without_retaining_them_in_cache ... ok
+test api_tests::extract_to_directory_enforces_file_count_limit ... ok
+test api_tests::appending_after_commit_preserves_existing_files ... ok
+test api_tests::extract_to_directory_enforces_total_size_limit ... ok
+test api_tests::extract_many_caches_decoded_compression_frames ... ok
+test api_tests::extract_to_directory_enforces_single_file_size_limit ... ok
+test api_tests::extract_to_directory_preflights_limits_before_writing_files ... ok
+test api_tests::bulk_import_drains_small_file_staging_before_commit ... ok
+test api_tests::dot_prefixed_variable_components_round_trip_as_hidden_metadata ... ok
+test api_tests::delete_removes_file_after_commit_and_reopen ... ok
+test api_tests::deleted_file_space_can_be_reused_by_appended_content ... ok
+test api_tests::form_aliases_and_field_ids_are_case_sensitive ... ok
+test api_tests::extract_to_directory_refuses_overwrite_by_default ... ok
+test api_tests::bulk_small_file_frames_keep_non_tail_pages_dense ... ok
+test api_tests::form_alias_conflicts_require_type_ids ... ok
+test api_tests::hybrid_wraps_for_same_contact_do_not_share_key_exchange_material ... ok
+test api_tests::invalid_paths_are_rejected ... ok
+test api_tests::file_content_can_be_loaded_and_extracted_with_streaming_apis ... ok
+test api_tests::import_stats_record_threaded_import_stages_and_can_be_reset ... ok
+test api_tests::invalid_permissions_are_rejected ... ok
+test api_tests::create_path_writes_file_backed_lockbox ... ok
+test api_tests::list_glob_filters_without_callback_bindings ... ok
+test api_tests::list_iter_and_streaming_extract_return_regular_files_when_within_limits ... ok
+test api_tests::deleting_packed_file_redacts_original_page_and_preserves_other_files ... ok
+test api_tests::list_is_non_recursive ... ok
+test api_tests::compact_preserves_large_file_after_streaming_rewrite ... ok
+test api_tests::encrypted_lockbox_description_round_trips_and_clears ... ok
+test api_tests::list_options_can_limit_and_filter_node_types ... ok
+test api_tests::compressible_large_file_uses_fewer_pages_than_incompressible_large_file ... ok
+test api_tests::list_iter_streams_entries_and_supports_rust_side_filtering ... ok
+test api_tests::key_slot_removal_compacts_old_key_material ... ok
+test api_tests::moving_variables_cannot_create_variable_directory_collisions ... ok
+test api_tests::key_slots_can_be_removed_and_passwords_changed ... ok
+test api_tests::forms_persist_revisions_and_secret_values ... ok
+test api_tests::compact_preserves_form_state ... ok
+test api_tests::form_records_can_be_moved_with_their_secret_values ... ok
+test api_tests::open_file_reader_supports_read_and_seek ... ok
+test api_tests::mutable_file_handle_can_create_and_truncate_files ... ok
+test api_tests::mutable_file_handle_overwrites_appends_flushes_and_closes ... ok
+test api_tests::many_files_round_trip_and_recover_after_control_extent_repair ... ok
+test api_tests::mutable_file_handle_preserves_clean_chunks_around_dirty_page ... ok
+test api_tests::open_rejects_a_rechecksummed_header_with_an_invalid_metadata_auth_tag ... ok
+test api_tests::oversized_key_directories_are_rejected ... ok
+test api_tests::large_file_recovery_preserves_membership_after_control_extent_repair ... ok
+test api_tests::many_small_files_are_packed_into_shared_pages_after_commit ... ok
+test api_tests::large_file_rename_is_metadata_only_and_survives_reopen ... ok
+test api_tests::open_uses_previous_commit_when_latest_commit_root_is_corrupt ... ok
+test api_tests::password_directory_tolerates_either_missing_mirror_but_not_both ... ok
+test api_tests::multiple_key_slots_are_tried_until_one_opens ... ok
+test api_tests::password_open_recovers_when_header_is_corrupt ... ok
+test api_tests::password_open_recovers_when_primary_key_directory_is_corrupt ... ok
+test api_tests::password_slots_open_the_random_content_key ... ok
+test api_tests::normal_form_fields_upgrade_to_secret_across_the_form_type ... ok
+test api_tests::path_depth_and_length_limits_are_enforced ... ok
+test api_tests::many_variables_are_packed_into_leaf_pages ... ok
+test api_tests::range_reads_are_clamped_to_file_bounds ... ok
+test api_tests::range_reads_only_return_requested_large_file_slice ... ok
+test api_tests::password_work_override_preserves_ordinary_archive_and_mirror_readability ... ok
+test api_tests::password_wrapping_preserves_variable_length_content_keys ... ok
+test api_tests::recovery_refuses_current_membership_when_selected_auth_is_truncated ... ok
+test api_tests::recovery_refuses_current_membership_without_authenticated_toc ... ok
+test api_tests::normal_variables_upgrade_to_secret_but_do_not_downgrade_in_place ... ok
+test api_tests::recovery_repairs_control_extent_with_original_authentication ... ok
+test api_tests::recovery_report_default_summarizes_intact_files_without_listing_them ... ok
+test api_tests::recovery_reports_corrupt_records_for_damaged_frame_header ... ok
+test api_tests::recovery_reports_partial_when_file_record_is_corrupt_but_toc_survives ... ok
+test api_tests::recovery_report_verbose_lists_intact_files_with_optional_limit ... ok
+test api_tests::rename_moves_directory_prefixes ... ok
+test api_tests::recovery_survives_header_toc_pointer_zeroed ... ok
+test api_tests::rename_moves_symlinks_inside_directory_prefixes ... ok
+test api_tests::rename_rejects_missing_directory_prefix_and_self_nested_moves ... ok
+test api_tests::recovery_survives_corrupt_header ... ok
+test api_tests::replacing_a_file_updates_content_and_keeps_old_version_out_of_toc ... ok
+test api_tests::changing_cache_limit_preserves_pending_commit_abort_and_packed_reads ... ok
+test api_tests::replayed_header_after_retirement_fails_closed ... ok
+test api_tests::reused_space_does_not_leak_old_file_path_or_content ... ok
+test api_tests::removing_variable_sanitizes_original_variable_page ... ok
+test api_tests::reuses_deleted_record_space_when_possible ... ok
+test api_tests::salvage_omits_corrupt_file_records ... ok
+test api_tests::path_backed_recovery_preserves_variable_paths_and_forms_from_commit_root ... ok
+test api_tests::recovery_preserves_variable_paths_and_forms_from_commit_root ... ok
+test api_tests::small_files_are_staged_until_commit_then_packed ... ok
+test api_tests::seek_past_eof_then_read_does_not_extend_but_write_creates_sparse_gap ... ok
+test api_tests::salvage_refuses_damaged_current_toc_without_inventing_membership ... ok
+test api_tests::path_backed_content_key_replacement_true_revokes_removed_contact ... ok
+test api_tests::salvage_writes_intact_files_to_a_clean_lockbox ... ok
+test api_tests::secret_variable_access_caches_secure_decoded_page ... ok
+test api_tests::salvage_rejects_wrong_keys_but_retains_valid_empty_archives ... ok
+test api_tests::path_backed_compact_logically_rewrites_live_state ... ok
+test api_tests::sparse_file_does_not_materialize_entire_gap_on_commit ... ok
+test api_tests::symlink_recovery_records_are_packed_into_metadata_pages ... ok
+test api_tests::symlink_support_round_trips_and_safe_extraction_skips_by_default ... ok
+test api_tests::small_variable_pages_use_variable_page_quantum ... ok
+test api_tests::unicode_bidi_and_invisible_controls_are_rejected ... ok
+test api_tests::path_backed_key_slot_removal_compacts_and_remains_file_backed ... ok
+test api_tests::symlink_recovery_records_spill_across_metadata_pages ... ok
+test api_tests::toc_btree_create_round_trips_multiple_leaves ... ok
+test api_tests::threaded_bulk_small_file_batches_round_trip_after_reopen ... ok
+test api_tests::variable_names_and_patterns_are_case_sensitive ... ok
+test api_tests::variable_names_cannot_also_be_variable_directories ... ok
+test api_tests::unicode_paths_are_canonicalized_to_nfc_for_storage_and_lookup ... ok
+test api_tests::variable_names_and_values_are_validated ... ok
+test api_tests::unicode_normalization_collisions_replace_same_lockbox_path ... ok
+test api_tests::variables_are_private_and_do_not_appear_in_listings ... ok
+test api_tests::threaded_large_file_import_round_trips_multiframe_data ... ok
+test api_tests::toc_round_trips_when_toc_payload_exceeds_minimum_page_body ... ok
+test api_tests::variables_can_be_moved_atomically_without_exposing_secrets ... ok
+test api_tests::worker_policy_auto_uses_conservative_native_cap ... ok
+test api_tests::unicode_paths_round_trip ... ok
+test api_tests::toc_btree_append_round_trips_across_commits ... ok
+test compression::decode_workspace::tests::checksum_failure_returns_no_decoded_content_and_releases_scoped_scratch ... ok
+test api_tests::verified_path_import_checks_the_exact_imported_bytes ... ok
+test compression::decode_workspace::tests::decoding_from_a_later_thread_local_destructor_falls_back ... ok
+test compression::decode_workspace::tests::declared_length_mismatch_fails_before_transferring_decoded_output ... ok
+test compression::decode_workspace::tests::oversized_history_keeps_the_original_decoder_fallback ... ok
+test api_tests::variables_can_be_removed_and_replaced ... ok
+test api_tests::wrong_key_cannot_open_or_recover_private_metadata ... ok
+test compression::encode_workspace::tests::pool_reentry_and_unavailable_borrow_preserve_encoding_and_cleanup ... ok
+test compression::encode_workspace::tests::pooled_buffers_are_wiped_and_reused_after_success_error_and_unwind ... ok
+test compression::decode_workspace::tests::scoped_scratch_reuses_allocation_and_cleans_up_nested_and_panicking_calls ... ok
+test compression::sensitive_encoder_tests::clear_only_encoding_keeps_existing_bytes_and_sensitive_none_stays_raw ... ok
+test compression::decode_workspace::tests::scoped_decoder_matches_fresh_decoder_for_sizes_corruption_and_concatenation ... ok
+test compression::tests::archive_like_high_entropy_compression_frame_stays_uncompressed ... ok
+test compression::tests::compression_frame_rejects_declared_bomb_before_allocating ... ok
+test compression::tests::compression_frame_rejects_stored_len_larger_than_frame_len ... ok
+test compression::tests::high_entropy_random_payload_stays_uncompressed ... ok
+test compression::tests::rejects_declared_decompression_bomb_before_allocating ... ok
+test compression::tests::rejects_stored_len_past_buffer ... ok
+test compression::tests::rejects_uncompressed_len_mismatch ... ok
+test compression::tests::rejects_zstd_page_body_that_expands_beyond_declared_len ... ok
+test compression::tests::repeated_binary_sequences_are_not_mistaken_for_incompressible_data ... ok
+test compression::tests::repeated_payload_is_compressed ... ok
+test compression::tests::zstd_compression_frame_rejects_content_size_mismatch_before_decode ... ok
+test compression::tests::zstd_encoder_writes_standard_zstd_algorithm_id ... ok
+test compression::encode_workspace::tests::full_sized_frames_preserve_numeric_bytes_across_reuse ... ok
+test api_tests::write_to_path_and_open_path_round_trip ... ok
+test compression_regression_tests::moderately_large_zero_file_uses_few_fixed_pages ... ignored, compression corpus regression; GitHub Actions runs this explicitly
+test compression_regression_tests::one_gib_high_entropy_file_avoids_excessive_expansion ... ignored, production-scale compression regression; GitHub Actions runs this explicitly
+test compression_regression_tests::one_gib_zero_file_compression_does_not_regress ... ignored, production-scale compression regression; GitHub Actions runs this explicitly
+test compression_regression_tests::repeated_small_files_keep_meaningful_compression ... ignored, compression corpus regression; GitHub Actions runs this explicitly
+test creation_options::tests::content_pages_must_match_the_archive_padding_policy ... ok
+test creation_options::tests::padding_bit_does_not_alias_codec_levels_or_legacy_mode ... ok
+test error::tests::display_errors_are_concise_and_guidance_is_explicit ... ok
+test file_format::commit_auth::tests::commit_auth_round_trips ... ok
+test file_format::commit_auth::tests::decode_commit_auth_rejects_oversized_key_before_allocating ... ok
+test file_format::commit_auth::tests::decode_commit_auth_rejects_oversized_key_count_before_allocating ... ok
+test file_format::commit_root::tests::commit_root_numeric_fields_are_little_endian ... ok
+test file_format::commit_root::tests::commit_root_rejects_zero_toc_root ... ok
+test file_format::commit_root::tests::commit_root_round_trips ... ok
+test file_format::current_header::tests::future_discriminator_requires_checksum_and_refuses_either_slot ... ok
+test file_format::current_header::tests::future_magic_does_not_require_the_current_layout_or_checksum ... ok
+test file_format::current_header::tests::future_magic_requires_a_complete_matching_discriminator ... ok
+test file_format::current_header::tests::initialized_header_round_trips ... ok
+test file_format::current_header::tests::recovery_magic_repair_preserves_checksums_and_rejects_other_damage ... ok
+test file_format::header_v2::tests::initial_region_has_one_valid_slot ... ok
+test file_format::header_v2::tests::newest_valid_slot_wins ... ok
+test file_format::header_v2::tests::torn_newest_slot_falls_back_to_prior_slot ... ok
+test file_format::key_directory::tests::key_directory_header_numeric_fields_are_little_endian ... ok
+test file_format::key_directory::tests::key_directory_rejects_reserved_field_tampering ... ok
+test api_tests::password_access_rekey_preserves_signing_and_current_content ... ok
+test api_tests::variable_scan_fails_closed_when_variable_page_is_corrupt ... ok
+test api_tests::variables_round_trip_and_are_returned_as_a_map ... ok
+test file_format::page::tests::canonical_control_decoder_requires_one_object_and_matching_identity ... ok
+test file_format::page::tests::clear_text_page_uses_page_checksum_for_body_integrity ... ok
+test file_format::page::tests::canonical_control_extent_matches_writer_across_modes_and_boundaries ... ok
+test api_tests::path_backed_recovery_report_counts_variables_after_multiple_commits ... ok
+test file_format::page::tests::encrypted_raw_pages_reject_authenticated_context_and_payload_changes ... ok
+test file_format::page::tests::object_stream_reservation_preserves_fixed_wire_bytes_and_scoped_payloads ... ok
+test file_format::page::tests::owned_and_borrowed_inner_validation_and_legacy_tail_match ... ok
+test file_format::page::tests::owned_filedata_last_owner_and_authenticated_error_wipe_live_capacity ... ok
+test file_format::page::tests::owned_filedata_pages_share_backing_but_detached_clones_do_not ... ok
+test file_format::page::tests::owned_metadata_mixed_control_and_compressed_fallbacks_match_borrowed ... ok
+test file_format::page::tests::page_rejects_public_header_checksum_tampering ... ok
+test file_format::page::tests::page_rejects_tampering ... ok
+test file_format::page::tests::page_round_trips_objects_and_has_fixed_size ... ok
+test file_format::page::tests::physical_length_recovery_preserves_checksum_and_rejects_other_damage ... ok
+test file_format::page::tests::arithmetic_page_sizes_match_serialized_bodies_in_every_explicit_mode ... ok
+test file_format::page::tests::secure_payload_can_be_read_only_through_scoped_access ... ok
+test file_format::page_buffer::tests::byte_wiping_handles_empty_and_partial_allocations ... ok
+test file_format::page_buffer::tests::wide_wiping_covers_unaligned_slices_without_touching_neighbours ... ok
+test file_format::page_commitment::tests::canonical_object_reference_requires_exact_object_and_extent ... ok
+test file_format::page_commitment::tests::canonical_page_commitment_requires_expected_context_and_model ... ok
+test file_format::page_commitment::tests::canonical_page_commitment_round_trips ... ok
+test file_format::page_buffer::tests::spare_wiping_covers_uninitialized_and_unaligned_regions ... ok
+test file_format::payload::tests::compression_frame_segment_rejects_compressed_len_larger_than_frame_len ... ok
+test file_format::payload::tests::compression_frame_manifest_is_stored_only_on_first_segment ... ok
+test file_format::payload::tests::decoded_file_payload_rejects_tampered_traversal_path ... ok
+test file_format::redaction_manifest::tests::adjacent_ranges_are_coalesced ... ok
+test file_format::redaction_manifest::tests::malformed_overlap_is_rejected_when_decoding ... ok
+test file_format::redaction_manifest::tests::manifest_page_round_trips ... ok
+test fixture_artifact_tests::adversarial_commit_auth_oversized_key_count_is_rejected_before_allocating ... ok
+test fixture_artifact_tests::adversarial_compression_frame_stored_len_gt_frame_len_is_rejected ... ok
+test fixture_artifact_tests::adversarial_page_oversized_body_header_is_rejected_before_body_read ... ok
+test fixture_artifact_tests::adversarial_segment_compressed_len_gt_frame_len_is_rejected ... ok
+test fixture_artifact_tests::adversarial_toc_compressed_len_gt_frame_len_is_rejected ... ok
+test fixture_artifact_tests::write_fixture_artifacts ... ignored, set LOCKBOX_UPDATE_FIXTURES=1 to rewrite checked-in fixture artifacts
+test keys::crypto::tests::owned_in_place_open_matches_allocating_authentication_and_errors ... ok
+test keys::crypto::tests::seal_with_random_nonce_uses_unique_nonce ... ok
+test fixture_artifact_tests::golden_v1_lockbox_requires_external_migration ... ok
+test keys::key_wrap::native_backend_tests::native_hkdf_preserves_hybrid_domain_and_length_prefixes ... ok
+test keys::signing::tests::hybrid_signature_verification_rejects_duplicate_algorithm ... ok
+test keys::signing::tests::hybrid_signature_verification_rejects_missing_algorithm ... ok
+test file_format::page::tests::arithmetic_sizing_handles_shared_secure_payloads_and_physical_limits ... ok
+test compression::encode_workspace::tests::retained_state_matches_fresh_numeric_encoding_including_size_changes ... ok
+test compression_regression_tests::asymmetric_literal_weights_preserve_bytes_across_numeric_compression_levels ... ok
+test lockbox::commit::tests::ambiguous_header_sync_failure_poisons_handle_and_opens_published_commit ... ok
+test lockbox::commit::tests::abort_restores_previous_state_after_failed_bulk_mirror_mutation ... ok
+test keys::key_derivation::tests::caller_owned_argon_memory_preserves_password_key_bytes ... ok
+test api_tests::worker_policy_single_and_threads_have_same_logical_results ... ok
+test lockbox::commit::tests::committed_toc_is_live_only_after_delete ... ok
+test lockbox::commit::tests::contact_opened_lockbox_cannot_commit_changes ... ok
+test lockbox::commit::tests::commit_root_restores_persisted_free_index_on_open ... ok
+test lockbox::commit::tests::contact_cannot_replace_the_established_owner_signing_key ... ok
+test api_tests::file_backed_mirror_recursive_removals_persist_after_reopen ... ok
+test compression::sensitive_encoder_tests::sensitive_frames_roundtrip_all_supported_levels_and_boundary_sizes ... ok
+test file_format::page::tests::direct_clear_raw_pages_match_legacy_full_bytes_and_extent_rules ... ok
+test lockbox::commit::tests::failed_commit_header_publish_reopens_previous_commit ... ok
+test lockbox::commit::tests::access_widening_compacts_abandoned_prepare_pages_out_of_the_archive ... ok
+test lockbox::commit::tests::header_points_to_commit_root_that_points_to_toc_root ... ok
+test lockbox::commit::tests::failed_commit_after_partial_appends_reopens_previous_commit ... ok
+test lockbox::commit::tests::established_owner_can_widen_access_through_compaction ... ok
+test lockbox::commit::tests::incremental_toc_insert_before_first_leaf_does_not_duplicate_entries ... ok
+test lockbox::commit::tests::open_rejects_a_commit_chain_that_switches_owner_keys ... ok
+test lockbox::commit::tests::noop_commit_reuses_existing_toc_root ... ok
+test lockbox::commit::tests::open_rejects_tampered_signed_commit_auth_page ... ok
+test lockbox::commit::tests::interrupted_cleanup_blocks_read_only_open_but_write_open_completes_it ... ok
+test lockbox::commit::tests::open_rejects_tampered_signed_commit_root_page ... ok
+test lockbox::commit::tests::form_replacement_retires_the_complete_original_page ... ok
+test file_format::page::tests::encrypted_raw_pages_match_legacy_full_bytes_with_fresh_nonces ... ok
+test api_tests::toc_btree_delete_round_trips_across_commits ... ok
+test api_tests::path_backed_credential_candidates_preserve_mirrors_and_authority ... ok
+test lockbox::commit::tests::recipient_addition_requires_a_clean_separate_transaction ... ok
+test lockbox::commit::tests::recovery_subprocess_kill_child ... ok
+test lockbox::commit::tests::packed_page_relocation_updates_the_survivor_page_length ... ok
+test lockbox::commit::tests::file_backed_write_locks_are_scoped_to_each_lockbox ... ok
+test compression_regression_tests::asymmetric_literal_files_survive_public_commit_and_independent_reopen ... ok
+test lockbox::commit::tests::free_index_overflow_writes_internal_nodes_and_reopens ... ok
+test lockbox::commit::tests::recovery_rejects_a_corrupt_manifest_without_zeroing_untrusted_ranges ... ok
+test lockbox::commit::tests::file_backed_lockbox_write_lock_blocks_other_threads ... ok
+test lockbox::commit::tests::recovery_rejects_inconsistent_durable_checkpoint_counters ... ok
+
+running 1 test
+test lockbox::commit::tests::signature_audit_authenticated_empty_state_reopens_and_commits ... ok
+test lockbox::commit::tests::prepublication_rollback_preserves_all_staged_domain_changes_for_retry ... ok
+test lockbox::commit::tests::signed_commit_round_trips_after_reopen ... ok
+test lockbox::commit::tests::recovery_survives_a_real_subprocess_kill_after_checkpoint ... ok
+test lockbox::extraction::tests::checked_destination_rejects_existing_symlink_parent ... ok
+test lockbox::commit::tests::public_recovery_can_inspect_cancel_and_resume_from_a_durable_checkpoint ... ok
+test lockbox::extraction::tests::extract_directory_to_writes_only_the_selected_subtree ... ok
+test lockbox::commit::tests::torn_cleanup_seal_recovers_the_published_commit ... ok
+test lockbox::extraction::tests::extraction_worker_keeps_dirty_payloads_without_archive_metadata ... ok
+test lockbox::extraction::tests::last_use_retirement_preserves_later_shared_frames_pages_and_parent ... ok
+test lockbox::commit::tests::recovery_resumes_after_a_progress_callback_panics ... ok
+test lockbox::commit::tests::unpublished_recipient_directory_cannot_unlock_archive ... ok
+test lockbox::extraction::tests::private_tree_publication_preserves_nested_files ... ok
+test lockbox::extraction::tests::extraction_worker_rejects_changed_frame_digest_and_pending_small_files ... ok
+test lockbox::extraction::tests::symlink_targets_are_relative_and_confined_to_selection ... ok
+test lockbox::extraction::tests::sequential_extraction_rejects_existing_symlink_parent ... ok
+test lockbox::file_import_pipeline::tests::raw_borrowed_and_packed_frames_keep_independent_content_and_slice_offsets ... ok
+test lockbox::file_import_pipeline::tests::raw_parallel_frames_transfer_owned_allocation_including_spare_capacity ... ok
+test lockbox::files::range_integrity_tests::partial_frame_read_checks_bytes_outside_the_requested_range ... ok
+test lockbox::file_handles::shared_reader_tests::raw_reader_retains_verified_bytes_after_cache_eviction ... ok
+test lockbox::lockbox_rewrite::compaction_tests::compaction_process_child ... ok
+test lockbox::extraction::tests::parallel_extraction_rejects_existing_symlink_parent ... ok
+test lockbox::lockbox_rewrite::compaction_tests::compaction_refuses_a_poisoned_handle_without_changing_storage ... ok
+test lockbox::mirrors::tests::host_path_validation_is_portable_across_lockbox_moves ... ok
+test lockbox::mirrors::tests::rules_use_portable_source_relative_slash_paths ... ok
+test lockbox::mirrors::tests::strict_consistency_round_trips_and_old_records_default_to_normal ... ok
+test lockbox::output_reservation_tests::whole_file_reservation_rejects_unaddressable_sparse_length ... ok
+test lockbox::commit::tests::variable_replacement_retires_the_complete_original_page ... ok
+test lockbox::preparation::process_tests::preparation_process_child ... ok
+test lockbox::extraction::tests::protected_compressed_parallel_extraction_preserves_all_file_bytes ... ok
+test lockbox::extraction::tests::plaintext_compressed_parallel_extraction_preserves_all_file_bytes ... ok
+test lockbox::commit::tests::signature_audit_ciphertext_bitflips_and_mode_downgrades_are_rejected ... ok
+test lockbox::commit::tests::signature_audit_zero_sequence_header_cannot_hide_committed_content ... ok
+test lockbox::preparation::tests::abandoned_stream_requires_rollback_and_truncates_on_recovery ... ok
+test lockbox::commit::tests::signature_audit_public_key_slot_ids_cannot_be_changed_without_keys ... ok
+test lockbox::lockbox_rewrite::compaction_tests::compaction_survives_process_death_before_and_after_replacement ... ok
+test lockbox::lockbox_rewrite::compaction_tests::compaction_preserves_permissions_and_refuses_stale_or_symlink_paths ... ok
+test lockbox::preparation::tests::rollback_rejects_a_shortened_base_before_mutating_storage ... ok
+test api_tests::streamed_encoder_handles_fragmented_reads_empty_input_and_midstream_errors ... ok
+test lockbox::recovery::ranges::tests::current_range_recovery_preserves_content_empty_files_and_authenticated_sparse_bytes ... ok
+test lockbox::secure_output::native::security_tests::abandoning_or_refusing_stage_preserves_existing_destination_and_cleans_private_files ... ok
+test lockbox::secure_output::native::security_tests::staged_payload_is_private_before_bytes_and_final_mode_precedes_publication ... ok
+test lockbox::secure_output::native::security_tests::readonly_directory_modes_are_deferred_until_children_are_complete ... ok
+test lockbox::preparation::tests::rollback_failure_is_resumable_at_every_storage_operation ... ok
+test lockbox::commit::tests::compatible_toc_update_rewrites_only_changed_leaf_and_ancestors ... ok
+test lockbox::recovery::ranges::tests::recovery_scope_can_remove_stale_partial_mirror_entries_without_leaking_permissions ... ok
+test lockbox::signed_content::tests::plaintext_signature_rejects_variable_tampering_even_with_recomputed_checksums ... ok
+test lockbox::recovery::ranges::tests::current_salvage_keeps_complete_files_and_emits_only_incomplete_ranges ... ok
+test api_tests::parallel_encoder_reuses_workspace_across_mixed_short_and_failed_streams ... ok
+test lockbox::commit::tests::signature_audit_old_variable_ciphertext_is_rejected_without_keys ... ok
+test lockbox::tail_reclamation::tests::truncation_process_child ... ok
+test lockbox::signed_content::tests::compaction_preserves_every_persistent_choice ... ok
+test lockbox::tail_reclamation::tests::zero_live_content_and_unaccounted_zero_tail_are_not_free ... ok
+test lockbox::tests::cache_limit_auto_transition_releases_excess_decoded_frames ... ok
+test lockbox::tests::free_slots_are_coalesced ... ok
+test lockbox::tests::path_is_not_visible_in_cleartext ... ok
+test model::compression_frame_manifest::tests::manifest_rejects_compressed_len_larger_than_frame_len ... ok
+test model::compression_frame_manifest::tests::manifest_rejects_trailing_bytes ... ok
+test model::compression_frame_manifest::tests::manifest_round_trips_compact_binary_encoding ... ok
+test model::form::field::tests::date_fields_require_calendar_date_format ... ok
+test model::form::field::tests::month_fields_require_year_month_format ... ok
+test model::page_object_packer::tests::taking_pending_preserves_payload_ownership_and_reuses_empty_page_capacity ... ok
+test model::variable_name::invalid_variable_filters_explain_the_actual_failure ... ok
+test native_crypto::tests::domain_separated_hashes_and_mac_preserve_bytes ... ok
+test native_crypto::tests::native_aead_matches_rustcrypto_bytes_and_rejects_tampering ... ok
+test native_crypto::tests::native_ed25519_seed_signatures_and_x25519_scalars_preserve_bytes ... ok
+test password_work::tests::ledger_bounds_actual_derivations_without_discarding_successes ... ok
+test lockbox::tail_reclamation::tests::cancelled_trim_and_a_damaged_header_slot_resume_without_data_loss ... ok
+test password_work::tests::malformed_inputs_do_not_consume_work_and_override_is_explicit ... ok
+test paths::lockbox_glob::invalid_globs_explain_pattern_rules ... ok
+test paths::lockbox_glob::tests::double_star_matches_path_components ... ok
+test paths::lockbox_glob::tests::rejects_absolute_and_traversal_patterns ... ok
+test paths::lockbox_path::tests::invalid_paths_explain_the_actual_failure ... ok
+test paths::lockbox_path::tests::symlink_validation_requires_lockbox_paths ... ok
+test storage::archive_lock_tests::cached_identity_tracks_live_length_and_rejects_same_size_replacement ... ok
+test storage::archive_lock_tests::cloned_positional_readers_observe_complete_writes_and_serialized_appends ... ok
+test storage::archive_lock_tests::cloned_storage_retains_lock_and_replaced_writer_is_rejected ... ok
+test storage::archive_lock_tests::nested_vault_guard_retains_lock_after_outer_guard_drops ... ok
+test storage::archive_lock_tests::positional_reads_share_the_handle_without_moving_its_cursor ... ok
+test storage::archive_lock_tests::positional_writes_preserve_cursor_and_append_at_the_actual_end ... ok
+test storage::archive_lock_tests::private_archive_creation_and_replacement_preserve_selected_mode ... ok
+test storage::cache_options::tests::automatic_cache_limit_uses_conservative_platform_default ... ok
+test storage::file_lock::tests::lock_file_is_hidden_beside_target ... ok
+test storage::file_lock::tests::unix_millis_format_is_human_readable_datetime ... ok
+test storage::free_index::tests::free_index_internal_round_trips_children ... ok
+test storage::free_index::tests::free_index_rejects_overlapping_slots ... ok
+test storage::free_index::tests::free_index_round_trips_slots ... ok
+test storage::free_slot::tests::allocates_away_from_avoided_offset_when_possible ... ok
+test storage::free_slot::tests::allocates_best_fit_and_keeps_remainder ... ok
+test storage::free_slot::tests::coalesces_adjacent_and_overlapping_slots ... ok
+test storage::free_slot::tests::contains_only_ranges_fully_inside_free_space ... ok
+test storage::free_slot::tests::overlaps_detects_partial_intersections ... ok
+test password_work::tests::only_proven_password_misses_are_shared_across_candidate_attempts ... ok
+test storage::page_cache::tests::authenticated_cache_reads_verify_expected_reference_even_on_hits ... ok
+test storage::page_cache::tests::append_secure_page_caches_secure_payloads ... ok
+test storage::page_cache::tests::cached_page_security_must_match_request ... ok
+test storage::page_cache::tests::changing_cache_limit_preserves_dirty_payload_and_active_owners ... ok
+test storage::page_cache::tests::cleanup_invalidates_intersections_but_preserves_neighbors_and_pending_writes ... ok
+test storage::page_cache::tests::evicts_by_weight ... ok
+test storage::page_cache::tests::explicit_trim_reduces_usage ... ok
+test storage::page_cache::tests::extract_many_budget_preserves_dirty_pages_and_configured_policy ... ok
+test storage::page_cache::tests::last_use_retirement_preserves_pending_markers_and_external_bytes ... ok
+test storage::page_cache::tests::pressure_flush_preserves_dirty_metadata_and_pending_erasure ... ok
+test storage::page_cache::tests::read_page_caches_normal_payloads ... ok
+test storage::page_cache::tests::read_page_rejects_oversized_header_body_before_body_read ... ok
+test storage::page_cache::tests::repeated_reads_and_offset_churn_keep_cache_history_bounded ... ok
+test storage::page_cache::tests::secure_cached_pages_cannot_be_flushed_as_normal_dirty_pages ... ok
+test toc::form_btree::wire_admission_tests::collection_admission_matches_remaining_fixed_prefixes ... ok
+test toc::form_btree::wire_admission_tests::string_wire_limit_is_checked_before_output_mutation ... ok
+test toc::incremental_btree::tests::reuses_clean_leaves_and_rewrites_dirty_ranges ... ok
+test toc::incremental_btree::tests::writes_entries_inserted_before_the_first_persisted_leaf ... ok
+test toc::toc_btree::tests::toc_internal_decode_rejects_tampered_separator_paths ... ok
+test toc::toc_btree::tests::toc_internal_decode_rejects_unsorted_duplicate_or_zero_offsets ... ok
+test toc::toc_btree::tests::toc_internal_numeric_fields_are_little_endian ... ok
+test toc::toc_btree::tests::toc_leaf_decode_rejects_tampered_paths ... ok
+test toc::toc_btree::tests::toc_leaf_decode_rejects_unsorted_or_duplicate_paths ... ok
+test toc::toc_btree::tests::toc_leaf_groups_are_sized_by_encoded_bytes ... ok
+test toc::toc_codec::tests::decoded_toc_rejects_impossible_entry_count_before_allocating ... ok
+test toc::toc_codec::tests::decoded_toc_rejects_symlink_without_object_reference ... ok
+test toc::toc_codec::tests::decoded_toc_rejects_tampered_host_paths ... ok
+test toc::toc_codec::tests::front_coding_handles_unicode_boundaries ... ok
+test toc::toc_codec::tests::toc_decode_rejects_compressed_len_larger_than_frame_len ... ok
+test toc::toc_codec::tests::toc_decode_rejects_invalid_frame_descriptor_index ... ok
+test toc::toc_codec::tests::toc_decode_rejects_segment_outside_compressed_frame ... ok
+test toc::toc_codec::tests::toc_entries_round_trip_front_coded_paths_with_restarts ... ok
+test toc::toc_codec::tests::toc_entries_share_frame_descriptors_across_chunks ... ok
+test storage::page_cache::tests::authenticated_secure_reads_work_without_cache_admission ... ok
+test lockbox::preparation::tests::pressured_file_write_failure_preserves_base_at_every_storage_operation ... ok
+test lockbox::tail_reclamation::tests::file_tail_truncation_resumes_after_process_death ... ok
+test lockbox::tail_reclamation::tests::free_suffix_is_truncated_and_next_commit_replaces_the_old_index ... ok
+test lockbox::recovery::committed_membership_tests::recovery_and_symlink_lifecycle_follow_current_membership_with_and_without_cache ... ok
+test lockbox::preparation::process_tests::preparation_and_rollback_survive_real_process_death ... ok
+test lockbox::variables::commitment_lifecycle_tests::authenticated_variable_tree_persists_multiple_pages_and_secret_lifecycle ... ok
+test lockbox::tail_reclamation::tests::tail_truncation_recovers_every_storage_failure ... ok
+test lockbox::signed_content::tests::streamed_signature_matches_per_file_digest_across_commits ... ok
+test lockbox::commit::tests::transaction_recovery_resumes_from_a_genuinely_intermediate_manifest_page ... ok
+test lockbox::preparation::tests::pressured_file_writes_bound_cache_and_preserve_commit_abort_in_all_modes ... ok
+test api_tests::large_slice_and_reader_inputs_preserve_replacement_abort_and_reopen ... ok
+test lockbox::commit::tests::every_storage_failure_yields_previous_published_or_recoverable_state ... ok
+test lockbox::size_padding_tests::commit_failures_recover_to_one_complete_generation_in_every_padding_and_protection_mode ... ok
+test lockbox::preparation::tests::secure_page_reuse_preserves_neighboring_file_bytes ... ok
+
+test result: ok. 391 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 28.64s
+
+     Running tests/archive_locking.rs (target/debug/deps/archive_locking-9afb24b2804ccdb1)
+
+running 7 tests
+test archive_lock_child ... ok
+test vault_sidecar_rejects_links_and_writable_parent_without_touching_targets ... ok
+test read_only_file_and_directory_support_inspection_and_decryption ... ok
+test fresh_publication_preserves_existing_destination_and_the_held_lock ... ok
+test readers_share_locks_and_exclude_writers_across_processes ... ok
+test waiting_reader_retries_after_inode_replacement ... ok
+test replacement_stays_locked_and_remains_writable ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.94s
+
+     Running tests/creation_options.rs (target/debug/deps/creation_options-0a11fc043f8907ed)
+
+running 5 tests
+test levels_are_validated_and_encrypted_archives_refuse_credential_free_open ... ok
+test default_raw_creation_reports_the_current_format_version ... ok
+test numeric_zstd_levels_round_trip_and_compression_reduces_storage ... ok
+test independent_modes_survive_reopen_and_mutation ... ok
+test large_partial_reads_preserve_bytes_across_frames_and_protection_modes ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.28s
+
+     Running tests/endian_interop.rs (target/debug/deps/endian_interop-23b56e6ece0597c8)
+
+running 1 test
+test lockbox_artifact_round_trips_across_architectures ... ignored, CI-only architecture/endian artifact transfer test
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/evaluation_checks.rs (target/debug/deps/evaluation_checks-4bb809266ada1fff)
+
+running 11 tests
+test runner::existing::tests::only_zip_may_have_reduced_protection ... ok
+test runner::extraction::tests::durability_setting_is_explicit_and_io_counters_are_checked ... ok
+test runner::extraction::observation::tests::identity_and_strict_parity_are_checked ... ok
+test runner::extraction::observation::tests::device_names_and_counter_deltas_are_bounded ... ok
+test runner::extraction::tests::wrong_parity_skips_before_archive_open_and_output_creation ... ok
+test runner::extraction::tests::extraction_refuses_existing_destination_before_opening_archive ... ok
+test runner::extraction::tests::extraction_rejects_wrong_output_even_with_correct_reported_count ... ok
+test runner::extraction::tests::extraction_checks_reopened_bytes_across_buffer_boundary ... ok
+test runner::tests::paired_interval_preserves_known_ratios_and_reproducibility ... ok
+test runner::tests::corpus_generation_is_independent_of_read_chunking ... ok
+test runner::extraction::tests::durable_extraction_syncs_files_and_directory_chain_before_verification ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/external_source.rs (target/debug/deps/external_source-495514a87e46bc86)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/form_capture_history.rs (target/debug/deps/form_capture_history-a4ce14560d88d0ae)
+
+running 5 tests
+test oversized_normal_form_value_cannot_publish_over_prior_record ... ok
+test public_form_namespace_and_parent_creation_all_modes ... ok
+test public_form_definition_resolution_revision_and_empty_creation_all_modes ... ok
+test public_form_history_preserves_mixed_captures_and_explicit_recreation_all_modes ... ok
+test public_form_secret_upgrade_updates_all_captures_and_absent_references_all_modes ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.56s
+
+     Running tests/item_descriptions.rs (target/debug/deps/item_descriptions-62e64e9337cf6308)
+
+running 1 test
+test descriptions_persist_move_and_preserve_secret_values_and_revisions ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.84s
+
+     Running tests/mutation_sequence_324.rs (target/debug/deps/mutation_sequence_324-2fc0992690f2a9c0)
+
+running 2 tests
+test minimized_mutation_sequence_commits_and_reopens ... ok
+test preserved_mutation_sequence_commits_and_reopens ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/public_api_suite.rs (target/debug/deps/public_api_suite-3a9e2fb931dcba9f)
+
+running 10 tests
+test public_api_secret_lockbox_id_and_hybrid_wrappers_flow ... ok
+test public_api_mirror_projects_enforce_exclusive_subtree_ownership ... ok
+test host_file_import_rejects_a_symlink_in_place_of_the_checked_file ... ok
+test public_api_password_contact_open_bytes_flow ... ok
+test public_api_path_inspector_and_file_helpers_flow ... ok
+test public_api_recovery_scanner_reports_and_salvages_intact_files ... ok
+test public_api_files_listing_variables_symlink_and_rename_flow ... ok
+test public_api_password_and_contact_key_management_flow ... ok
+test public_api_plain_open_returns_read_only_and_write_open_requires_signer ... ok
+test public_api_password_contact_open_file_flow ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.81s
+
+     Running tests/size_padding.rs (target/debug/deps/size_padding-7b25e9f57f5a85f7)
+
+running 3 tests
+test compact_password_archives_bootstrap_keys_and_preserve_policy_after_file_compaction ... ok
+test secure_variables_and_forms_round_trip_all_sixteen_modes ... ok
+test creation_padding_is_persistent_and_lifecycles_preserve_all_modes ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.15s
+
+     Running tests/stream_workspace.rs (target/debug/deps/stream_workspace-5806246af4a32988)
+
+running 1 test
+test large_streams_preserve_content_and_restart_after_visitor_error_in_all_protection_modes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+   Doc-tests revault_lockbox_api
+
+running 7 tests
+test revault_lockbox_api/src/lockbox/accounting.rs - lockbox::accounting::LockboxInspector<'_,State>::verify_storage (line 314) - compile ... ok
+test revault_lockbox_api/src/lockbox/lockbox_rewrite.rs - lockbox::lockbox_rewrite::Lockbox::compact (line 501) - compile ... ok
+test revault_lockbox_api/src/creation_options.rs - creation_options::LockboxCreateOptions (line 111) ... ok
+test revault_lockbox_api/src/lockbox/variables.rs - lockbox::variables::Lockbox<State>::clear_description (line 134) ... ok
+test revault_lockbox_api/src/lockbox/variables.rs - lockbox::variables::Lockbox<State>::set_description (line 105) ... ok
+test revault_lockbox_api/src/lockbox/variables.rs - lockbox::variables::Lockbox<State>::description (line 82) ... ok
+test revault_lockbox_api/src/lib.rs - (line 20) ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.71s
+
+EXIT=0

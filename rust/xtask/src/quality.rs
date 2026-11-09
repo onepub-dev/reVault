@@ -24,6 +24,15 @@ const NON_PRODUCTION_PACKAGES: &[&str] = &[
     "revault_tooling",
 ];
 
+// Historical exporters retain their original source and MSRV. Their separate
+// Rust 1.88 lint gate avoids rewriting them for newer Clippy versions.
+pub(crate) const FROZEN_EXPORTERS: &[&str] = &[
+    "revault_migrate_v1",
+    "revault_migrate_v2",
+    "revault_migrate_v3",
+    "revault_migrate_v4",
+];
+
 fn cargo_with_packages(subcommand: &str, packages: &[&str]) -> Command {
     let mut cargo = command::command("cargo");
     cargo.arg(subcommand);
@@ -36,11 +45,12 @@ fn cargo_with_packages(subcommand: &str, packages: &[&str]) -> Command {
 pub fn check_required() -> TaskResult {
     command::run(cargo_with_packages("fmt", REQUIRED_PACKAGE_NAMES).arg("--check"))?;
     let mut clippy = command::command("cargo");
-    clippy.args(["clippy", "--workspace"]);
-    for package in NON_PRODUCTION_PACKAGES {
+    clippy.args(["clippy", "--workspace", "--no-deps"]);
+    for package in NON_PRODUCTION_PACKAGES.iter().chain(FROZEN_EXPORTERS) {
         clippy.args(["--exclude", package]);
     }
     command::run(clippy.arg("--all-targets").args(["--", "-D", "warnings"]))?;
+    clippy_frozen()?;
 
     test_package("revault_secure_memory")?;
     test_package("revault_lockbox_api")?;
@@ -65,9 +75,24 @@ pub fn check_required() -> TaskResult {
     Ok(())
 }
 
+pub fn clippy_frozen() -> TaskResult {
+    let mut clippy = command::command("cargo");
+    clippy.args([
+        "+1.88.0",
+        "clippy",
+        "--locked",
+        "--no-deps",
+        "--all-targets",
+    ]);
+    for package in FROZEN_EXPORTERS {
+        clippy.args(["-p", package]);
+    }
+    command::run(clippy.args(["--", "-D", "warnings"]))
+}
+
 pub fn clippy_advisory() -> TaskResult {
     let mut clippy = command::command("cargo");
-    clippy.args(["clippy", "--workspace"]);
+    clippy.args(["clippy", "--workspace", "--no-deps"]);
     for package in [
         "revault_secure_memory",
         "revault_publish_protocol",
@@ -76,6 +101,7 @@ pub fn clippy_advisory() -> TaskResult {
     ]
     .iter()
     .chain(NON_PRODUCTION_PACKAGES.iter())
+    .chain(FROZEN_EXPORTERS.iter())
     {
         clippy.args(["--exclude", package]);
     }
