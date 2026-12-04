@@ -39,6 +39,11 @@ pub struct OwnerSigningPublicKey {
 }
 
 impl OwnerSigningKeyPair {
+    /// Stable owner fingerprint for migration ownership classification.
+    pub fn fingerprint(&self) -> Result<String> {
+        crate::archive_reader::lockbox::owner_signature_fingerprint(&self.empty_signatures())
+    }
+
     /// Generates a fresh Ed25519 and ML-DSA-65 hybrid signing keypair.
     pub fn generate() -> Result<Self> {
         let mut ed25519_seed = [0_u8; ED25519_SEED_LEN];

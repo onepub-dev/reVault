@@ -69,7 +69,16 @@ fn retain(kind: &str, version: u32, writer: &str, bytes: &[u8], coverage: &[&str
 
 // Public synthetic fixture material explicitly approved for durable retention.
 // Historical fixtures remain unchanged; this key must never protect real data.
-macro_rules! retain_fixture_owner {    (5, $signer:ident) => {
+macro_rules! retain_fixture_owner {
+    (6, $signer:ident) => {
+        $signer.private_key_record().unwrap().with_bytes(|bytes| {
+            let dir = root().join("archive-v6");
+            write_new(&dir.join("PUBLIC-TEST-owner-private.bin"), bytes);
+            write_new(&dir.join("PUBLIC-TEST-owner-private.sha256"), digest(bytes).as_bytes());
+            write_new(&dir.join("PUBLIC-TEST-KEY.txt"), b"Public test-only signing key for this synthetic format-6 fixture.\n");
+        }).unwrap();
+    };
+    (5, $signer:ident) => {
         $signer.private_key_record().unwrap().with_bytes(|bytes| {
             let dir = root().join("archive-v5");
             write_new(&dir.join("PUBLIC-TEST-owner-private.bin"), bytes);
@@ -90,6 +99,9 @@ macro_rules! retain_fixture_owner {    (5, $signer:ident) => {
 }
 
 macro_rules! fixture_field {
+    (6, $id:ident, $kind:ident) => {
+        fixture_field!(5, $id, $kind)
+    };
     (5, $id:ident, $kind:ident) => {
         api::FormFieldDefinition {
             id: $id.to_string(),
@@ -109,6 +121,9 @@ macro_rules! fixture_field {
     };
 }
 macro_rules! native_fixture_descriptions {
+    (6, $archive:ident) => {
+        native_fixture_descriptions!(5, $archive)
+    };
     (5, $archive:ident) => {
         let name = api::VariableName::new("/described").unwrap();
         $archive.set_variable(&name, "annotated value").unwrap();
@@ -280,6 +295,7 @@ fn current_writer() -> String {
 archive_generator!(archive_v4, archive_v4_reader, 4, &current_writer(), true);
 
 archive_generator!(archive_v5, revault_lockbox_api, 5, &current_writer(), true);
+archive_generator!(archive_v6, revault_lockbox_api, 6, &current_writer(), true);
 
 macro_rules! vault_generator {
     ($function:ident, $vault:ident, $api:ident, $version:expr, $writer:expr, $email:ident $(, $password_profile:ident)?) => {
@@ -359,7 +375,7 @@ vault_generator!(
 );
 
 vault_generator!(
-    vault_v3_container_v5,
+    vault_current,
     revault_vault_api,
     revault_lockbox_api,
     3,
@@ -378,13 +394,21 @@ fn append_retained_fixture() {
         "refusing to overwrite retained fixture directory"
     );
     match name.as_str() {
+        "archive-v6" => {
+            assert_eq!(LOCKBOX_FORMAT_VERSION, 6);
+            archive_v6();
+        }
+        "vault-v3-container-v6" => {
+            assert_eq!(LOCKBOX_FORMAT_VERSION, 6);
+            vault_current();
+        }
         "archive-v5" => {
             assert_eq!(LOCKBOX_FORMAT_VERSION, 5);
             archive_v5();
         }
         "vault-v3-container-v5" => {
             assert_eq!(LOCKBOX_FORMAT_VERSION, 5);
-            vault_v3_container_v5();
+            vault_current();
         }
         "archive-v1" => archive_v1(),
         "archive-v2" => archive_v2(),

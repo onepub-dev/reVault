@@ -1,7 +1,8 @@
 # Security Audit
 
-This is a design/code audit snapshot for the current pre-1.0 implementation. It is not a
-cryptographic review.
+This design and code audit describes the pre-format-6 implementation.
+The format-6 algorithms and security assumptions are documented in the
+[security model](security_model.md).
 
 ## Strengths
 

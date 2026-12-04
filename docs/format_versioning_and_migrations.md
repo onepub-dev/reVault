@@ -23,6 +23,24 @@ or release readiness.
 
 ## Engineering requirements
 
+### Format 6
+
+The current reader requires `LBX6HDR`, archive version 6, and suite 1 in
+the authenticated mode word. Key-directory version 2 identifies the
+hybrid Contact wrap as kind 3. Algorithm sizes, domains and signature
+requirements are specified in the [security model](security_model.md).
+
+An isolated exporter opens the historical source and checks the local
+Profile signing keys against its authenticated owner. The importer creates
+a fresh content key, wraps it for the retained local access methods, signs
+the result, and compares its reopened contents to the encrypted migration
+artifact. The local Vault records any removed Contact access. The
+restoration entry identifies the archive and destination path. Restoring
+access records the replacement key fingerprint and a digest of the wrapped
+grant before committing, so a retry can verify the exact persisted grant.
+
+### Release qualification
+
 Keep historical readers/exporters versioned and preserve native fixtures with
 their producing versions and expected logical records. Verify migrations through
 independent reopen/read operations, including subsequent supported mutations.

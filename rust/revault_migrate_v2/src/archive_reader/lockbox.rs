@@ -1994,7 +1994,7 @@ fn record_kind_from_object_kind(kind: PageObjectKind) -> Result<RecordKind> {
     }
 }
 
-fn owner_signature_fingerprint(
+pub(crate) fn owner_signature_fingerprint(
     signatures: &[crate::archive_reader::commit_auth::CommitSignature],
 ) -> Result<String> {
     let mut bytes = Vec::new();

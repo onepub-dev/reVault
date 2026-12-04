@@ -107,7 +107,7 @@ fn archive_verifier_rejects_semantically_invalid_record_sequences() {
 }
 
 #[test]
-fn checked_in_released_v1_archive_fixture_migrates_to_current_format() {
+fn checked_in_released_v1_archive_without_owner_requires_rekeying() {
     const FIXTURE_KEY: &[u8] = b"lockbox fixture content key";
     const FIXTURE_HEX: &str = include_str!(
         "../../revault_lockbox_api/tests/fixtures/golden/v1/content_key_basic.lbox.hex"
@@ -124,29 +124,23 @@ fn checked_in_released_v1_archive_fixture_migrates_to_current_format() {
 
     export_archive_v1(&fixture, &artifact, b"artifact password", [8; 16]).unwrap();
     upgrade_archive_artifact(&artifact, &upgraded, b"artifact password").unwrap();
-    import_archive(
+    assert!(import_archive(
         &upgraded,
         b"artifact password",
         &output,
         &OwnerSigningKeyPair::generate().unwrap(),
     )
-    .unwrap();
-
-    let migrated = Lockbox::open(
-        &output,
-        LockboxOpen::ContentKey(SecretVec::try_from_slice(FIXTURE_KEY).unwrap()),
-    )
-    .unwrap();
-    assert_eq!(migrated.format_version(), LOCKBOX_FORMAT_VERSION);
+    .is_err());
+    assert!(!output.exists());
     assert_eq!(
-        migrated
-            .get_file(&LockboxPath::new("/docs/readme.txt").unwrap())
+        fixture
+            .get_file(&V1LockboxPath::new("/docs/readme.txt").unwrap())
             .unwrap(),
         b"golden fixture readme\n"
     );
     assert_eq!(
-        migrated
-            .get_variable(&revault_lockbox_api::VariableName::new("FEATURE_FLAG").unwrap())
+        fixture
+            .get_variable(&V1VariableName::new("FEATURE_FLAG").unwrap())
             .unwrap()
             .as_deref(),
         Some("enabled")
@@ -297,7 +291,13 @@ fn vault_v1_fixture_exports_upgrades_and_imports_as_current_format() {
         .unwrap();
     assert_eq!(std::fs::read(&source_path).unwrap(), source_before);
     upgrade_vault_artifact(&exported, &upgraded, b"artifact password").unwrap();
-    import_vault_v2(&upgraded, b"artifact password", &imported_root, &password).unwrap();
+    revault_migration::import_rekeyed_logical_vault(
+        &upgraded,
+        b"artifact password",
+        &imported_root,
+        &password,
+    )
+    .unwrap();
     let imported = VaultDirectory::open_or_create(&imported_root, &password).unwrap();
     assert_eq!(
         imported.structure_version().unwrap(),
@@ -319,7 +319,7 @@ fn vault_v1_fixture_exports_upgrades_and_imports_as_current_format() {
 }
 
 #[test]
-fn v1_archive_all_records_migrate_to_current_with_existing_access() {
+fn v1_archive_all_records_migrate_with_rotated_owner_and_password_access() {
     let temp = tempfile::tempdir().unwrap();
     let artifact = temp.path().join("archive.migration");
     let upgraded = temp.path().join("archive.latest.migration");
@@ -487,7 +487,20 @@ fn v1_archive_all_records_migrate_to_current_with_existing_access() {
     upgrade_archive_artifact(&artifact, &upgraded, b"artifact password").unwrap();
     assert!(verify_archive_artifact(&upgraded, b"artifact password").unwrap() > 4);
     let migrated_signing = OwnerSigningKeyPair::generate().unwrap();
-    import_archive(&upgraded, b"artifact password", &output, &migrated_signing).unwrap();
+    assert!(source.owner_inspection().unwrap().signed);
+    let mut fresh = [0; 32];
+    getrandom::fill(&mut fresh).unwrap();
+    let mut template = Lockbox::create_with_lockbox_id(
+        fresh,
+        revault_lockbox_api::LockboxId::from_bytes(*source.lockbox_id().as_bytes()),
+    );
+    template.set_owner_signing_key(migrated_signing.try_clone().unwrap());
+    template.add_password(&password).unwrap();
+    template.commit().unwrap();
+    let rotated = temp.path().join("rotated.migration");
+    revault_migration::rekey_archive_artifact(&upgraded, &rotated, b"artifact password", &template)
+        .unwrap();
+    import_archive(&rotated, b"artifact password", &output, &migrated_signing).unwrap();
 
     let imported = Lockbox::open(&output, LockboxOpen::Password(&password)).unwrap();
     assert_eq!(imported.format_version(), LOCKBOX_FORMAT_VERSION);
@@ -529,18 +542,12 @@ fn v1_archive_all_records_migrate_to_current_with_existing_access() {
     }
     let additional_contact_record = additional_contact.private_key_record().unwrap();
     let additional_contact_record = additional_contact_record
-        .with_bytes(|bytes| bytes.to_vec())
+        .with_bytes(|bytes| zeroize::Zeroizing::new(bytes.to_vec()))
         .unwrap();
-    assert!(Lockbox::open(
-        &output,
-        LockboxOpen::ContactKeyPair(
-            revault_lockbox_api::ContactKeyPair::from_private_key_record(
-                revault_lockbox_api::SecretVec::try_from_vec(additional_contact_record).unwrap()
-            )
-            .unwrap()
-        )
+    assert!(ContactKeyPair::from_private_key_record(
+        SecretVec::try_from_slice(&additional_contact_record).unwrap()
     )
-    .is_ok());
+    .is_err());
     assert_eq!(
         imported.lockbox_id().as_bytes(),
         source.lockbox_id().as_bytes()
@@ -791,7 +798,10 @@ fn archive_migration_preserves_independent_format_choices() {
             )
             .unwrap();
             let imported = Lockbox::open(&destination, LockboxOpen::Unencrypted).unwrap();
-            assert_eq!(imported.format_version(), 5);
+            assert_eq!(
+                imported.format_version(),
+                revault_lockbox_api::LOCKBOX_FORMAT_VERSION
+            );
             assert_eq!(imported.format_options(), source.format_options());
             assert_eq!(
                 imported.get_file(&path).unwrap(),
@@ -828,15 +838,8 @@ fn historical_v2_archive_migrates_to_current_format() {
     .unwrap();
     assert_eq!(source.format_version(), 2);
     let path = LockboxPath::new("/legacy.txt").unwrap();
-    let signer = OwnerSigningKeyPair::from_private_key_record(
-        old_signer
-            .private_key_record()
-            .unwrap()
-            .with_bytes(SecretVec::try_from_slice)
-            .unwrap()
-            .unwrap(),
-    )
-    .unwrap();
+    assert!(old.owner_signing_key_matches(&old_signer).unwrap());
+    let signer = OwnerSigningKeyPair::generate().unwrap();
     let artifact = temp.path().join("legacy.migration");
     let destination = temp.path().join("upgraded.lbox");
     revault_migrate_archive_v3::export_archive(
@@ -848,8 +851,23 @@ fn historical_v2_archive_migrates_to_current_format() {
     .unwrap();
     assert_eq!(
         archive_owner_fingerprint(&artifact, b"artifact password").unwrap(),
-        Some(signer.fingerprint().unwrap())
+        source.owner_inspection().unwrap().fingerprint
     );
+    let mut new_key = [0; 32];
+    getrandom::fill(&mut new_key).unwrap();
+    let mut template = Lockbox::create_with_lockbox_id(
+        new_key,
+        revault_lockbox_api::LockboxId::from_bytes(*source.lockbox_id().as_bytes()),
+    );
+    template.set_owner_signing_key(signer.try_clone().unwrap());
+    template
+        .import_migration_format_mode(source.export_migration_format_mode())
+        .unwrap();
+    template.commit().unwrap();
+    let rotated = temp.path().join("rotated.migration");
+    revault_migration::rekey_archive_artifact(&artifact, &rotated, b"artifact password", &template)
+        .unwrap();
+    let artifact = rotated;
     let before = fs::read(&artifact).unwrap();
     let wrong = OwnerSigningKeyPair::generate().unwrap();
     let refusal =
@@ -867,10 +885,13 @@ fn historical_v2_archive_migrates_to_current_format() {
     .unwrap();
     let upgraded = Lockbox::open(
         &destination,
-        LockboxOpen::ContentKey(SecretVec::try_from_slice(key).unwrap()),
+        LockboxOpen::ContentKey(SecretVec::try_from_slice(&new_key).unwrap()),
     )
     .unwrap();
-    assert_eq!(upgraded.format_version(), 5);
+    assert_eq!(
+        upgraded.format_version(),
+        revault_lockbox_api::LOCKBOX_FORMAT_VERSION
+    );
     assert_eq!(upgraded.export_migration_format_mode(), 8);
     assert_eq!(upgraded.get_file(&path).unwrap(), b"legacy data");
     assert_eq!(

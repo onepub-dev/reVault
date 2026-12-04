@@ -53,7 +53,10 @@ const FINGERPRINT_CHANNEL_PROMPT: &str = concat!(
     "  6) in person"
 );
 
-pub(crate) fn run_matches(matches: &ArgMatches) -> CliResult<()> {
+#[path = "contact_restoration.rs"]
+mod restoration;
+
+pub(crate) fn run_matches(matches: &ArgMatches, access: &Access) -> CliResult<()> {
     let (command, sub) = matches
         .subcommand()
         .ok_or_else(|| Error::InvalidInput("missing vault command".to_string()))?;
@@ -65,7 +68,7 @@ pub(crate) fn run_matches(matches: &ArgMatches) -> CliResult<()> {
         "passphrase" => change_passphrase(&[]),
         "forms" => vault_form_matches(sub),
         "profiles" => vault_profile_matches(sub),
-        "contacts" => vault_contact_matches(sub),
+        "contacts" => vault_contact_matches(sub, access),
         "lockboxes" => vault_lockbox_matches(sub),
         _ => Err(Error::InvalidInput(format!("unknown vault command: {command}")).into()),
     }
@@ -174,7 +177,7 @@ fn vault_profile_matches(matches: &ArgMatches) -> CliResult<()> {
     }
 }
 
-fn vault_contact_matches(matches: &ArgMatches) -> CliResult<()> {
+fn vault_contact_matches(matches: &ArgMatches, access: &Access) -> CliResult<()> {
     let (command, sub) = matches.subcommand().ok_or_else(|| {
         Error::InvalidInput(
             "missing vault contacts command; use `lockbox vault contacts list`, `lockbox vault contacts import <name> <public-key>`, `lockbox vault contacts receive <publish-code>`, or `lockbox vault contacts remove <name>`"
@@ -183,6 +186,7 @@ fn vault_contact_matches(matches: &ArgMatches) -> CliResult<()> {
     })?;
     match command {
         "list" | "ls" => list_contacts_with_format(output_format_from_matches(sub)?),
+        "pending" | "restore" | "dismiss" => restoration::run(command, sub, access),
         "exchange" | "accept" | "exchanges" | "verify" | "verify-author" | "cancel-exchange"
         | "forget-exchange" => super::exchange::run(command, sub),
         "import" => contact_import_options(ContactImportOptions::from_matches(sub)),
@@ -216,7 +220,12 @@ fn vault_lockbox_matches(matches: &ArgMatches) -> CliResult<()> {
         "forget" => {
             let target = match optional_value(sub, "lockbox") {
                 Some(target) => target.to_owned(),
-                None => super::selected_lockbox(super::aliases::TargetPolicy::Remembered)?,
+                None => {
+                    let path = super::selected_lockbox(super::aliases::TargetPolicy::Remembered)?;
+                    default_vault()?.forget_known_lockbox(&path)?;
+                    println!("Forgot known lockbox: {path}");
+                    return Ok(());
+                }
             };
             forget_known_lockbox_path(&target)
         }

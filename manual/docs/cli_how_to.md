@@ -411,9 +411,9 @@ lockbox vault identity export-private legacy legacy.key
 Supported key file formats:
 
 * `lockbox-pem`: default text format with `BEGIN LOCKBOX PRIVATE KEY` or `BEGIN LOCKBOX PUBLIC KEY` armor.
-* `jwk`: JSON Web Key using the Lockbox ML-KEM-1024 profile.
+* `jwk`: JSON Web Key using the Lockbox X25519-ML-KEM-1024 profile.
 * `jwks`: JSON Web Key Set containing one key.
-* `raw-hex`: legacy/developer hex encoding of the raw ML-KEM seed or recipient key.
+* `raw-hex`: legacy/developer hex encoding of the hybrid private or public Contact key record.
 
 Select an export format with `--format`:
 

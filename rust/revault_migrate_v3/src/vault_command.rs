@@ -36,7 +36,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     if args.as_slice() == ["capabilities"] {
         println!(
-            "{{\"protocol\":4,\"artifact\":\"vault\",\"native_version\":3,\"migration_schema\":3,\"container_version\":3,\"structure_versions\":[3],\"migration_schemas\":[3],\"raw_container_export\":true}}"
+            "{{\"protocol\":4,\"artifact\":\"vault\",\"native_version\":3,\"migration_schema\":3,\"container_version\":3,\"structure_versions\":[3],\"migration_schemas\":[3],\"raw_container_export\":true,\"verified_container_owner\":true}}"
         );
         return Ok(());
     }
@@ -62,12 +62,49 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let working = tempfile::tempdir()?;
     std::fs::copy(&source_file, working.path().join("local-vault.lbox"))?;
     if args.iter().any(|arg| arg == "--preserve-records") {
+        {
+            let vault =
+                crate::vault_reader::VaultDirectory::open_or_create(working.path(), &password)?;
+            for name in vault.list_private_keys()? {
+                vault.list_profile_generations(&name)?;
+            }
+        }
         let lockbox = crate::archive_reader::Lockbox::open(
             &working.path().join("local-vault.lbox"),
             crate::archive_reader::LockboxOpen::Password(&password),
         )?;
         if lockbox.format_version() != 3 {
             return Err("exporter requires Vault container format 3".into());
+        }
+        let mut owner_found = false;
+        for (name, _) in lockbox.list_variables()? {
+            let raw = name.as_str().trim_start_matches('/');
+            if raw != "LOCKBOX_VAULT_CONTAINER_SIGNING_KEY"
+                && raw != "LOCKBOX_VAULT_SIGNING_KEY_64656661756C74"
+                && !raw.starts_with("LOCKBOX_VAULT_SIGNING_KEY_64656661756C74_GEN_")
+            {
+                continue;
+            }
+            let encoded = lockbox
+                .with_secret_variable(&name, |value| {
+                    value.with_bytes(|bytes| Zeroizing::new(bytes.to_vec()))
+                })?
+                .transpose()?
+                .ok_or("missing Vault signing record")?;
+            let record = crate::vault_reader::decode_hex(std::str::from_utf8(&encoded)?)?;
+            let key = crate::archive_reader::OwnerSigningKeyPair::from_private_key_record(
+                crate::archive_reader::SecretVec::try_from_vec(record)?,
+            )?;
+            let matches = lockbox.owner_signing_key_matches(&key)?;
+            if raw == "LOCKBOX_VAULT_CONTAINER_SIGNING_KEY" && !matches {
+                return Err(
+                    "Vault private signer does not match authenticated container owner".into(),
+                );
+            }
+            owner_found |= matches;
+        }
+        if !owner_found {
+            return Err("Vault lacks authenticated container owner's private signer".into());
         }
         let structure = lockbox.get_file(&crate::archive_reader::LockboxPath::new(
             "/vault/structure-version",

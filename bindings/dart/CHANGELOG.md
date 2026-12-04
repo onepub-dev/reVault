@@ -1,3 +1,7 @@
+## 0.7.0-dev.1
+
+- Read and write format-6 Lockboxes with hybrid ML-KEM-1024 recipient keys and ML-DSA-87 owner signatures. Use the reVault CLI to migrate earlier Lockboxes and restore Contact access.
+
 ## 0.6.2
 
 - Correct Unicode compatibility test for the pinned format-four reader

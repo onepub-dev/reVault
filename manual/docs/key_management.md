@@ -53,8 +53,8 @@ Passwords do not encrypt file content directly. The lockbox content key is rando
 The user adds a recipient public key to the lockbox:
 
 ```
-recipient public key -> ML-KEM-1024 wraps content key
-recipient private key -> ML-KEM-1024 unwraps content key
+recipient public key -> X25519 and ML-KEM-1024 establish a wrapping key
+recipient private key -> reconstruct wrapping key and authenticate the wrapped content key
 ```
 
 This is preferred for ongoing sharing because the recipient does not need to know a shared password.
@@ -66,7 +66,7 @@ A key slot is metadata that can unlock the content key.
 Supported slot types:
 
 * `password`: Argon2id parameters, salt, and encrypted content key.
-* `recipient`: ML-KEM-1024 encapsulation data and encrypted content key.
+* `recipient`: ephemeral X25519 public key, ML-KEM-1024 ciphertext and authenticated wrapped content key.
 
 The default metadata should be minimal:
 
@@ -166,7 +166,7 @@ The reusable Rust implementation lives in the `lockbox_vault` crate. It exposes 
 
 The persistent local vault is a password-encrypted `local-vault.lbox` file stored in the platform-specific vault directory. It can store:
 
-* the user's long-lived ML-KEM private key seed
+* each local Profile's X25519 private key and ML-KEM-1024 seed, plus its Ed25519 and ML-DSA-87 signing keys
 * trusted recipient public keys
 * local key-directory backups keyed by lockbox UUID
 
@@ -181,13 +181,13 @@ platform vault directory
     encrypted vault contents
     |-- secure env pages
     |   `-- LOCKBOX_VAULT_PRIVATE_KEY_<HEX_NAME>
-    |       `-- hex encoded ML-KEM private seed
+    |       `-- hex encoded hybrid Contact private key record
     |
     |-- /trusted_recipients/
     |   |-- alice.pub
-    |   |   `-- ML-KEM public key bytes
+    |   |   `-- X25519 and ML-KEM-1024 public key bytes
     |   `-- prod-team.pub
-    |       `-- ML-KEM public key bytes
+    |       `-- X25519 and ML-KEM-1024 public key bytes
     |
     `-- /key_directories/
         |-- <lockbox-uuid>.keydir
@@ -201,7 +201,7 @@ The vault is itself an ordinary lockbox, but `lockbox_vault::VaultDirectory` use
 ```
 local-vault.lbox
   secret env LOCKBOX_VAULT_PRIVATE_KEY_<HEX_NAME>
-      Hex encoded ML-KEM private seed stored in secure env pages.
+      Hex encoded hybrid Contact private key record stored in secure env pages.
       <HEX_NAME> is the upper-case hex encoding of the user-visible key name.
 
   /trusted_recipients/<name>.pub
@@ -223,7 +223,7 @@ When loaded, the long-lived ML-KEM private seed is held in `SecretVec`. Unlock/e
 
 ## Key File Formats
 
-The default import/export format is native Lockbox PEM. It is text armored, contains explicit `ML-KEM-1024` metadata, and is intended for CLI users:
+The default import/export format is native Lockbox PEM. Format 6 identifies the Contact key algorithm as `X25519-ML-KEM-1024`.
 
 ```
 -----BEGIN LOCKBOX PRIVATE KEY-----
@@ -231,7 +231,7 @@ The default import/export format is native Lockbox PEM. It is text armored, cont
 -----END LOCKBOX PRIVATE KEY-----
 ```
 
-The CLI also supports JWK and JWKS using a Lockbox ML-KEM-1024 profile for web and service integrations. Raw hex remains supported for developer/testing compatibility, but should not be the default user-facing format.
+The CLI also supports JWK and JWKS with `X25519-ML-KEM-1024` in the `alg` and `crv` fields. Raw hex is available for development and testing.
 
 Supported `--format` values:
 
@@ -263,7 +263,7 @@ The current Rust CLI prompts for passwords on `create` and `open`. It also expos
 * Content pages must be encrypted with keys derived from the content key.
 * Passwords must never be used directly as content keys.
 * Password slots must use Argon2id with stored parameters and salt.
-* Public-key slots should use ML-KEM-1024 for post-quantum key wrapping.
+* Format 6 Contact grants require both X25519 and ML-KEM-1024 to derive the wrapping key.
 * Removing a key slot must compact the lockbox so stale key-directory history is not left behind for the removed credential. Compaction is a logical rewrite into a replacement lockbox through the normal page-cache APIs, followed by a backing-storage swap.
 * Rotating the content key should rewrite/wrap a new content key and eventually re-encrypt content.
 

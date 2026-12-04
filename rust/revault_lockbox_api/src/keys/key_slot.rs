@@ -26,8 +26,8 @@ pub enum LockboxKeySlotProtection {
 pub enum LockboxKeySlotAlgorithm {
     /// Argon2id password derivation plus ChaCha20-Poly1305 key wrapping.
     Argon2idChaCha20Poly1305,
-    /// X25519 plus ML-KEM-768 contact wrapping, then ChaCha20-Poly1305.
-    X25519MlKem768ChaCha20Poly1305,
+    /// X25519 plus ML-KEM-1024 contact wrapping, then ChaCha20-Poly1305.
+    X25519MlKem1024ChaCha20Poly1305,
 }
 
 impl LockboxKeySlotAlgorithm {
@@ -35,7 +35,7 @@ impl LockboxKeySlotAlgorithm {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Argon2idChaCha20Poly1305 => "argon2id+chacha20-poly1305",
-            Self::X25519MlKem768ChaCha20Poly1305 => "x25519+ml-kem-768+chacha20-poly1305",
+            Self::X25519MlKem1024ChaCha20Poly1305 => "x25519+ml-kem-1024+chacha20-poly1305",
         }
     }
 }
@@ -91,7 +91,7 @@ impl KeySlot {
             KeySlot::HybridContact { id, .. } => LockboxKeySlot {
                 id: *id,
                 protection: LockboxKeySlotProtection::Contact,
-                algorithm: LockboxKeySlotAlgorithm::X25519MlKem768ChaCha20Poly1305,
+                algorithm: LockboxKeySlotAlgorithm::X25519MlKem1024ChaCha20Poly1305,
             },
         }
     }

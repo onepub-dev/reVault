@@ -15,6 +15,281 @@ use std::fs::{File, OpenOptions};
 use std::io::{BufReader, BufWriter};
 use std::path::Path;
 
+fn migration_escrow_password() -> Result<SecretString> {
+    let mut bytes = zeroize::Zeroizing::new(vec![0_u8; 32]);
+    getrandom::fill(&mut bytes).map_err(core_error)?;
+    SecretString::try_from_bytes(revault_vault_api::encode_hex(&bytes).into_bytes())
+        .map_err(core_error)
+}
+
+/// Rotates logical historical Vault exports, retaining opaque old profile
+/// generations for the historical archive migration helpers.
+pub fn import_rekeyed_logical_vault<P: MigrationPassphrase + ?Sized>(
+    artifact: &Path,
+    passphrase: &P,
+    output_root: &Path,
+    password: &SecretString,
+) -> Result<()> {
+    use sha2::{Digest, Sha256};
+    verify_vault_artifact(artifact, passphrase)?;
+    if output_root.exists() {
+        return Err(MigrationError::Io(
+            "Vault migration destination exists".into(),
+        ));
+    }
+    let parent = output_root
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(parent).map_err(io_error)?;
+    let scratch = tempfile::Builder::new()
+        .prefix(".revault-vault-rekey-")
+        .tempdir_in(parent)
+        .map_err(io_error)?;
+    let rekeyed = scratch.path().join("rekeyed.migration");
+    let mut reader = ArtifactReader::new_with_passphrase(
+        BufReader::new(File::open(artifact).map_err(io_error)?),
+        passphrase,
+    )?;
+    let mut writer = ArtifactWriter::new_with_passphrase(
+        BufWriter::new(create_new(&rekeyed)?),
+        reader.header().clone(),
+        passphrase,
+    )?;
+    let mut old_profiles = Vec::new();
+    let mut old_metadata = Vec::new();
+    let mut count = 0;
+    while let Some(record) = reader.next_json::<MigrationRecord>()? {
+        if let MigrationRecord::Vault(
+            value @ (VaultRecord::Contact { .. }
+            | VaultRecord::KeyDirectory { .. }
+            | VaultRecord::LockboxPassword { .. }
+            | VaultRecord::PasswordProfile { .. }
+            | VaultRecord::KnownLockbox { .. }
+            | VaultRecord::AccessLabel { .. }),
+        ) = &record
+        {
+            old_metadata.push(value.clone());
+        }
+        let record = match record {
+            MigrationRecord::Vault(VaultRecord::Profile(mut profile)) => {
+                old_profiles.push(profile.clone());
+                for generation in &mut profile.generations {
+                    let contact = ContactKeyPair::generate().map_err(core_error)?;
+                    let signing = OwnerSigningKeyPair::generate().map_err(core_error)?;
+                    generation.contact_fingerprint =
+                        Sha256::digest(contact.public_key().to_bytes())[..16].to_vec();
+                    generation.private_open_key = SecretBytes::new(secret_bytes(
+                        &contact.private_key_record().map_err(core_error)?,
+                    )?);
+                    generation.owner_signing_key = SecretBytes::new(secret_bytes(
+                        &signing.private_key_record().map_err(core_error)?,
+                    )?);
+                }
+                MigrationRecord::Vault(VaultRecord::Profile(profile))
+            }
+            MigrationRecord::Vault(
+                VaultRecord::Contact { .. }
+                | VaultRecord::KeyDirectory { .. }
+                | VaultRecord::AccessLabel { .. },
+            ) => continue,
+            MigrationRecord::Vault(VaultRecord::End { .. }) => {
+                MigrationRecord::Vault(VaultRecord::End {
+                    record_count: count,
+                })
+            }
+            other => other,
+        };
+        writer.write_json(&record)?;
+        count += 1;
+    }
+    if !reader.is_complete() {
+        return Err(MigrationError::Incomplete);
+    }
+    writer.finish()?;
+    import_vault(&rekeyed, passphrase, output_root, password)?;
+    let escrow_password = migration_escrow_password()?;
+    let escrow_root = scratch.path().join("migration-keys");
+    let historical =
+        VaultDirectory::open_or_create(&escrow_root, &escrow_password).map_err(core_error)?;
+    for record in old_metadata {
+        match record {
+            VaultRecord::Contact {
+                name,
+                public_key,
+                signing_public_key,
+            } => historical
+                .store_opaque_migration_contact(&name, &public_key, signing_public_key.as_deref())
+                .map_err(core_error)?,
+            VaultRecord::KeyDirectory { lockbox_id, bytes } => historical
+                .store_key_directory_backup(LockboxId::from_bytes(lockbox_id), bytes.as_slice())
+                .map_err(core_error)?,
+            VaultRecord::LockboxPassword { lockbox_id, value } => historical
+                .remember_lockbox_password(
+                    LockboxId::from_bytes(lockbox_id),
+                    &SecretString::try_from_bytes(value.into_vec()).map_err(core_error)?,
+                )
+                .map_err(core_error)?,
+            VaultRecord::PasswordProfile { name, password } => historical
+                .store_password_profile(
+                    &name,
+                    &SecretString::try_from_bytes(password.into_vec()).map_err(core_error)?,
+                    false,
+                )
+                .map_err(core_error)?,
+            VaultRecord::KnownLockbox {
+                lockbox_id,
+                path,
+                last_seen_unix_ms,
+            } => historical
+                .restore_known_lockbox(KnownLockbox {
+                    lockbox_id: LockboxId::from_bytes(lockbox_id),
+                    path,
+                    last_seen_unix_ms,
+                })
+                .map_err(core_error)?,
+            VaultRecord::AccessLabel {
+                lockbox_id,
+                slot_id,
+                name,
+                updated_at_unix_ms,
+            } => historical
+                .restore_access_slot_label(AccessSlotLabel {
+                    lockbox_id: LockboxId::from_bytes(lockbox_id),
+                    slot_id,
+                    name,
+                    updated_at_unix_ms,
+                })
+                .map_err(core_error)?,
+            _ => unreachable!("only migration escrow metadata collected"),
+        }
+    }
+    for profile in old_profiles {
+        let mut generations = Vec::new();
+        let mut keys = Vec::new();
+        for item in profile.generations {
+            generations.push(ProfileGeneration {
+                index: item.index,
+                status: parse_generation_status(&item.status)?,
+                contact_fingerprint: item.contact_fingerprint,
+                created_at_unix_ms: item.created_at_unix_ms,
+                retired_at_unix_ms: item.retired_at_unix_ms,
+            });
+            keys.push((
+                item.index,
+                SecretVec::try_from_vec(item.private_open_key.into_vec()).map_err(core_error)?,
+                SecretVec::try_from_vec(item.owner_signing_key.into_vec()).map_err(core_error)?,
+            ));
+        }
+        historical
+            .restore_opaque_migration_profile(
+                &ProfileHistory {
+                    name: profile.name,
+                    active_generation: profile.active_generation,
+                    generations,
+                },
+                keys,
+            )
+            .map_err(core_error)?;
+    }
+    historical.migration_profile_records().map_err(core_error)?;
+    drop(historical);
+    let live = VaultDirectory::open_or_create(output_root, password).map_err(core_error)?;
+    live.store_migration_vault_password(&escrow_password)
+        .map_err(core_error)?;
+    live.mark_migration_rekey_complete(&escrow_root)
+        .map_err(core_error)?;
+    std::fs::remove_file(rekeyed).map_err(io_error)?;
+    Ok(())
+}
+
+/// Imports all raw Vault records under fresh container cryptography, retains
+/// opaque historical keys in a separately encrypted migration-only Vault, and
+/// replaces local profile keys while revoking foreign contacts.
+pub fn import_rekeyed_vault<P: MigrationPassphrase + ?Sized>(
+    artifact: &Path,
+    artifact_passphrase: &P,
+    output_root: &Path,
+    vault_password: &SecretString,
+) -> Result<()> {
+    use revault_lockbox_api::Lockbox;
+    crate::verify_archive_artifact(artifact, artifact_passphrase)?;
+    let mut reader = ArtifactReader::new_with_passphrase(
+        BufReader::new(File::open(artifact).map_err(io_error)?),
+        artifact_passphrase,
+    )?;
+    let Some(MigrationRecord::Archive(crate::ArchiveRecord::Start { archive_id, .. })) =
+        reader.next_json()?
+    else {
+        return Err(MigrationError::CorruptFrame(
+            "missing Vault container identity".into(),
+        ));
+    };
+    drop(reader);
+    if output_root.exists() {
+        return Err(MigrationError::Io(
+            "Vault migration destination exists".into(),
+        ));
+    }
+    std::fs::create_dir_all(output_root).map_err(io_error)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(output_root, std::fs::Permissions::from_mode(0o700))
+            .map_err(io_error)?;
+    }
+    let scratch = tempfile::Builder::new()
+        .prefix(".revault-vault-rekey-")
+        .tempdir_in(output_root)
+        .map_err(io_error)?;
+    let rekeyed = scratch.path().join("container.migration");
+    let historical_root = scratch.path().join("migration-keys");
+    std::fs::create_dir(&historical_root).map_err(io_error)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&historical_root, std::fs::Permissions::from_mode(0o700))
+            .map_err(io_error)?;
+    }
+    // Both copies are validated against every raw source record before their
+    // dedicated container signer is installed. No application record is lost.
+    let escrow_password = migration_escrow_password()?;
+    for root in [historical_root.as_path(), output_root] {
+        let password = if root == output_root {
+            vault_password
+        } else {
+            &escrow_password
+        };
+        let signer = OwnerSigningKeyPair::generate().map_err(core_error)?;
+        let mut random = zeroize::Zeroizing::new(vec![0_u8; 32]);
+        getrandom::fill(&mut random).map_err(core_error)?;
+        let mut template =
+            Lockbox::create_with_lockbox_id(random.as_slice(), LockboxId::from_bytes(archive_id));
+        template.set_owner_signing_key(signer.try_clone().map_err(core_error)?);
+        template.add_password(password).map_err(core_error)?;
+        template.commit().map_err(core_error)?;
+        crate::rekey_archive_artifact(artifact, &rekeyed, artifact_passphrase, &template)?;
+        let path = root.join("local-vault.lbox");
+        crate::import_archive(&rekeyed, artifact_passphrase, &path, &signer)?;
+        crate::verify_imported_archive(&rekeyed, artifact_passphrase, &path)?;
+        let vault = VaultDirectory::open_rekeyed_for_migration(root, password, &signer)
+            .map_err(core_error)?;
+        // Ensure the recovery material is readable before replacing live keys.
+        vault.migration_profile_records().map_err(core_error)?;
+        if root == output_root {
+            vault.rekey_profiles_for_migration().map_err(core_error)?;
+            vault
+                .store_migration_vault_password(&escrow_password)
+                .map_err(core_error)?;
+            vault
+                .mark_migration_rekey_complete(&historical_root)
+                .map_err(core_error)?;
+        }
+        std::fs::remove_file(&rekeyed).map_err(io_error)?;
+    }
+    Ok(())
+}
+
 /// Recovers the established Vault container signer from a fully authenticated
 /// raw-container migration artifact, without opening the historical archive.
 ///

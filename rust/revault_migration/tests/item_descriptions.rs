@@ -45,7 +45,10 @@ fn native_descriptions_survive_export_import_without_hidden_variables() {
     import_archive(&artifact, &password, &output, &owner).unwrap();
     verify_imported_archive(&artifact, &password, &output).unwrap();
     let reopened = Lockbox::open(&output, LockboxOpen::Password(&password)).unwrap();
-    assert_eq!(reopened.format_version(), 5);
+    assert_eq!(
+        reopened.format_version(),
+        revault_lockbox_api::LOCKBOX_FORMAT_VERSION
+    );
     assert_eq!(reopened.list_variables().unwrap().len(), 1);
     assert_eq!(
         reopened.variable_description(&name).unwrap().as_deref(),

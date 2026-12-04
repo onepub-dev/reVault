@@ -6,12 +6,14 @@ use std::process::Command;
 #[test]
 fn alias_ls_lists_the_same_persisted_records_as_list() {
     let root = TestTempDir::new("alias-ls");
+    let agent = common::agent_socket_dir(&root.path().join("agent"));
+    let _guard = common::TestAgentGuard::new(&agent, Some(&root.path().join("vault")));
     let run = |args: &[&str]| {
         let output = Command::new(env!("CARGO_BIN_EXE_lockbox"))
             .args(args)
             .current_dir(root.path())
             .env("LOCKBOX_VAULT_DIR", root.path().join("vault"))
-            .env("LOCKBOX_SESSION_AGENT_DIR", root.path().join("agent"))
+            .env("LOCKBOX_SESSION_AGENT_DIR", &agent)
             .env("LOCKBOX_PLATFORM_SECRET_STORE", "disabled")
             .env(
                 "LOCKBOX_VAULT_PASSWORD",

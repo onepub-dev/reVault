@@ -18,6 +18,45 @@ use std::sync::Mutex;
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
+#[test]
+fn contact_restoration_is_durable_across_retries_and_distinguishes_archive_copies() {
+    let root = tempfile::tempdir().unwrap();
+    let password = SecretString::try_from_slice(b"public restoration fixture password").unwrap();
+    let id = revault_lockbox_api::LockboxId::new_random().unwrap();
+    let plans = BTreeMap::from([("Alice".to_string(), Some("former fingerprint".to_string()))]);
+    let first = root.path().join("accounts.lbox");
+    let second = root.path().join("copy.lbox");
+    {
+        let vault = VaultDirectory::open_or_create(root.path(), &password).unwrap();
+        for path in [&first, &second] {
+            vault
+                .save_contact_restoration(id, path.to_str().unwrap(), plans.clone(), 2, 0)
+                .unwrap();
+        }
+        let mut entries = vault.pending_contact_restorations().unwrap();
+        assert_eq!(entries.len(), 2);
+        let entry = entries
+            .iter_mut()
+            .find(|entry| Path::new(&entry.path) == first)
+            .unwrap();
+        entry.contacts.clear();
+        entry.unidentified = 0;
+        vault.update_contact_restoration(entry).unwrap();
+        vault
+            .save_contact_restoration(id, first.to_str().unwrap(), plans, 2, 0)
+            .unwrap();
+    }
+    let vault = VaultDirectory::open_or_create(root.path(), &password).unwrap();
+    let entries = vault.pending_contact_restorations().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(Path::new(&entries[0].path), second);
+    assert_eq!(entries[0].unidentified, 2);
+    assert_eq!(
+        entries[0].contacts["Alice"].old_fingerprint.as_deref(),
+        Some("former fingerprint")
+    );
+}
+
 fn create_private_test_dir(path: &Path) {
     fs::create_dir_all(path).unwrap();
     #[cfg(unix)]

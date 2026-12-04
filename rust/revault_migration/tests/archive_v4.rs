@@ -20,15 +20,7 @@ fn migration_removes_abandoned_imports_preserves_owner_and_verifies_resumed_outp
     let temp = tempfile::tempdir().unwrap();
     let password = old::SecretString::try_from_slice(b"synthetic migration password").unwrap();
     let owner = old::OwnerSigningKeyPair::generate().unwrap();
-    let owner_current = current::OwnerSigningKeyPair::from_private_key_record(
-        owner
-            .private_key_record()
-            .unwrap()
-            .with_bytes(current::SecretVec::try_from_slice)
-            .unwrap()
-            .unwrap(),
-    )
-    .unwrap();
+    let owner_current = current::OwnerSigningKeyPair::generate().unwrap();
     let mut source =
         old::Lockbox::create_in_memory(old::LockboxProtection::Password(&password), &owner)
             .unwrap();
@@ -112,6 +104,36 @@ fn migration_removes_abandoned_imports_preserves_owner_and_verifies_resumed_outp
     let artifact = temp.path().join("source.migration");
     revault_migrate_archive_v3::export_archive(&source, &artifact, b"artifact password", [7; 16])
         .unwrap();
+    let upgraded = temp.path().join("upgraded.migration");
+    revault_migration::upgrade_archive_artifact(&artifact, &upgraded, b"artifact password")
+        .unwrap();
+    assert!(source.owner_signing_key_matches(&owner).unwrap());
+    assert_eq!(
+        revault_migration::archive_owner_fingerprint(&upgraded, b"artifact password").unwrap(),
+        source.owner_inspection().unwrap().fingerprint
+    );
+    let current_password =
+        current::SecretString::try_from_slice(b"synthetic migration password").unwrap();
+    let mut content_key = [0; 32];
+    getrandom::fill(&mut content_key).unwrap();
+    let mut template = current::Lockbox::create_with_lockbox_id(
+        content_key,
+        current::LockboxId::from_bytes(*source.lockbox_id().as_bytes()),
+    );
+    template.set_owner_signing_key(owner_current.try_clone().unwrap());
+    template
+        .import_migration_format_mode(source.export_migration_format_mode())
+        .unwrap();
+    template.add_password(&current_password).unwrap();
+    template.commit().unwrap();
+    let artifact = temp.path().join("rotated.migration");
+    revault_migration::rekey_archive_artifact(
+        &upgraded,
+        &artifact,
+        b"artifact password",
+        &template,
+    )
+    .unwrap();
     let output = temp.path().join("clean.lbox");
     let wrong_owner = current::OwnerSigningKeyPair::generate().unwrap();
     assert!(import_archive(
@@ -125,13 +147,9 @@ fn migration_removes_abandoned_imports_preserves_owner_and_verifies_resumed_outp
     verify_imported_archive(&artifact, b"artifact password", &output).unwrap();
     assert!(std::fs::metadata(&output).unwrap().len() < original.len() as u64 / 4);
     assert!(std::fs::read(&original_path).unwrap() == original);
-    let current_password = password
-        .with_bytes(current::SecretString::try_from_slice)
-        .unwrap()
-        .unwrap();
     let opened =
         current::Lockbox::open(&output, current::LockboxOpen::Password(&current_password)).unwrap();
-    assert_eq!(opened.format_version(), 5);
+    assert_eq!(opened.format_version(), current::LOCKBOX_FORMAT_VERSION);
     assert!(opened.owner_signing_key_matches(&owner_current).unwrap());
     assert_eq!(
         opened

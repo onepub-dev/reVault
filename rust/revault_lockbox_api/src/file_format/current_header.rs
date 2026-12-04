@@ -1,4 +1,4 @@
-//! Native v4 header facade and historical format discriminators for migration.
+//! Native v6 header facade and historical format discriminators for migration.
 
 use crate::checked::read_u16_le;
 use crate::crypto::strong_checksum;
@@ -8,7 +8,7 @@ use crate::storage::{Storage, StorageBackend};
 use crate::{ArtifactKind, Error, Result};
 
 /// Current native lockbox format written by the crash-recoverable protocol.
-pub const LOCKBOX_FORMAT_VERSION: u16 = 5;
+pub const LOCKBOX_FORMAT_VERSION: u16 = 6;
 pub(crate) const HEADER_LEN: usize = header_v2::REGION_LEN;
 const V1_HEADER_LEN: usize = 96;
 const V1_CHECKSUM_START: usize = 64;
@@ -137,14 +137,20 @@ pub(crate) fn read_header(bytes: &[u8]) -> Result<LockboxHeader> {
             supported: u32::from(LOCKBOX_FORMAT_VERSION),
         });
     }
-    if bytes.get(..8).is_some_and(|magic| {
-        magic == b"LBX2HDR\0" || magic == b"LBX3HDR\0" || magic == b"LBX4HDR\0"
-    }) {
-        return Err(Error::UnsupportedFormatVersion {
-            artifact: ArtifactKind::Lockbox,
-            found: u32::from(probe_lockbox_format_version(bytes)?),
-            supported: u32::from(LOCKBOX_FORMAT_VERSION),
-        });
+    if bytes
+        .chunks(header_v2::SLOT_LEN)
+        .take(2)
+        .any(|slot| matches!(slot.get(..8), Some(b"LBX4HDR\0" | b"LBX5HDR\0")))
+        || matches!(bytes.get(..8), Some(b"LBX2HDR\0" | b"LBX3HDR\0"))
+    {
+        let version = probe_lockbox_format_version(bytes)?;
+        if version != LOCKBOX_FORMAT_VERSION {
+            return Err(Error::UnsupportedFormatVersion {
+                artifact: ArtifactKind::Lockbox,
+                found: u32::from(version),
+                supported: u32::from(LOCKBOX_FORMAT_VERSION),
+            });
+        }
     }
     if bytes.get(..8) == Some(V1_MAGIC.as_slice()) {
         let found = probe_v1(bytes)?;
@@ -238,11 +244,12 @@ pub fn probe_lockbox_format_version(bytes: &[u8]) -> Result<u16> {
     }
     // A discriminator only: historical decoding lives in versioned exporters.
     for slot in bytes.chunks_exact(192).take(2) {
-        if &slot[..8] == b"LBX4HDR\0"
-            && read_u16_le(&slot[8..10])? == 4
+        let version = read_u16_le(&slot[8..10])?;
+        if ((version == 4 && &slot[..8] == b"LBX4HDR\0")
+            || (version == 5 && &slot[..8] == b"LBX5HDR\0"))
             && slot[160..192] == strong_checksum(&slot[..160])
         {
-            return Ok(4);
+            return Ok(version);
         }
     }
     let mut historical = None;
@@ -284,28 +291,41 @@ pub fn read_lockbox_id(bytes: &[u8]) -> Result<LockboxId> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn checksummed_unknown_suite_is_refused_in_either_slot() {
+        let original = header_v2::initial_region(LockboxId::from_bytes([8; 16]));
+        for start in [0, header_v2::SLOT_LEN] {
+            let mut bytes = original.clone();
+            bytes[header_v2::SLOT_LEN..].copy_from_slice(&original[..header_v2::SLOT_LEN]);
+            bytes[start + 10..start + 12].copy_from_slice(&0x0400u16.to_le_bytes());
+            let checksum = strong_checksum(&bytes[start..start + 160]);
+            bytes[start + 160..start + 192].copy_from_slice(&checksum);
+            assert!(read_header(&bytes).is_err());
+            assert!(read_header_for_scan(&bytes).is_err());
+        }
+    }
 
     #[test]
     fn future_magic_does_not_require_the_current_layout_or_checksum() {
-        let prefix = b"LBX6HDR\0\x06\0";
-        assert_eq!(probe_lockbox_format_version(prefix).unwrap(), 6);
+        let prefix = b"LBX7HDR\0\x07\0";
+        assert_eq!(probe_lockbox_format_version(prefix).unwrap(), 7);
         for offset in [0, header_v2::SLOT_LEN] {
             let mut bytes = Vec::new();
             write_header(&mut bytes, 100, 4, 200, LockboxId::from_bytes([7; 16]), 300);
             bytes[offset..offset + prefix.len()].copy_from_slice(prefix);
             let unchanged = bytes.clone();
-            assert_eq!(probe_lockbox_format_version(&bytes).unwrap(), 6);
+            assert_eq!(probe_lockbox_format_version(&bytes).unwrap(), 7);
             assert!(matches!(
                 read_header(&bytes),
                 Err(Error::UnsupportedFormatVersion {
-                    found: 6,
-                    supported: 5,
+                    found: 7,
+                    supported: 6,
                     ..
                 })
             ));
             assert!(matches!(
                 read_header_for_scan(&bytes),
-                Err(Error::UnsupportedFormatVersion { found: 6, .. })
+                Err(Error::UnsupportedFormatVersion { found: 7, .. })
             ));
             assert_eq!(bytes, unchanged);
         }
@@ -317,25 +337,25 @@ mod tests {
 
     #[test]
     fn future_magic_requires_a_complete_matching_discriminator() {
-        for prefix in [b"LBX6HDR\0\x04\0", b"LBX4HDR\0\x06\0", b"XYZ5HDR\0\x06\0"] {
+        for prefix in [b"LBX7HDR\0\x04\0", b"LBX4HDR\0\x07\0", b"XYZ5HDR\0\x07\0"] {
             assert!(probe_lockbox_format_version(prefix).is_err());
         }
-        assert!(probe_lockbox_format_version(b"LBX6HDR\0").is_err());
+        assert!(probe_lockbox_format_version(b"LBX7HDR\0").is_err());
     }
 
     #[test]
     fn future_discriminator_requires_checksum_and_refuses_either_slot() {
         for slot in [0, 192] {
             let mut bytes = vec![0; 384];
-            bytes[slot..slot + 8].copy_from_slice(b"LBX5HDR\0");
-            bytes[slot + 8..slot + 10].copy_from_slice(&6_u16.to_le_bytes());
+            bytes[slot..slot + 8].copy_from_slice(b"LBX6HDR\0");
+            bytes[slot + 8..slot + 10].copy_from_slice(&7_u16.to_le_bytes());
             assert!(probe_lockbox_format_version(&bytes).is_err());
             let checksum = strong_checksum(&bytes[slot..slot + 160]);
             bytes[slot + 160..slot + 192].copy_from_slice(&checksum);
-            assert_eq!(probe_lockbox_format_version(&bytes).unwrap(), 6);
+            assert_eq!(probe_lockbox_format_version(&bytes).unwrap(), 7);
             assert!(matches!(
                 read_header(&bytes),
-                Err(Error::UnsupportedFormatVersion { found: 6, .. })
+                Err(Error::UnsupportedFormatVersion { found: 7, .. })
             ));
             bytes[slot + 32] ^= 1;
             assert!(matches!(read_header(&bytes), Err(Error::CorruptHeader)));

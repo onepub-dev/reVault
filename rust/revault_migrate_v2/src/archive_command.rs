@@ -53,7 +53,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     if args.as_slice() == ["capabilities"] {
         println!(
-            "{{\"protocol\":3,\"artifact\":\"archive\",\"native_version\":2,\"migration_schema\":3,\"recovery\":true,\"recovery_directory_protocol\":1}}"
+            "{{\"protocol\":3,\"classify_access\":true,\"artifact\":\"archive\",\"native_version\":2,\"migration_schema\":3,\"recovery\":true,\"recovery_directory_protocol\":1}}"
         );
         return Ok(());
     }
@@ -82,15 +82,146 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if secrets.len() < 2 {
         return Err("historical archive export requires two framed passwords".into());
     }
-    let contact_keys = secrets.split_off(2);
+    let mut contact_keys = secrets.split_off(2);
+    let raw = if args.iter().any(|arg| arg == "--framed-key") {
+        if contact_keys.is_empty() {
+            return Err("missing framed content key".into());
+        }
+        Some(contact_keys.remove(0))
+    } else {
+        None
+    };
     let artifact_password = SecretString::from_secure_vec(secrets.pop().unwrap());
     let vault_password = SecretString::from_secure_vec(secrets.pop().unwrap());
     let artifact_bytes = artifact_password.with_bytes(|bytes| Zeroizing::new(bytes.to_vec()))?;
+    let classify = args.iter().any(|arg| arg == "--classify-access");
+    let password_count: usize = option(&args, "--password-count").unwrap_or("0").parse()?;
+    if password_count > contact_keys.len() {
+        return Err("invalid password classification count".into());
+    }
+    let passwords = contact_keys.split_off(contact_keys.len() - password_count);
+    let mut signing_records = Vec::new();
+    let contact_keys = if classify {
+        if contact_keys.len() % 2 != 0 {
+            return Err("classification requires paired opening and signing records".into());
+        }
+        let mut opening = Vec::new();
+        let mut records = contact_keys.into_iter();
+        while let Some(key) = records.next() {
+            opening.push(key);
+            signing_records.push(records.next().unwrap());
+        }
+        opening
+    } else {
+        contact_keys
+    };
+    let mut classification_keys = Vec::new();
+    if classify {
+        for key in &contact_keys {
+            classification_keys.push(key.try_clone()?);
+        }
+    }
     let working = tempfile::tempdir()?;
     std::fs::copy(source, working.path().join("source.lbox"))?;
-    let lockbox = open_working_copy(&working, &vault_password, contact_keys)?;
+    let lockbox =
+        open_working_copy(&working, &vault_password, contact_keys).or_else(|original| {
+            if let Some(key) = raw {
+                if let Ok(opened) = Lockbox::open(
+                    &working.path().join("source.lbox"),
+                    LockboxOpen::ContentKey(key),
+                ) {
+                    return Ok(opened);
+                }
+            }
+            for password in &passwords {
+                let password = SecretString::from_secure_vec(password.try_clone()?);
+                if let Ok(opened) = Lockbox::open(
+                    &working.path().join("source.lbox"),
+                    LockboxOpen::Password(&password),
+                ) {
+                    return Ok(opened);
+                }
+            }
+            Err(original)
+        })?;
     if lockbox.format_version() != 2 {
         return Err("exporter requires archive format 2".into());
+    }
+    if classify {
+        let owner = lockbox.owner_inspection()?.fingerprint;
+        let mut owner_profile = None;
+        let mut local_profiles = Vec::new();
+        let mut local_passwords = Vec::new();
+        let slots = lockbox.migration_list_key_slots();
+        let mut matched = std::collections::BTreeSet::new();
+        for (index, (key, signer)) in classification_keys
+            .into_iter()
+            .zip(signing_records)
+            .enumerate()
+        {
+            let signer =
+                crate::archive_reader::OwnerSigningKeyPair::from_private_key_record(signer)?;
+            if owner.as_deref() == Some(signer.fingerprint()?.as_str()) {
+                owner_profile = Some(index);
+            }
+            let key = ContactKeyPair::from_private_key_record(key)?;
+            let mut opens = false;
+            for slot in &slots {
+                if lockbox.migration_contact_opens_slot(slot.id, &key)? {
+                    matched.insert(slot.id);
+                    opens = true;
+                }
+            }
+            if opens {
+                local_profiles.push(index);
+            }
+        }
+        let owner_profile = owner_profile.ok_or(
+            "verified archive owner is not a locally owned Profile; source was not replaced",
+        )?;
+        for (index, password) in passwords.into_iter().enumerate() {
+            let password = SecretString::from_secure_vec(password);
+            let mut opens = false;
+            for slot in &slots {
+                if lockbox.migration_password_opens_slot(slot.id, &password)? {
+                    matched.insert(slot.id);
+                    opens = true;
+                }
+            }
+            if opens {
+                local_passwords.push(index);
+            }
+        }
+        let removed_slots: Vec<_> = slots
+            .iter()
+            .filter(|slot| {
+                !matched.contains(&slot.id)
+                    && matches!(
+                        slot.protection,
+                        crate::archive_reader::LockboxKeySlotProtection::Contact
+                    )
+            })
+            .map(|slot| slot.id)
+            .collect();
+        let removed_passwords = slots
+            .iter()
+            .filter(|slot| {
+                !matched.contains(&slot.id)
+                    && matches!(
+                        slot.protection,
+                        crate::archive_reader::LockboxKeySlotProtection::Password
+                    )
+            })
+            .count();
+        if fingerprint_file(&PathBuf::from(source))? != source_fingerprint {
+            return Err("source archive changed during classification".into());
+        }
+        // This internal JSON is consumed by the parent, never displayed to users.
+        println!(
+            "{}",
+            serde_json::json!({"owner_profile":owner_profile,"local_profiles":local_profiles,"local_passwords":local_passwords,"removed_slots":removed_slots,"removed_passwords":removed_passwords})
+        );
+        return Ok(());
     }
     export_archive(&lockbox, &output, artifact_bytes.as_slice(), random_id()?).map_err(
         |error| {
@@ -221,13 +352,34 @@ fn recover(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::write(&copy, &bytes)?;
     recovery_event("unlocking", None);
     let mut key = raw_key;
-    for record in secrets {
+    let mut remaining = secrets.collect::<Vec<_>>();
+    let password_count: usize = option(args, "--password-count").unwrap_or("0").parse()?;
+    if password_count > remaining.len() {
+        return Err("invalid recovery password count".into());
+    }
+    let passwords = remaining
+        .split_off(remaining.len() - password_count)
+        .into_iter()
+        .map(SecretString::from_secure_vec)
+        .collect::<Vec<_>>();
+    let contacts = remaining
+        .into_iter()
+        .map(ContactKeyPair::from_private_key_record)
+        .collect::<Result<Vec<_>, _>>()?;
+    for contact in &contacts {
         if key.is_some() {
             break;
         }
-        let contact = ContactKeyPair::from_private_key_record(record)?;
-        if let Ok(opened) = VaultOpen::path_with_contact(&copy, &contact) {
+        if let Ok(opened) = VaultOpen::path_with_contact(&copy, contact) {
             key = Some(opened.try_clone_key()?);
+        }
+    }
+    if key.is_none() {
+        for password in &passwords {
+            if let Ok(opened) = VaultOpen::path_with_password(&copy, password) {
+                key = Some(opened.try_clone_key()?);
+                break;
+            }
         }
     }
     if key.is_none() {
@@ -302,9 +454,10 @@ fn recover(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         println!("{report_json}");
         return Ok(());
     }
-    let signer = signing_keys
+    let (owner_profile, signer) = signing_keys
         .into_iter()
-        .find(|candidate| {
+        .enumerate()
+        .find(|(_, candidate)| {
             RecoveryScanner::signing_key_fingerprint(candidate)
                 .is_ok_and(|fingerprint| fingerprint == expected)
         })
@@ -347,6 +500,70 @@ fn recover(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     partial_writer.write_json(&plan)?;
     partial_writer.finish()?;
     report_json["file_recovery_plan"] = plan;
+    report_json["owner_profile"] = owner_profile.into();
+    let mut local_profiles = Vec::new();
+    let slots = recovered.migration_list_key_slots();
+    let mut matched = std::collections::BTreeSet::new();
+    for (index, contact) in contacts.iter().enumerate() {
+        let mut opens = false;
+        for slot in &slots {
+            if recovered.migration_contact_opens_slot(slot.id, contact)? {
+                opens = true;
+                matched.insert(slot.id);
+            }
+        }
+        if opens {
+            local_profiles.push(index);
+        }
+    }
+    let mut retain_password = false;
+    let mut local_passwords = Vec::new();
+    for (index, password) in passwords.iter().enumerate() {
+        let mut opens = false;
+        for slot in &slots {
+            if recovered.migration_password_opens_slot(slot.id, password)? {
+                opens = true;
+                matched.insert(slot.id);
+            }
+        }
+        if opens {
+            local_passwords.push(index);
+        }
+    }
+    if let Some(password) = SecretString::try_from_env("LOCKBOX_PASSWORD")? {
+        for slot in &slots {
+            if recovered.migration_password_opens_slot(slot.id, &password)? {
+                retain_password = true;
+                matched.insert(slot.id);
+            }
+        }
+    }
+    let removed_contacts: Vec<_> = slots
+        .iter()
+        .filter(|slot| {
+            !matched.contains(&slot.id)
+                && matches!(
+                    slot.protection,
+                    crate::archive_reader::LockboxKeySlotProtection::Contact
+                )
+        })
+        .map(|slot| slot.id)
+        .collect();
+    report_json["removed_passwords"] = slots
+        .iter()
+        .filter(|slot| {
+            !matched.contains(&slot.id)
+                && matches!(
+                    slot.protection,
+                    crate::archive_reader::LockboxKeySlotProtection::Password
+                )
+        })
+        .count()
+        .into();
+    report_json["local_profiles"] = serde_json::to_value(local_profiles)?;
+    report_json["retain_password"] = retain_password.into();
+    report_json["local_passwords"] = serde_json::to_value(local_passwords)?;
+    report_json["removed_contacts"] = serde_json::to_value(removed_contacts)?;
     recovery_event("exporting_archive", None);
     export_archive(
         &recovered,

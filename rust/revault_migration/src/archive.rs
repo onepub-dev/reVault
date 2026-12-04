@@ -17,6 +17,74 @@ use zeroize::{Zeroize, Zeroizing};
 
 const FILE_CHUNK_BYTES: usize = 4 * 1024 * 1024;
 
+/// Replaces historical access material with a freshly keyed, caller-authorized
+/// template while preserving every logical source record and archive identity.
+/// The caller must verify source ownership before constructing the template.
+pub fn rekey_archive_artifact<P: MigrationPassphrase + ?Sized>(
+    input: &Path,
+    output: &Path,
+    passphrase: &P,
+    template: &Lockbox,
+) -> Result<u64> {
+    verify_archive_artifact(input, passphrase)?;
+    let mut reader = ArtifactReader::new_with_passphrase(
+        BufReader::new(File::open(input).map_err(io_error)?),
+        passphrase,
+    )?;
+    let mut header = reader.header().clone();
+    header.migration_schema_version = 4;
+    header.target_native_version = Some(u32::from(LOCKBOX_FORMAT_VERSION));
+    let mut writer = ArtifactWriter::new_with_passphrase(
+        BufWriter::new(create_new(output)?),
+        header,
+        passphrase,
+    )?;
+    let mut count = 0;
+    while let Some((kind, payload)) = reader.next_frame()? {
+        let payload = Zeroizing::new(payload);
+        if count == 0 {
+            let record: MigrationRecord = serde_json::from_slice(&payload)
+                .map_err(|error| MigrationError::Serialization(error.to_string()))?;
+            let MigrationRecord::Archive(ArchiveRecord::Start {
+                archive_id,
+                description,
+                ..
+            }) = record
+            else {
+                return Err(MigrationError::CorruptFrame(
+                    "missing archive identity".into(),
+                ));
+            };
+            if archive_id != *template.lockbox_id().as_bytes() {
+                return Err(MigrationError::CorruptFrame(
+                    "rekey template changed archive identity".into(),
+                ));
+            }
+            let (key, directory) = template
+                .export_migration_key_material()
+                .map_err(core_error)?;
+            writer.write_json(&MigrationRecord::Archive(ArchiveRecord::Start {
+                archive_id,
+                format_version: u32::from(LOCKBOX_FORMAT_VERSION),
+                format_mode: Some(template.export_migration_format_mode()),
+                owner_fingerprint: template.owner_inspection().map_err(core_error)?.fingerprint,
+                content_key: SecretBytes::new(secret_bytes(&key)?),
+                key_directory: SecretBytes::new(directory),
+                description,
+            }))?;
+        } else if kind == RAW_FRAME_TYPE {
+            writer.write_raw(&payload)?;
+        } else {
+            let record: MigrationRecord = serde_json::from_slice(&payload)
+                .map_err(|error| MigrationError::Serialization(error.to_string()))?;
+            writer.write_json(&record)?;
+        }
+        count += 1;
+    }
+    writer.finish()?;
+    Ok(count)
+}
+
 /// Exports archive.
 pub fn export_archive<State, P: MigrationPassphrase + ?Sized>(
     lockbox: &Lockbox<State>,
@@ -313,6 +381,11 @@ pub fn import_archive<P: MigrationPassphrase + ?Sized>(
                 if lockbox.is_some() || count != 0 {
                     return Err(MigrationError::CorruptFrame(
                         "duplicate or misplaced archive start".to_string(),
+                    ));
+                }
+                if format_version < u32::from(LOCKBOX_FORMAT_VERSION) {
+                    return Err(MigrationError::InvalidHeader(
+                        "legacy archive access must be rekeyed before format-6 import".into(),
                     ));
                 }
                 let mut created =

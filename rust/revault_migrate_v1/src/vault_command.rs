@@ -36,16 +36,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     if args.as_slice() == ["capabilities"] {
         println!(
-            "{{\"protocol\":2,\"artifact\":\"vault\",\"native_version\":1,\"migration_schema\":2,\"container_version\":1,\"structure_versions\":[1,2],\"migration_schemas\":[1,2]}}"
+            "{{\"protocol\":2,\"artifact\":\"vault\",\"native_version\":1,\"migration_schema\":2,\"container_version\":1,\"structure_versions\":[1,2],\"migration_schemas\":[1,2],\"probe_structure_version\":true}}"
         );
         return Ok(());
     }
-    if !args.starts_with(&["migrate".into(), "vault".into(), "export".into()]) {
+    let probe = args.starts_with(&["migrate".into(), "vault".into(), "probe".into()]);
+    if !probe && !args.starts_with(&["migrate".into(), "vault".into(), "export".into()]) {
         return Err("unsupported historical migration command".into());
     }
     let output = option(&args, "--output")
         .map(PathBuf::from)
-        .ok_or("historical export requires --output")?;
+        .unwrap_or_default();
+    if !probe && output.as_os_str().is_empty() {
+        return Err("historical export requires --output".into());
+    }
     let source = option(&args, "--source")
         .map(PathBuf::from)
         .map(Ok)
@@ -55,6 +59,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let artifact_password = secrets.next().expect("framed artifact password");
     let vault_bytes = vault_password.with_bytes(|bytes| Zeroizing::new(bytes.to_vec()))?;
     let artifact_bytes = artifact_password.with_bytes(|bytes| Zeroizing::new(bytes.to_vec()))?;
+    if probe {
+        let lockbox = crate::archive_initial::Lockbox::open(
+            &source.join("local-vault.lbox"),
+            crate::archive_initial::LockboxOpen::Password(&vault_password),
+        )?;
+        let bytes = lockbox.get_file(&crate::archive_initial::LockboxPath::new(
+            "/vault/structure-version",
+        )?)?;
+        let structure: u32 = std::str::from_utf8(&bytes)?.trim().parse()?;
+        if !matches!(structure, 1 | 2) {
+            return Err("unsupported Vault structure in container 1".into());
+        }
+        println!("{structure}");
+        return Ok(());
+    }
     export_vault_v1(
         &source,
         &vault_bytes,

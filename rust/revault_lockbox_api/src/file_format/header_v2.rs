@@ -1,4 +1,4 @@
-//! Dual-slot v4 headers with authenticated preparation and tail-reclamation state.
+//! Dual-slot v6 headers with authenticated preparation and tail-reclamation state.
 
 use crate::checked::{array_16, read_u16_le, read_u32_le, read_u64_le};
 use crate::creation_options::FormatMode;
@@ -6,8 +6,11 @@ use crate::crypto::strong_checksum;
 use crate::lockbox_id::LockboxId;
 use crate::{Error, Result};
 
-pub(crate) const MAGIC: &[u8; 8] = b"LBX5HDR\0";
-pub(crate) const FORMAT_VERSION: u16 = 5;
+pub(crate) const MAGIC: &[u8; 8] = b"LBX6HDR\0";
+pub(crate) const FORMAT_VERSION: u16 = 6;
+// The upper seven bits select the cryptographic suite in the authenticated prefix.
+const SUITE_SHIFT: u32 = 9;
+const CRYPTO_SUITE: u16 = 1;
 pub(crate) const SLOT_LEN: usize = 192;
 pub(crate) const SLOT_COUNT: usize = 2;
 pub(crate) const REGION_LEN: usize = SLOT_LEN * SLOT_COUNT;
@@ -103,7 +106,8 @@ pub(crate) fn metadata_auth_message(publication: Publication) -> [u8; 128] {
     let mut message = [0u8; 128];
     message[0..8].copy_from_slice(MAGIC);
     message[8..10].copy_from_slice(&FORMAT_VERSION.to_le_bytes());
-    message[10..12].copy_from_slice(&publication.format_mode.0.to_le_bytes());
+    let mode_and_suite = publication.format_mode.0 | (CRYPTO_SUITE << SUITE_SHIFT);
+    message[10..12].copy_from_slice(&mode_and_suite.to_le_bytes());
     message[12..16].copy_from_slice(&(SLOT_LEN as u32).to_le_bytes());
     message[16..24].copy_from_slice(&publication.generation.to_le_bytes());
     message[24..32].copy_from_slice(&publication.commit_root_offset.to_le_bytes());
@@ -137,6 +141,13 @@ pub(crate) fn read_region(bytes: &[u8]) -> Result<Header> {
     for slot_index in 0..SLOT_COUNT {
         let start = slot_index * SLOT_LEN;
         let slot = &bytes[start..start + SLOT_LEN];
+        if slot[..8] == *MAGIC
+            && read_u16_le(&slot[8..10])? == FORMAT_VERSION
+            && read_u16_le(&slot[10..12])? >> SUITE_SHIFT != CRYPTO_SUITE
+            && slot[CHECKSUM_START..] == strong_checksum(&slot[..CHECKSUM_START])
+        {
+            return Err(Error::CorruptHeader);
+        }
         let Ok(header) = read_slot(slot, slot_index) else {
             continue;
         };
@@ -155,7 +166,11 @@ fn read_slot(slot: &[u8], slot_index: usize) -> Result<Header> {
         return Err(Error::CorruptHeader);
     }
     let version = read_u16_le(&slot[8..10])?;
-    let format_mode = FormatMode::parse(read_u16_le(&slot[10..12])?)?;
+    let bits = read_u16_le(&slot[10..12])?;
+    if bits >> SUITE_SHIFT != CRYPTO_SUITE {
+        return Err(Error::CorruptHeader);
+    }
+    let format_mode = FormatMode::parse(bits & ((1 << SUITE_SHIFT) - 1))?;
     let valid_version = version == FORMAT_VERSION
         && slot.get(..8) == Some(MAGIC.as_slice())
         && read_u64_le(&slot[112..120])? <= 1

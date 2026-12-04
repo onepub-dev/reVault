@@ -51,7 +51,7 @@ impl Fixture {
         write(
             root,
             "candidate.json",
-            json!({"schema":1,"repository":"org/repo","run_id":42,"source_sha":sha,"source_ref":"release-candidates/test","scope":"all","cli_version":"0.6.0","bindings_version":"0.6.0","artifacts":artifacts}),
+            json!({"schema":1,"repository":"org/repo","run_id":42,"source_sha":sha,"source_ref":"release-candidates/test","scope":"all","cli_version":"0.7.0","bindings_version":"0.7.0","artifacts":artifacts}),
         );
         write(
             root,
@@ -69,7 +69,7 @@ impl Fixture {
         write(
             root,
             "tag-refs.json",
-            json!([{"ref":"refs/tags/revault-dart-v0.6.0","object":{"type":"commit","sha":sha}}]),
+            json!([{"ref":"refs/tags/revault-dart-v0.7.0","object":{"type":"commit","sha":sha}}]),
         );
         write(
             root,
@@ -280,9 +280,9 @@ fn coordinator_preserves_independent_cli_and_binding_release_entry_points() {
             "--scope",
             "all",
             "--cli-version",
-            "0.6.0",
+            "0.7.0",
             "--bindings-version",
-            "0.6.0",
+            "0.7.0",
         ]));
         assert!(f
             .calls()
@@ -319,7 +319,7 @@ fn both_crate_targets_dispatch_one_publisher_with_frozen_inputs() {
             body,
             json!({"ref":"release-candidates/test","inputs":{
                 "target":target,"candidate":"42","candidate_scope":"all",
-                "cli_version":"0.6.0","bindings_version":"0.6.0","publish":true
+                "cli_version":"0.7.0","bindings_version":"0.7.0","publish":true
             }})
         );
         assert!(f
@@ -393,7 +393,7 @@ fn crate_publication_refuses_wrong_scope_and_unsealed_or_changed_candidate() {
 
 #[test]
 fn central_publisher_verifies_versions_without_dispatching_or_publishing() {
-    for version in ["0.6.0", "0.6.99"] {
+    for version in ["0.7.0", "0.7.99"] {
         let f = Fixture::new();
         let result = f.run(&[
             "candidate",
@@ -405,11 +405,11 @@ fn central_publisher_verifies_versions_without_dispatching_or_publishing() {
             "--cli-version",
             version,
             "--bindings-version",
-            "0.6.0",
+            "0.7.0",
         ]);
         assert_eq!(
             result.status.success(),
-            version == "0.6.0",
+            version == "0.7.0",
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
