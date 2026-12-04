@@ -220,7 +220,12 @@ fn vault_lockbox_matches(matches: &ArgMatches) -> CliResult<()> {
         "forget" => {
             let target = match optional_value(sub, "lockbox") {
                 Some(target) => target.to_owned(),
-                None => super::selected_lockbox(super::aliases::TargetPolicy::Remembered)?,
+                None => {
+                    let path = super::selected_lockbox(super::aliases::TargetPolicy::Remembered)?;
+                    default_vault()?.forget_known_lockbox(&path)?;
+                    println!("Forgot known lockbox: {path}");
+                    return Ok(());
+                }
             };
             forget_known_lockbox_path(&target)
         }

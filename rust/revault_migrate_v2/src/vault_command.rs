@@ -36,16 +36,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     if args.as_slice() == ["capabilities"] {
         println!(
-            "{{\"protocol\":2,\"artifact\":\"vault\",\"native_version\":2,\"migration_schema\":2,\"container_version\":2,\"structure_versions\":[2],\"migration_schemas\":[2]}}"
+            "{{\"protocol\":4,\"artifact\":\"vault\",\"native_version\":2,\"migration_schema\":3,\"container_version\":2,\"structure_versions\":[2,3],\"migration_schemas\":[2,3],\"probe_structure_version\":true,\"raw_container_export\":true,\"verified_container_owner\":true}}"
         );
         return Ok(());
     }
-    if !args.starts_with(&["migrate".into(), "vault".into(), "export".into()]) {
+    let probe = args.starts_with(&["migrate".into(), "vault".into(), "probe".into()]);
+    if !probe && !args.starts_with(&["migrate".into(), "vault".into(), "export".into()]) {
         return Err("unsupported historical migration command".into());
     }
     let output = option(&args, "--output")
         .map(PathBuf::from)
-        .ok_or("historical export requires --output")?;
+        .unwrap_or_default();
+    if !probe && output.as_os_str().is_empty() {
+        return Err("historical export requires --output".into());
+    }
     let source = option(&args, "--source")
         .map(PathBuf::from)
         .map(Ok)
@@ -56,7 +60,74 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let vault_bytes = vault_password.with_bytes(|bytes| Zeroizing::new(bytes.to_vec()))?;
     let artifact_bytes = artifact_password.with_bytes(|bytes| Zeroizing::new(bytes.to_vec()))?;
     let password = SecretString::try_from_bytes(vault_bytes.to_vec())?;
-    let vault = crate::vault_reader::VaultDirectory::open_or_create(&source, &password)?;
+    if probe || args.iter().any(|arg| arg == "--preserve-records") {
+        let password = crate::archive_reader::SecretString::try_from_slice(&vault_bytes)?;
+        let lockbox = crate::archive_reader::Lockbox::open(
+            &source.join("local-vault.lbox"),
+            crate::archive_reader::LockboxOpen::Password(&password),
+        )?;
+        if lockbox.format_version() != 2 {
+            return Err("exporter requires Vault container format 2".into());
+        }
+        let structure = lockbox.get_file(&crate::archive_reader::LockboxPath::new(
+            "/vault/structure-version",
+        )?)?;
+        let structure: u32 = std::str::from_utf8(&structure)?.trim().parse()?;
+        if !matches!(structure, 2 | 3) {
+            return Err("unsupported Vault structure in container 2".into());
+        }
+        if probe {
+            println!("{structure}");
+            return Ok(());
+        }
+        if structure != 3 {
+            return Err("raw container export requires Vault structure 3".into());
+        }
+        let mut owner_found = false;
+        for (name, _) in lockbox.list_variables()? {
+            let raw = name.as_str().trim_start_matches('/');
+            if raw != "LOCKBOX_VAULT_CONTAINER_SIGNING_KEY"
+                && raw != "LOCKBOX_VAULT_SIGNING_KEY_64656661756C74"
+                && !raw.starts_with("LOCKBOX_VAULT_SIGNING_KEY_64656661756C74_GEN_")
+            {
+                continue;
+            }
+            let value = lockbox
+                .with_secret_variable(&name, crate::archive_reader::SecretString::try_clone)?
+                .transpose()?
+                .ok_or("missing Vault signer")?;
+            let key = value.with_bytes(|bytes| -> Result<_, Box<dyn std::error::Error>> {
+                Ok(
+                    crate::archive_reader::OwnerSigningKeyPair::from_private_key_record(
+                        crate::archive_reader::SecretVec::try_from_vec(
+                            crate::vault_reader::decode_hex(std::str::from_utf8(bytes)?)?,
+                        )?,
+                    )?,
+                )
+            })??;
+            let matches = lockbox.owner_signing_key_matches(&key)?;
+            if raw == "LOCKBOX_VAULT_CONTAINER_SIGNING_KEY" && !matches {
+                return Err("Vault signer does not match authenticated container owner".into());
+            }
+            owner_found |= matches;
+        }
+        if !owner_found {
+            return Err("Vault lacks authenticated container owner private signer".into());
+        }
+        crate::export_archive::export_archive(
+            &lockbox,
+            &output,
+            &artifact_bytes[..],
+            random_id()?,
+        )?;
+        return Ok(());
+    }
+    let working = tempfile::tempdir()?;
+    std::fs::copy(
+        source.join("local-vault.lbox"),
+        working.path().join("local-vault.lbox"),
+    )?;
+    let vault = crate::vault_reader::VaultDirectory::open_or_create(working.path(), &password)?;
     export_vault_v2(&vault, &output, &artifact_bytes[..], random_id()?)?;
     Ok(())
 }

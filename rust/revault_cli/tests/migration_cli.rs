@@ -503,7 +503,8 @@ fn vault_structure_v2_in_container_v1_migrates_end_to_end() {
     ]);
     assert_success(&output);
     assert_current_vault(&fixture.vault);
-    assert!(fixture.root.join("vault.v1-v3.pre-migration").is_dir());
+    assert!(fixture.root.join("vault.v2-v3.pre-migration").is_dir());
+    assert!(!fixture.root.join("vault.v1-v3.pre-migration").exists());
     let password = SecretString::try_from_slice(VAULT_PASSWORD.as_bytes()).unwrap();
     let migrated = VaultDirectory::open_or_create(&fixture.vault, &password).unwrap();
     assert_eq!(

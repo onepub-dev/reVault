@@ -184,6 +184,7 @@ jobs:
               -p revault_migrate_v2 \
               -p revault_migrate_v3 \
               -p revault_migrate_v4 \
+              -p revault_migrate_v5 \
               -p revault_migration
           - group: services and tooling
             cache: services-tooling
@@ -391,6 +392,7 @@ jobs:
           -p revault_migrate_v2
           -p revault_migrate_v3
           -p revault_migrate_v4
+          -p revault_migrate_v5
 
       - name: Run realistic CLI E2E contract
         run: ${{ matrix.command }}

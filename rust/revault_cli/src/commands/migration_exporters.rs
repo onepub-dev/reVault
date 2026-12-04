@@ -77,10 +77,10 @@ pub const EXPORTERS: &[ExporterRelease] = &[
         package: "revault_migrate_v2",
         version: "0.1.2",
         binary: "revault-migrate-vault-v2",
-        protocol: 2,
+        protocol: 4,
         artifact: "vault",
         native_version: 2,
-        migration_schema: 2,
+        migration_schema: 3,
     },
     ExporterRelease {
         package: "revault_migrate_v3",
@@ -130,6 +130,14 @@ pub fn capabilities_match(bytes: &[u8], release: ExporterRelease) -> bool {
     if !valid || release.artifact != "vault" || release.protocol < 2 {
         return valid;
     }
+    if release.native_version <= 2
+        && value
+            .get("probe_structure_version")
+            .and_then(|v| v.as_bool())
+            != Some(true)
+    {
+        return false;
+    }
     if release.protocol >= 4
         && value
             .get("verified_container_owner")
@@ -176,8 +184,8 @@ pub fn capabilities_match(bytes: &[u8], release: ExporterRelease) -> bool {
             .get("container_version")
             .and_then(|value| value.as_u64())
             == Some(2)
-            && json_u64_array(&value, "structure_versions") == [2]
-            && json_u64_array(&value, "migration_schemas") == [2];
+            && json_u64_array(&value, "structure_versions") == [2, 3]
+            && json_u64_array(&value, "migration_schemas") == [2, 3];
     }
     value
         .get("container_version")

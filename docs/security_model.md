@@ -234,3 +234,13 @@ A recipient who copied ciphertext before migration can continue attacking
 that copy under its original algorithms and credentials. A new signature
 attests to the migrated state only to the extent that the historical state
 and the change of signing authority were validated.
+
+The 4 December 2026 workspace audit uses RustSec database revision
+`5cbfe494`. The candidate lockfile selects `curve25519-dalek 5.1.0` for
+the format-6 CLI and API. The isolated format-1 exporter still depends on
+`curve25519-dalek 4.1.3` through its historical Ed25519 and X25519 libraries.
+RustSec flags that version. Its affected AVX-512 implementation requires a
+nightly compiler. Build historical exporters with the repository's pinned
+stable Rust toolchain. The audit also reports maintenance warnings for
+`chrono`, `zbus_names`, `zvariant` and `zvariant_derive`.
+[RustSec advisory RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620.html)

@@ -307,7 +307,7 @@ fn migrate_vault(
     let source_version = if matches!(source_container_version, 4 | 5) {
         CURRENT_VAULT_STRUCTURE_VERSION
     } else {
-        probe_vault_source_version(&source, &source_password)?
+        probe_vault_source_version(&source, &source_password, exporter.as_deref())?
     };
     if source_version > CURRENT_VAULT_STRUCTURE_VERSION {
         return Err(cli_error(
@@ -1730,14 +1730,50 @@ fn probe_archive_path(path: &Path) -> CliResult<u32> {
     Ok(version)
 }
 
-fn probe_vault_source_version(root: &Path, password: &SecretString) -> CliResult<u32> {
+fn probe_vault_source_version(
+    root: &Path,
+    password: &SecretString,
+    exporter: Option<&Path>,
+) -> CliResult<u32> {
     match VaultDirectory::probe_structure_version(root, password) {
         Ok(version) => Ok(version),
         Err(revault_lockbox_api::Error::UnsupportedFormatVersion {
             artifact: revault_lockbox_api::ArtifactKind::Lockbox,
-            found: version @ 1..=3,
+            found: version @ 1..=2,
             ..
-        }) => Ok(version),
+        }) => {
+            let exporter = resolve_exporter(
+                ArtifactKind::Vault,
+                version,
+                exporter.map(Path::to_path_buf),
+            )?;
+            let mut child = Command::new(exporter)
+                .args(["migrate", "vault", "probe", "--source"])
+                .arg(root)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()?;
+            write_subprocess_secrets(&mut child, &[password, password], &[])?;
+            let result = child.wait_with_output()?;
+            if !result.status.success() {
+                return Err(cli_error("historical Vault structure probe failed"));
+            }
+            let structure: u32 = std::str::from_utf8(&result.stdout)?.trim().parse()?;
+            if (version == 1 && !matches!(structure, 1 | 2))
+                || (version == 2 && !matches!(structure, 2 | 3))
+            {
+                return Err(cli_error(
+                    "historical Vault structure probe returned unsupported version",
+                ));
+            }
+            Ok(structure)
+        }
+        Err(revault_lockbox_api::Error::UnsupportedFormatVersion {
+            artifact: revault_lockbox_api::ArtifactKind::Lockbox,
+            found: 3,
+            ..
+        }) => Ok(3),
         Err(error) => Err(error.into()),
     }
 }
@@ -2824,7 +2860,7 @@ mod tests {
         let vault_v2 = exporter_release(ArtifactKind::Vault, 2).unwrap();
         assert_eq!(vault_v2.package, "revault_migrate_v2");
         assert!(capabilities_match(
-            br#"{"protocol":2,"artifact":"vault","native_version":2,"migration_schema":2,"container_version":2,"structure_versions":[2],"migration_schemas":[2]}"#,
+            br#"{"protocol":4,"artifact":"vault","native_version":2,"migration_schema":3,"container_version":2,"structure_versions":[2,3],"migration_schemas":[2,3],"probe_structure_version":true,"raw_container_export":true,"verified_container_owner":true}"#,
             vault_v2
         ));
         assert!(!capabilities_match(
@@ -2836,7 +2872,7 @@ mod tests {
         assert_eq!(vault.binary, "revault-migrate-vault-v1");
 
         assert!(capabilities_match(
-            br#"{"protocol":2,"artifact":"vault","native_version":1,"migration_schema":2,"container_version":1,"structure_versions":[1,2],"migration_schemas":[1,2]}"#,
+            br#"{"protocol":2,"artifact":"vault","native_version":1,"migration_schema":2,"container_version":1,"structure_versions":[1,2],"migration_schemas":[1,2],"probe_structure_version":true}"#,
             vault
         ));
         assert!(!capabilities_match(
