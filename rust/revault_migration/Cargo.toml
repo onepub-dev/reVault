@@ -22,6 +22,7 @@ revault_vault_api = { version = "0.0.67", path = "../revault_vault_api" }
 
 [dev-dependencies]
 revault_migrate_v4 = { path = "../revault_migrate_v4" }
+revault_migrate_v5 = { path = "../revault_migrate_v5" }
 revault_migrate_archive_v3 = { path = "../revault_migrate_archive_v3" }
 archive_v3 = { package = "revault_archive_v3_reader", path = "../revault_migrate_archive_v3/legacy", features = ["migration", "vault-integration"] }
 revault_migrate_vault_v2 = { path = "../revault_migrate_vault_v2"  }

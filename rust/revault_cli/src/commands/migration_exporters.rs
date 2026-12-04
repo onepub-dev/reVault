@@ -11,6 +11,24 @@ pub struct ExporterRelease {
 }
 pub const EXPORTERS: &[ExporterRelease] = &[
     ExporterRelease {
+        package: "revault_migrate_v5",
+        version: "0.1.0",
+        binary: "revault-migrate-archive-v5",
+        protocol: 3,
+        artifact: "archive",
+        native_version: 5,
+        migration_schema: 4,
+    },
+    ExporterRelease {
+        package: "revault_migrate_v5",
+        version: "0.1.0",
+        binary: "revault-migrate-vault-v5",
+        protocol: 4,
+        artifact: "vault",
+        native_version: 5,
+        migration_schema: 4,
+    },
+    ExporterRelease {
         package: "revault_migrate_v4",
         version: "0.1.1",
         binary: "revault-migrate-archive-v4",
@@ -115,13 +133,14 @@ pub fn capabilities_match(bytes: &[u8], release: ExporterRelease) -> bool {
     {
         return false;
     }
-    if release.native_version == 4 {
+    if matches!(release.native_version, 4 | 5) {
         return value
             .get("container_version")
             .and_then(|value| value.as_u64())
-            == Some(4)
+            == Some(u64::from(release.native_version))
             && json_u64_array(&value, "structure_versions") == [3]
-            && json_u64_array(&value, "migration_schemas") == [3];
+            && json_u64_array(&value, "migration_schemas")
+                == [u64::from(release.migration_schema)];
     }
     if release.native_version == 3 {
         if release.protocol >= 4

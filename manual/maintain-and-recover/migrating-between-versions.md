@@ -314,3 +314,17 @@ lockbox doctor migrate lockbox secrets.lbox --output secrets-current-new.lbox
 #### The source changed while migration was in progress
 
 The saved source fingerprint no longer matches. Remove or rename the partial destination if necessary, decide which source copy is authoritative, and start a new migration from that unchanged source.
+
+## Preparing for format 6
+
+Format 6 changes both contact encryption and owner signatures. Keep the
+source Vault, archive and owner credentials together until you have reopened
+the new archive, verified its contents and tested each intended recipient.
+An old contact public key cannot receive a newly wrapped format-6 content key.
+Obtain each recipient's replacement public key through a trusted channel.
+
+The format-5 exporter is built from the source revision recorded by the
+published `revault-api 0.6.2` crate. It exports an encrypted migration artifact
+in a separate process. The original archive and previously distributed copies
+retain their original cryptographic protection. The development branch has not
+completed end-to-end migration qualification.

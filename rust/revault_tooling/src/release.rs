@@ -1577,6 +1577,7 @@ pub(crate) const CLI_PUBLISH_PACKAGES: &[&str] = &[
     "revault_migrate_v2",
     "revault_migrate_v3",
     "revault_migrate_v4",
+    "revault_migrate_v5",
     "revault_migration",
     "revault_key_server",
     "revault_cli",

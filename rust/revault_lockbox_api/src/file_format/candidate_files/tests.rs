@@ -3467,7 +3467,7 @@ fn paged_cost_model_preserves_source_and_budgets_actual_hybrid_publication_bytes
                     let before = files.storage.read_all().unwrap();
                     let result =
                         super::paged_cost::project(&mut files, &authority, key(mode)).unwrap();
-                    assert_eq!(result["inline_geometry_fits"], true);
+                    assert_eq!(result["inline_geometry_fits"], !mode.signed());
                     assert_eq!(result["frame_roundtrips_verified"], true);
                     assert_eq!(result["file_leaf_pages"], 1);
                     assert_eq!(result["pack_leaf_pages"], 1);
@@ -3480,7 +3480,8 @@ fn paged_cost_model_preserves_source_and_budgets_actual_hybrid_publication_bytes
                     );
                     let auth = result["authenticated_owner_or_mac_bytes"].as_u64().unwrap();
                     if signed {
-                        assert!(auth > 4096 && auth + 320 <= 6144);
+                        assert!(auth + 320 > 6144);
+                        assert_eq!(result["publication_auth_fits_before_root"], false);
                     } else {
                         assert_eq!(auth, if encrypted { 32 } else { 0 });
                     }
@@ -3535,7 +3536,7 @@ fn paged_cost_model_keeps_large_pack_tables_out_of_the_embedded_root() {
         let mut files = Files::open(storage, archive(), mode, &authority, key(mode)).unwrap();
         let before = Sha256::digest(files.storage.read_all().unwrap());
         let result = super::paged_cost::project(&mut files, &authority, key(mode)).unwrap();
-        assert_eq!(result["inline_geometry_fits"], true);
+        assert_eq!(result["inline_geometry_fits"], !mode.signed());
         assert_eq!(result["file_leaf_pages"], 1);
         assert!(result["pack_leaf_pages"].as_u64().unwrap() >= 4);
         assert!(

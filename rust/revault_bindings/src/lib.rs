@@ -377,8 +377,8 @@ fn key_slot_transport(slot: &LockboxKeySlot) -> bindings_transport::KeySlotT {
         algorithm: Some(
             match slot.algorithm {
                 LockboxKeySlotAlgorithm::Argon2idChaCha20Poly1305 => "argon2id+chacha20-poly1305",
-                LockboxKeySlotAlgorithm::X25519MlKem768ChaCha20Poly1305 => {
-                    "x25519+ml-kem-768+chacha20-poly1305"
+                LockboxKeySlotAlgorithm::X25519MlKem1024ChaCha20Poly1305 => {
+                    "x25519+ml-kem-1024+chacha20-poly1305"
                 }
                 _ => "unknown",
             }
@@ -8803,12 +8803,12 @@ mod tests {
         // No future-format writer exists yet. Only the discriminator is known;
         // its remaining header layout deliberately has no current checksum.
         let mut archive = vec![0; 384];
-        archive[..10].copy_from_slice(b"LBX6HDR\0\x06\0");
+        archive[..10].copy_from_slice(b"LBX7HDR\0\x07\0");
         let key = [0_u8; 32];
         unsafe {
             assert_eq!(
                 lockbox_probe_format_version(archive.as_ptr(), archive.len()),
-                6
+                7
             );
             assert!(
                 lockbox_open(archive.as_ptr(), archive.len(), key.as_ptr(), key.len()).is_null()
@@ -8819,8 +8819,8 @@ mod tests {
             let details = flatbuffers::root::<bindings_transport::ErrorDetails>(bytes).unwrap();
             assert_eq!(details.category(), Some("unsupported_format_version"));
             assert_eq!(details.artifact_kind(), Some("lockbox"));
-            assert_eq!(details.found_version(), 6);
-            assert_eq!(details.supported_version(), 5);
+            assert_eq!(details.found_version(), 7);
+            assert_eq!(details.supported_version(), 6);
             assert_eq!(
                 details.guidance(),
                 Some("Install a newer reVault release, then retry.")

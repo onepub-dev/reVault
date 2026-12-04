@@ -178,3 +178,59 @@ separate tests, not archive-format properties.
 Implementation owner for this draft: Codex. Product/security reviewer: unassigned.
 No cryptographic protocol change is activated by this document. The related
 [evaluation contract](archive_v4_evaluation.md) records the evidence still needed.
+
+## Format 6 cryptographic boundary
+
+The format-6 reader identifies an archive by `LBX6HDR\0` and a little-endian
+version of 6. These fields are part of the authenticated header message.
+The high seven bits of the 16-bit little-endian mode field at offset 10
+select suite 1. Readers reject other suite identifiers. An older version requires a separate
+migration reader.
+
+Contact records use suite 2. Key-directory version 2 uses slot kind 3 for
+contact access. The sender generates an ephemeral X25519 key and performs a
+fresh ML-KEM-1024 encapsulation. Both participants reject an all-zero X25519
+shared secret. The 32-byte wrapping key is SHA-512/256 over the fixed-width
+concatenation of the following fields, in order.
+
+| Field | Bytes |
+| --- | ---: |
+| X25519 shared secret | 32 |
+| ML-KEM-1024 shared secret | 32 |
+| Sender's ephemeral X25519 public key | 32 |
+| ML-KEM-1024 ciphertext | 1568 |
+| Recipient's X25519 public key | 32 |
+| Recipient's ML-KEM-1024 encapsulation key | 1568 |
+| ASCII suite label | `revault-v6/x25519+ml-kem-1024/sha512-256/chacha20-poly1305` |
+
+The combiner follows equation (15) of NIST SP 800-227. A contact wrapping key
+encrypts one content key using ChaCha20-Poly1305 with an all-zero 96-bit nonce.
+Fresh encapsulation on every wrap is essential to that nonce policy. The
+payload cipher uses a 256-bit key, random 96-bit nonces and 128-bit tags.
+For `q` random nonces under one key the collision probability grows
+approximately as `q(q-1)/2^97`. Migration with a fresh content key starts a
+new nonce space. [NIST SP 800-227](https://doi.org/10.6028/NIST.SP.800-227)
+
+Signed commits bind their key identifiers and require both Ed25519 (identifier
+1) and ML-DSA-87 (identifier 3) to verify. The 87 parameter set adds 640 bytes
+per public key and 1,318 bytes per signature compared with ML-DSA-65. Contact
+ciphertexts grow by 480 bytes compared with ML-KEM-768. Format 6 retains the
+classical algorithms supported by the released Rust implementations. X448 and
+Ed448 would require new implementations and interoperability qualification.
+SLH-DSA offers an independent hash-based design with larger signatures. NIST
+selected HQC for future standardization. These alternatives are outside the
+format-6 suite. [FIPS 203](https://doi.org/10.6028/NIST.FIPS.203),
+[FIPS 204](https://doi.org/10.6028/NIST.FIPS.204),
+[FIPS 205](https://doi.org/10.6028/NIST.FIPS.205),
+[NIST HQC selection](https://csrc.nist.gov/news/2025/hqc-announced-as-a-4th-round-selection)
+
+Argon2id uses a 128-bit random salt, 64 MiB, three iterations, one lane and
+a 256-bit output. The caller wipes the working arena on exit. Password entropy
+still limits resistance to offline guessing. The header MAC uses HMAC-SHA-512
+truncated to 192 bits. Public checksums serve corruption detection and remain
+usable by the discriminator when identifying a historical archive.
+
+A recipient who copied ciphertext before migration can continue attacking
+that copy under its original algorithms and credentials. A new signature
+attests to the migrated state only to the extent that the historical state
+and the change of signing authority were validated.

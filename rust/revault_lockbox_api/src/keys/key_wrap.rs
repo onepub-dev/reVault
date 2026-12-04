@@ -1,9 +1,8 @@
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
-use hkdf::Hkdf;
 use ml_kem::kem::{Decapsulate, Encapsulate, Kem, KeyExport};
-use ml_kem::MlKem768;
-use sha2::Sha256;
+use ml_kem::MlKem1024;
+use sha2::{Digest, Sha512_256};
 use x25519_dalek::{PublicKey as X25519PublicKey, StaticSecret as X25519SecretKey};
 use zeroize::Zeroizing;
 
@@ -12,10 +11,10 @@ use crate::{secret_vec::SecretVec, Error, Result};
 const PUBLIC_MAGIC: &[u8; 8] = b"LBX1HPUB";
 const PRIVATE_MAGIC: &[u8; 8] = b"LBX1HPRV";
 const HYBRID_KEY_VERSION: u16 = 1;
-const HYBRID_ALGORITHM_X25519_MLKEM768: u16 = 1;
+const HYBRID_ALGORITHM_X25519_MLKEM1024: u16 = 2;
 const X25519_KEY_LEN: usize = 32;
 
-/// Hybrid X25519 + ML-KEM-768 contact keypair.
+/// Hybrid X25519 + ML-KEM-1024 contact keypair.
 ///
 /// The private material is stored as a versioned Lockbox binary record in
 /// `SecretVec`. The public contact key is cached separately for wrapping new
@@ -23,10 +22,10 @@ const X25519_KEY_LEN: usize = 32;
 pub struct ContactKeyPair {
     private_key_bytes: SecretVec,
     x25519_public_key: [u8; X25519_KEY_LEN],
-    mlkem_encapsulation_key: ml_kem::EncapsulationKey768,
+    mlkem_encapsulation_key: ml_kem::EncapsulationKey1024,
 }
 
-/// Public hybrid X25519 + ML-KEM-768 contact key.
+/// Public hybrid X25519 + ML-KEM-1024 contact key.
 ///
 /// This key can be shared with a lockbox creator. It can wrap a lockbox content
 /// key for the holder of the matching `ContactKeyPair`, but it cannot open a
@@ -34,19 +33,19 @@ pub struct ContactKeyPair {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContactPublicKey {
     x25519_public_key: [u8; X25519_KEY_LEN],
-    mlkem_encapsulation_key: ml_kem::EncapsulationKey768,
+    mlkem_encapsulation_key: ml_kem::EncapsulationKey1024,
 }
 
-/// Content key wrapped to a hybrid X25519 + ML-KEM-768 contact.
+/// Content key wrapped to a hybrid X25519 + ML-KEM-1024 contact.
 #[derive(Debug, Clone)]
 pub struct ContactWrappedKey {
     x25519_ephemeral_public_key: [u8; X25519_KEY_LEN],
-    mlkem_ciphertext: ml_kem::Ciphertext<MlKem768>,
+    mlkem_ciphertext: ml_kem::Ciphertext<MlKem1024>,
     encrypted_key: Vec<u8>,
 }
 
 impl ContactKeyPair {
-    /// Generate a fresh hybrid X25519 + ML-KEM-768 keypair.
+    /// Generate a fresh hybrid X25519 + ML-KEM-1024 keypair.
     ///
     /// Returns `Error::SecurityLimitExceeded` if the private record cannot be
     /// stored in secure memory.
@@ -56,7 +55,7 @@ impl ContactKeyPair {
         let x25519_secret_key = X25519SecretKey::from(*x25519_secret_bytes);
         let x25519_public_key = X25519PublicKey::from(&x25519_secret_key).to_bytes();
 
-        let (mlkem_decapsulation_key, mlkem_encapsulation_key) = MlKem768::generate_keypair();
+        let (mlkem_decapsulation_key, mlkem_encapsulation_key) = MlKem1024::generate_keypair();
         let mlkem_seed = Zeroizing::new(mlkem_decapsulation_key.to_bytes());
         let x25519_bytes = Zeroizing::new(x25519_secret_key.to_bytes());
         let private_key_bytes = encode_private_key(&x25519_bytes, mlkem_seed.as_ref())?;
@@ -90,13 +89,17 @@ impl ContactKeyPair {
             let seed = ml_kem::Seed::try_from(decoded.mlkem_seed.as_slice()).map_err(|_| {
                 Error::InvalidKeyMaterial("ML-KEM private seed has the wrong length".to_string())
             })?;
-            let mlkem_decapsulation_key = ml_kem::DecapsulationKey768::from_seed(seed);
+            let mlkem_decapsulation_key = ml_kem::DecapsulationKey1024::from_seed(seed);
             let mlkem_secret =
                 Zeroizing::new(mlkem_decapsulation_key.decapsulate(&wrapped.mlkem_ciphertext));
 
             let wrapping_key = Zeroizing::new(derive_wrapping_key(
-                x25519_secret.as_bytes(),
-                mlkem_secret.as_ref(),
+                &x25519_secret,
+                &mlkem_secret,
+                &wrapped.x25519_ephemeral_public_key,
+                &wrapped.mlkem_ciphertext,
+                &self.x25519_public_key,
+                &self.mlkem_encapsulation_key,
             )?);
             let cipher = ChaCha20Poly1305::new(&Key::from(*wrapping_key));
             let key = cipher
@@ -130,7 +133,7 @@ impl ContactKeyPair {
                         "ML-KEM private seed has the wrong length".to_string(),
                     )
                 })?;
-                let mlkem_decapsulation_key = ml_kem::DecapsulationKey768::from_seed(seed);
+                let mlkem_decapsulation_key = ml_kem::DecapsulationKey1024::from_seed(seed);
                 Ok::<_, Error>((
                     x25519_public_key,
                     mlkem_decapsulation_key.encapsulation_key().clone(),
@@ -182,8 +185,12 @@ impl ContactPublicKey {
         let mlkem_secret = Zeroizing::new(mlkem_secret);
 
         let wrapping_key = Zeroizing::new(derive_wrapping_key(
-            x25519_secret.as_bytes(),
-            mlkem_secret.as_ref(),
+            &x25519_secret,
+            &mlkem_secret,
+            &x25519_ephemeral_public_key,
+            &mlkem_ciphertext,
+            &self.x25519_public_key,
+            &self.mlkem_encapsulation_key,
         )?);
         let cipher = ChaCha20Poly1305::new(&Key::from(*wrapping_key));
         let encrypted_key = cipher
@@ -213,7 +220,7 @@ impl ContactWrappedKey {
         }
         let mut x25519_public = [0_u8; X25519_KEY_LEN];
         x25519_public.copy_from_slice(&x25519_ephemeral_public_key);
-        let mlkem_ciphertext = ml_kem::Ciphertext::<MlKem768>::try_from(
+        let mlkem_ciphertext = ml_kem::Ciphertext::<MlKem1024>::try_from(
             mlkem_ciphertext.as_slice(),
         )
         .map_err(|_| {
@@ -252,7 +259,7 @@ fn encode_public_key(key: &ContactPublicKey) -> Vec<u8> {
     let mut out = Vec::with_capacity(16 + X25519_KEY_LEN + 4 + mlkem_public.len());
     out.extend_from_slice(PUBLIC_MAGIC);
     put_u16(&mut out, HYBRID_KEY_VERSION);
-    put_u16(&mut out, HYBRID_ALGORITHM_X25519_MLKEM768);
+    put_u16(&mut out, HYBRID_ALGORITHM_X25519_MLKEM1024);
     out.extend_from_slice(&key.x25519_public_key);
     put_bytes(&mut out, mlkem_public.as_ref());
     out
@@ -266,11 +273,11 @@ fn decode_public_key(bytes: &[u8]) -> Result<ContactPublicKey> {
     let x25519_public = reader.x25519_key()?;
     let mlkem_public = reader.bytes()?;
     reader.done()?;
-    let key = ml_kem::kem::Key::<ml_kem::EncapsulationKey768>::try_from(mlkem_public.as_slice())
+    let key = ml_kem::kem::Key::<ml_kem::EncapsulationKey1024>::try_from(mlkem_public.as_slice())
         .map_err(|_| {
-            Error::InvalidKeyMaterial("ML-KEM public key bytes have the wrong length".to_string())
-        })?;
-    let mlkem_encapsulation_key = ml_kem::EncapsulationKey768::new(&key).map_err(|_| {
+        Error::InvalidKeyMaterial("ML-KEM public key bytes have the wrong length".to_string())
+    })?;
+    let mlkem_encapsulation_key = ml_kem::EncapsulationKey1024::new(&key).map_err(|_| {
         Error::InvalidKeyMaterial("ML-KEM public key bytes are invalid".to_string())
     })?;
     Ok(ContactPublicKey {
@@ -286,7 +293,7 @@ fn encode_private_key(
     let mut out = SecretVec::new();
     out.try_extend_from_slice(PRIVATE_MAGIC)?;
     out.try_extend_from_slice(&HYBRID_KEY_VERSION.to_le_bytes())?;
-    out.try_extend_from_slice(&HYBRID_ALGORITHM_X25519_MLKEM768.to_le_bytes())?;
+    out.try_extend_from_slice(&HYBRID_ALGORITHM_X25519_MLKEM1024.to_le_bytes())?;
     out.try_extend_from_slice(x25519_secret)?;
     out.try_extend_from_slice(&(mlkem_seed.len() as u32).to_le_bytes())?;
     out.try_extend_from_slice(mlkem_seed)?;
@@ -307,19 +314,29 @@ fn decode_private_key(bytes: &[u8]) -> Result<DecodedPrivateKey> {
     })
 }
 
-fn derive_wrapping_key(x25519_secret: &[u8], mlkem_secret: &[u8]) -> Result<[u8; 32]> {
-    let mut input = Zeroizing::new(Vec::with_capacity(
-        4 + x25519_secret.len() + 4 + mlkem_secret.len(),
-    ));
-    put_bytes(&mut input, x25519_secret);
-    put_bytes(&mut input, mlkem_secret);
-    let hkdf = Hkdf::<Sha256>::new(Some(b"lockbox-v1-hybrid-contact-wrap"), &input);
-    let mut out = Zeroizing::new([0_u8; 32]);
-    hkdf.expand(b"x25519-mlkem768-chacha20poly1305", &mut *out)
-        .map_err(|_| {
-            Error::InvalidKeyMaterial("hybrid wrapping key derivation failed".to_string())
-        })?;
-    Ok(*out)
+// SP 800-227 section 4.6.2, equation (15). Each field has a fixed length
+// for this suite. Both parties hash the ciphertexts and recipient keys in
+// the same order, binding the wrapping key to this encapsulation.
+fn derive_wrapping_key(
+    x25519_secret: &x25519_dalek::SharedSecret,
+    mlkem_secret: &ml_kem::SharedKey,
+    ephemeral: &[u8; 32],
+    ciphertext: &ml_kem::Ciphertext<MlKem1024>,
+    recipient_x25519: &[u8; 32],
+    recipient_mlkem: &ml_kem::EncapsulationKey1024,
+) -> Result<[u8; 32]> {
+    if !x25519_secret.was_contributory() {
+        return Err(Error::InvalidKey);
+    }
+    let mut digest = Sha512_256::new();
+    digest.update(x25519_secret.as_bytes());
+    digest.update(mlkem_secret);
+    digest.update(ephemeral);
+    digest.update(ciphertext);
+    digest.update(recipient_x25519);
+    digest.update(recipient_mlkem.to_bytes());
+    digest.update(b"revault-v6/x25519+ml-kem-1024/sha512-256/chacha20-poly1305");
+    Ok(digest.finalize().into())
 }
 
 fn put_u16(out: &mut Vec<u8>, value: u16) {
@@ -363,7 +380,7 @@ impl<'a> Reader<'a> {
 
     fn algorithm(&mut self) -> Result<()> {
         let algorithm = self.u16()?;
-        if algorithm != HYBRID_ALGORITHM_X25519_MLKEM768 {
+        if algorithm != HYBRID_ALGORITHM_X25519_MLKEM1024 {
             return Err(Error::InvalidKeyMaterial(format!(
                 "contact key algorithm {algorithm} is not supported"
             )));
@@ -424,5 +441,53 @@ impl<'a> Reader<'a> {
             ));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hex32(input: &str) -> [u8; 32] {
+        assert_eq!(input.len(), 64);
+        std::array::from_fn(|i| u8::from_str_radix(&input[2 * i..2 * i + 2], 16).unwrap())
+    }
+
+    #[test]
+    fn format_six_combiner_known_answer() {
+        // RFC 7748 section 6.1 Alice/Bob inputs. Fixed zero-valued ML inputs
+        // isolate the combiner. The digest was independently computed with OpenSSL.
+        let alice = X25519SecretKey::from(hex32(
+            "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a",
+        ));
+        let ephemeral = X25519PublicKey::from(&alice);
+        let bob = X25519PublicKey::from(hex32(
+            "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f",
+        ));
+        let recipient = ml_kem::EncapsulationKey1024::new(&Default::default()).unwrap();
+        let key = derive_wrapping_key(
+            &alice.diffie_hellman(&bob),
+            &Default::default(),
+            ephemeral.as_bytes(),
+            &Default::default(),
+            bob.as_bytes(),
+            &recipient,
+        )
+        .unwrap();
+        assert_eq!(
+            key,
+            hex32("86e1b366a527ba3a6dcdae312cafa019ccd1e58a9d2c1638357c6325d7fbe14a")
+        );
+    }
+
+    #[test]
+    fn wrapping_rejects_noncontributory_x25519_keys() {
+        let pair = ContactKeyPair::generate().unwrap();
+        let mut public = pair.public_key();
+        public.x25519_public_key = [0; 32];
+        assert!(matches!(public.encrypt(&[42; 32]), Err(Error::InvalidKey)));
+        let mut wrapped = pair.encrypt(&[42; 32]).unwrap();
+        wrapped.x25519_ephemeral_public_key = [0; 32];
+        assert!(matches!(pair.decrypt(&wrapped), Err(Error::InvalidKey)));
     }
 }

@@ -2,7 +2,7 @@
 //! the archive reader/writer. Selection authenticates publication, not payload
 //! availability; truncation must not silently select an older generation.
 use crate::commit_auth::{
-    CommitSignature, SIGNATURE_ALGORITHM_ED25519, SIGNATURE_ALGORITHM_ML_DSA_65,
+    CommitSignature, SIGNATURE_ALGORITHM_ED25519, SIGNATURE_ALGORITHM_ML_DSA_87,
 };
 use crate::creation_options::FormatMode;
 use crate::crypto::strong_checksum;
@@ -411,11 +411,11 @@ fn decode_in(
                 return Err(Error::CorruptHeader);
             }
             let mut signatures = Vec::with_capacity(2);
-            for expected in [SIGNATURE_ALGORITHM_ED25519, SIGNATURE_ALGORITHM_ML_DSA_65] {
+            for expected in [SIGNATURE_ALGORITHM_ED25519, SIGNATURE_ALGORITHM_ML_DSA_87] {
                 let algorithm = reader.u16()?;
                 let key_len = reader.u32()? as usize;
                 let signature_len = reader.u32()? as usize;
-                if algorithm != expected || key_len > 4096 || signature_len > 4096 {
+                if algorithm != expected || key_len > 4096 || signature_len > 4627 {
                     return Err(Error::CorruptHeader);
                 }
                 signatures.push(CommitSignature {

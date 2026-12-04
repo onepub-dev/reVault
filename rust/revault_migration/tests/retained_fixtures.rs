@@ -143,6 +143,19 @@ fn export_fixture(dir: &Path, manifest: &Manifest, output: &Path) {
             )
             .unwrap();
         }
+        ("archive", 5) => {
+            use revault_migrate_v5::archive_reader as old;
+            let password = old::SecretString::try_from_slice(PASSWORD).unwrap();
+            let archive =
+                old::Lockbox::open_bytes(bytes, old::LockboxOpen::Password(&password)).unwrap();
+            revault_migrate_v5::export_archive::export_archive(
+                &archive,
+                output,
+                ARTIFACT_PASSWORD,
+                [1; 16],
+            )
+            .unwrap();
+        }
         ("archive", version) if version == u32::from(LOCKBOX_FORMAT_VERSION) => {
             let archive = Lockbox::open_bytes(bytes, LockboxOpen::Password(&password())).unwrap();
             assert_eq!(u32::from(archive.format_version()), manifest.native_version);
@@ -197,6 +210,18 @@ fn export_fixture(dir: &Path, manifest: &Manifest, output: &Path) {
                     let password = old::SecretString::try_from_slice(PASSWORD).unwrap();
                     let vault = old::VaultDirectory::open_or_create(&source, &password).unwrap();
                     revault_migrate_v4::export_archive::export_vault(
+                        &vault,
+                        output,
+                        ARTIFACT_PASSWORD,
+                        [1; 16],
+                    )
+                    .unwrap();
+                }
+                3 if manifest.container_version == 5 => {
+                    use revault_migrate_v5::vault_reader as old;
+                    let password = old::SecretString::try_from_slice(PASSWORD).unwrap();
+                    let vault = old::VaultDirectory::open_or_create(&source, &password).unwrap();
+                    revault_migrate_v5::export_archive::export_vault(
                         &vault,
                         output,
                         ARTIFACT_PASSWORD,
@@ -486,7 +511,10 @@ fn historical_fixtures_export_with_frozen_readers() {
         require_content_inventory(&manifest, &snapshot(&artifact));
         count += 1;
     }
-    assert_eq!(count, 9, "update the explicit historical fixture inventory");
+    assert_eq!(
+        count, 11,
+        "update the explicit historical fixture inventory"
+    );
 }
 
 #[test]

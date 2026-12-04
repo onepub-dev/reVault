@@ -315,6 +315,11 @@ pub fn import_archive<P: MigrationPassphrase + ?Sized>(
                         "duplicate or misplaced archive start".to_string(),
                     ));
                 }
+                if format_version < u32::from(LOCKBOX_FORMAT_VERSION) {
+                    return Err(MigrationError::InvalidHeader(
+                        "legacy archive access must be rekeyed before format-6 import".into(),
+                    ));
+                }
                 let mut created =
                     Lockbox::create_with_lockbox_id(content_key, LockboxId::from_bytes(archive_id));
                 if !(1..=u32::from(LOCKBOX_FORMAT_VERSION)).contains(&format_version)

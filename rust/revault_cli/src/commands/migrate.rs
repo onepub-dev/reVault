@@ -280,8 +280,7 @@ fn migrate_vault(
         return Ok(());
     }
     let source_container_version = probe_archive_path(&source.join("local-vault.lbox"))?;
-    let historical_v4 = source_container_version == 4;
-    let source_version = if historical_v4 {
+    let source_version = if matches!(source_container_version, 4 | 5) {
         CURRENT_VAULT_STRUCTURE_VERSION
     } else {
         probe_vault_source_version(&source, &source_password)?
@@ -1980,7 +1979,7 @@ mod tests {
                     // first slot. Keep opaque synthetic bytes for this refusal
                     // fixture, including a valid marker only in slot two.
                     let mut future = vec![0_u8; 384];
-                    future[slot_offset..slot_offset + 8].copy_from_slice(b"LBX5HDR\0");
+                    future[slot_offset..slot_offset + 8].copy_from_slice(b"LBX6HDR\0");
                     let future_version = LOCKBOX_FORMAT_VERSION + 1;
                     future[slot_offset + 8..slot_offset + 10]
                         .copy_from_slice(&future_version.to_le_bytes());
@@ -2167,7 +2166,7 @@ mod tests {
 
     #[test]
     fn exporter_registry_and_capability_contract_are_exact() {
-        for version in 1..=4 {
+        for version in 1..=5 {
             for kind in [ArtifactKind::Vault, ArtifactKind::Archive] {
                 let release = exporter_release(kind, version).unwrap();
                 assert_eq!(release.package, format!("revault_migrate_v{version}"));

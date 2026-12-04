@@ -1003,9 +1003,9 @@ dependencies = [
 
 [[package]]
 name = "ctutils"
-version = "0.4.2"
+version = "0.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d5515a3834141de9eafb9717ad39eea8247b5674e6066c404e8c4b365d2a29e"
+checksum = "261af4dc7a06ea8a527a8717d8cbba3417530d6ea14e1edb3de6b67806be474f"
 dependencies = [
  "cmov",
 ]
@@ -2146,9 +2146,9 @@ dependencies = [
 
 [[package]]
 name = "ml-dsa"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "add6b9d92e496f16f4526d68ff29da1483aba4b119baeab8bed3b9e3544a6f3d"
+checksum = "6f6d49c3f3f0e10e18ca975ffda66f8da0ec36521c1d911adcbc521bf0743f5c"
 dependencies = [
  "const-oid 0.10.2",
  "crypto-common 0.2.2",
@@ -2163,9 +2163,9 @@ dependencies = [
 
 [[package]]
 name = "ml-kem"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e15f3e5b957493873e396a66914e83e616b6afe335cdef7efe5c6e1216aba66"
+checksum = "84ca78b66f46050d49fa21693ae8adab2081d8101b65d8067316b6b70b64a0d1"
 dependencies = [
  "hybrid-array",
  "kem",
@@ -2173,14 +2173,15 @@ dependencies = [
  "pkcs8 0.11.0",
  "rand_core 0.10.1",
  "sha3",
+ "shake",
  "zeroize",
 ]
 
 [[package]]
 name = "module-lattice"
-version = "0.2.3"
+version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0c61b87c9683ab7cb1c6871d261ad5479b6b10ceb52c4352aaca3b5d35a8febe"
+checksum = "c4a1e412c8ee83a1c678f427806219c49c96b2511b9f07497514f0e43fb26155"
 dependencies = [
  "ctutils",
  "hybrid-array",
@@ -2817,7 +2818,7 @@ dependencies = [
 
 [[package]]
 name = "revault_cli"
-version = "0.6.1"
+version = "0.7.0-dev.1"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
@@ -3115,6 +3116,50 @@ dependencies = [
 ]
 
 [[package]]
+name = "revault_migrate_v5"
+version = "0.1.0"
+dependencies = [
+ "argon2 0.6.0",
+ "async-io",
+ "base64ct",
+ "cap-fs-ext",
+ "cap-std",
+ "chacha20poly1305",
+ "ed25519-dalek 3.0.0",
+ "futures-lite",
+ "getrandom 0.4.3",
+ "hkdf 0.13.0",
+ "hmac 0.13.0",
+ "icu_normalizer",
+ "icu_normalizer_data",
+ "icu_properties",
+ "icu_properties_data",
+ "keyring",
+ "libc",
+ "ml-dsa",
+ "ml-kem",
+ "objc2-core-foundation",
+ "objc2-io-kit",
+ "rayon",
+ "revault_migration_format 0.0.44 (registry+https://github.com/rust-lang/crates.io-index)",
+ "revault_secure_memory 0.1.1",
+ "secret-service",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "socket2",
+ "subtle",
+ "tempfile",
+ "unicode-normalization",
+ "uuid",
+ "windows-sys 0.61.2",
+ "x25519-dalek 3.0.0",
+ "zbus",
+ "zeroize",
+ "zstd-complete 0.3.0",
+]
+
+[[package]]
 name = "revault_migrate_vault_v1"
 version = "0.0.41"
 dependencies = [
@@ -3151,6 +3196,7 @@ dependencies = [
  "revault_migrate_archive_v1",
  "revault_migrate_archive_v3",
  "revault_migrate_v4",
+ "revault_migrate_v5",
  "revault_migrate_vault_v1",
  "revault_migrate_vault_v2",
  "revault_migration_format 0.0.44",
@@ -3226,6 +3272,22 @@ dependencies = [
  "serde_json",
  "sha2 0.11.0",
  "tempfile",
+ "zeroize",
+]
+
+[[package]]
+name = "revault_migration_format"
+version = "0.0.44"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c638f2127cf16825caa9eb755193e5821ba8c05a6f54fe18ae877e9b6feac306"
+dependencies = [
+ "argon2 0.6.0",
+ "chacha20poly1305",
+ "getrandom 0.4.3",
+ "revault_secure_memory 0.1.0",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
  "zeroize",
 ]
 
@@ -3576,9 +3638,9 @@ dependencies = [
 
 [[package]]
 name = "rustls-webpki"
-version = "0.103.15"
+version = "0.103.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f3c3cf1d8b1e7d4927e2d154c3fcb02979afb9939629c62cd9048d4f07b60ac2"
+checksum = "4443b1b6d39d7c663139942cc4558262562d2c84123bb6282ef177009ca8b281"
 dependencies = [
  "ring",
  "rustls-pki-types",
@@ -3773,12 +3835,13 @@ dependencies = [
 
 [[package]]
 name = "sha3"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be176f1a57ce4e3d31c1a166222d9768de5954f811601fb7ca06fc8203905ce1"
+checksum = "bc9bad02c26382724b2d2692c6f179285e4b54eeecd7968f52a50059c3c11759"
 dependencies = [
  "digest 0.11.3",
  "keccak",
+ "sponge-cursor",
 ]
 
 [[package]]
@@ -3880,6 +3943,9 @@ name = "sponge-cursor"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a0219bd7d979d58245a4f41f695e1ac9f8befdffadd7f61f1bae9e39abc6620"
+dependencies = [
+ "zeroize",
+]
 
 [[package]]
 name = "stable_deref_trait"

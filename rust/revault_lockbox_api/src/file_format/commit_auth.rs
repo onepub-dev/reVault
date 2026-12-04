@@ -5,12 +5,12 @@ use crate::{Error, Result};
 
 const COMMIT_AUTH_VERSION: u8 = 3;
 const COMMIT_AUTH_MAGIC: &[u8; 8] = b"LBX1AUTH";
-const SIGNED_CONTEXT: &[u8] = b"revault-v4-authenticated-graph-commit-v1";
+const SIGNED_CONTEXT: &[u8] = b"revault-v6-authenticated-graph-commit-v1";
 const MAX_COMMIT_SIGNATURES: usize = 64;
 const MAX_COMMIT_AUTH_FIELD_BYTES: usize = 16 * 1024;
 
 pub(crate) const SIGNATURE_ALGORITHM_ED25519: u16 = 1;
-pub(crate) const SIGNATURE_ALGORITHM_ML_DSA_65: u16 = 2;
+pub(crate) const SIGNATURE_ALGORITHM_ML_DSA_87: u16 = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CommitAuth {
@@ -261,9 +261,9 @@ mod tests {
                     signature: vec![5; 64],
                 },
                 CommitSignature {
-                    algorithm: SIGNATURE_ALGORITHM_ML_DSA_65,
-                    public_key: vec![6; 1952],
-                    signature: vec![7; 3309],
+                    algorithm: SIGNATURE_ALGORITHM_ML_DSA_87,
+                    public_key: vec![6; 2592],
+                    signature: vec![7; 4627],
                 },
             ],
         };

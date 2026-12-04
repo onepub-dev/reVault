@@ -2187,7 +2187,7 @@ mod tests {
         for (cli, bindings) in [("0.4.1", "0.5.0"), ("1.2.0", "2.0.0")] {
             assert!(require_matching_compatibility_lines(cli, bindings).is_err());
         }
-        assert!(require_declared_release_line("0.6.1", "0.6.0").is_ok());
+        assert!(require_declared_release_line("0.7.0-dev.1", "0.7.0").is_ok());
         assert!(require_declared_release_line("0.4.1", "0.4.2").is_err());
         assert!(require_declared_release_line("0.5.0", "0.5.0").is_err());
     }

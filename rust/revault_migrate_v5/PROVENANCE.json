@@ -1,0 +1,19 @@
+{
+  "source_repository": "https://github.com/onepub-dev/reVault",
+  "source_revision": "a3fcdbd9559ebed61557d5ac7d6ad102785100e4",
+  "published_reference": "revault-api 0.6.2",
+  "archive_format": 5,
+  "vault_structure": 3,
+  "migration_schema": 4,
+  "source_directories": {
+    "src/archive_reader": "rust/revault_lockbox_api/src",
+    "src/vault_reader": "rust/revault_vault_api/src",
+    "src/export_archive": "rust/revault_migration/src"
+  },
+  "transformations": [
+    "Qualify crate paths under archive_reader and vault_reader.",
+    "Omit Vault contact exchange entry points and their network dependency.",
+    "Retain logical export functions and schema-4 records. Set the archive migration target to format 6.",
+    "Adapt the format-4 command frontends for format-5 input and schema-4 output."
+  ]
+}

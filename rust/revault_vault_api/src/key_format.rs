@@ -17,8 +17,8 @@ pub const PUBLIC_KEY_FINGERPRINT_LEN: usize = 16;
 pub const FINGERPRINT_CODE_96_LEN: usize = 12;
 const CROCKFORD_ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
 const KTY: &str = "AKP";
-const ALG: &str = "X25519-ML-KEM-768";
-const CRV: &str = "X25519-ML-KEM-768";
+const ALG: &str = "X25519-ML-KEM-1024";
+const CRV: &str = "X25519-ML-KEM-1024";
 
 /// Supported contact key serialization formats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -397,7 +397,7 @@ fn private_jwk_secure(kid: &str, public_x: &str, private_record: SecretVec) -> R
     let private_record = base64url_encode_secure(private_record)?;
     let mut out = SecretVec::new();
     out.try_extend_from_slice(
-        br#"{"kty": "AKP", "alg": "X25519-ML-KEM-768", "crv": "X25519-ML-KEM-768", "kid": ""#,
+        br#"{"kty": "AKP", "alg": "X25519-ML-KEM-1024", "crv": "X25519-ML-KEM-1024", "kid": ""#,
     )?;
     out.try_extend_from_slice(kid.as_bytes())?;
     out.try_extend_from_slice(br#"", "x": ""#)?;
