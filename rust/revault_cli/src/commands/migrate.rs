@@ -1004,8 +1004,7 @@ fn archive_rotation_template(
     }
     if classified.removed_passwords > 0 {
         println!(
-            "{} password grant(s) could not be restored; add fresh password access if needed.",
-            classified.removed_passwords
+            "Some password grants could not be restored. Add fresh password access if needed."
         );
     }
     for label in vault.list_access_slot_labels(id)? {

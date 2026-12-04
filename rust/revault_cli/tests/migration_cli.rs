@@ -550,6 +550,7 @@ fn archive_v1_migrates_end_to_end_with_the_historical_exporter() {
         "--exporter",
         path(&exporter),
     ]);
+    fixture.success(&[path(&output), "open"]);
     assert_eq!(
         fixture
             .success(&[path(&output), "cat", "/legacy.txt"])
@@ -604,6 +605,7 @@ fn lockbox_v1_with_description_migrates_and_default_error_names_its_path() {
         "--exporter",
         path(&exporter),
     ]);
+    fixture.success(&[path(&source), "open"]);
     assert_eq!(
         fixture
             .success(&[path(&source), "description", "get"])
@@ -1484,6 +1486,7 @@ fn recovery_restores_verified_alternatives_to_archive_and_only_partial_ranges_to
             );
         }
         assert_eq!(std::fs::read(&source).unwrap(), source_bytes);
+        assert_success(&run(&[path(&recovered), "open"]));
         let metadata = run(&[path(&recovered), "variable", "get", "KEPT"]);
         assert_success(&metadata);
         assert_eq!(metadata.stdout, b"preserved metadata\n");
@@ -1585,6 +1588,7 @@ fn historical_recovery_restores_root_and_nested_mirrors_without_disabling_protec
         assert!(!diagnostic_text.contains("migration-test-content-key"));
         let recovered = source.with_extension("recovered.lbox");
         let stored_path = format!("{}/restored.bin", root.trim_end_matches('/'));
+        fixture.success(&[path(&recovered), "open"]);
         let content = fixture.run(&[path(&recovered), "cat", &stored_path]);
         assert_success(&content);
         assert_eq!(content.stdout, vec![42; 3 * 1024 * 1024]);
@@ -1661,6 +1665,7 @@ fn all_migration_reports_partial_failures_and_can_be_repeated() {
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     );
+    fixture.success(&[path(&source), "open"]);
     assert_eq!(
         fixture.success(&[path(&source), "cat", "/payload"]).stdout,
         b"bulk historical payload"
@@ -1973,6 +1978,11 @@ fn older_archive_is_refused_normally_then_explicitly_migrated() {
         .collect();
     let work = fixture.root.join(format!(".revault-migration-{id}"));
     std::fs::create_dir(&work).unwrap();
+    std::fs::set_permissions(
+        &work,
+        std::fs::metadata(&fixture.vault).unwrap().permissions(),
+    )
+    .unwrap();
     let artifact = work.join("archive.migration");
     std::fs::write(&artifact, b"old encrypted migration artifact").unwrap();
     std::fs::write(&output, b"old incomplete output").unwrap();
@@ -2032,12 +2042,14 @@ fn older_archive_is_refused_normally_then_explicitly_migrated() {
         std::fs::read(preserved.join("previous-output")).unwrap(),
         b"old incomplete output"
     );
+    fixture.success(&[path(&output), "open"]);
     let bytes = fixture.run(&[output.to_str().unwrap(), "cat", "/payload"]);
     assert_success(&bytes);
     assert_eq!(bytes.stdout, payload);
     let value = fixture.run(&[output.to_str().unwrap(), "variable", "get", "VALUE"]);
     assert_success(&value);
     assert_eq!(value.stdout, b"older-value\n");
+    fixture.success(&[path(&output), "close"]);
     let obsolete_key = fixture
         .command(&[path(&output), "cat", "/payload"])
         .env("LOCKBOX_KEY", "migration-test-content-key")
@@ -2391,6 +2403,7 @@ fn vault_v3_container_upgrade_preserves_profiles_and_enables_compaction() {
         .unwrap(),
         original_archive
     );
+    fixture.success(&[path(&archive), "open"]);
     fixture.success(&[path(&archive), "doctor", "compact"]);
     let content = fixture.success(&[path(&archive), "cat", "/notes.txt"]);
     assert_eq!(content.stdout, b"migration content");

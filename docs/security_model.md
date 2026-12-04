@@ -244,3 +244,12 @@ nightly compiler. Build historical exporters with the repository's pinned
 stable Rust toolchain. The audit also reports maintenance warnings for
 `chrono`, `zbus_names`, `zvariant` and `zvariant_derive`.
 [RustSec advisory RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620.html)
+
+CodeQL flagged thirteen constant values in the bundled format-5 reader.
+Two are zero-filled header fields in pages that store cleartext and a
+checksum. The encrypted page path obtains a fresh nonce.
+The protected-buffer sealing routine initializes its nonce buffer to zero
+and fills it from the OS random source before calling the cipher. The three
+Argon2 findings use synthetic inputs in a compatibility test. The seven
+shared-layout findings are benchmark and test fixtures. The historical
+source retains those values for reproducibility.
