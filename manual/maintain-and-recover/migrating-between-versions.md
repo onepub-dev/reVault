@@ -317,7 +317,9 @@ The saved source fingerprint no longer matches. Remove or rename the partial des
 
 ## Preparing for format 6
 
-Format 6 changes both contact encryption and owner signatures. Keep the
+Migration generates a fresh 256-bit content key for each Lockbox. Format 6 wraps that key separately for each Contact using X25519 and ML-KEM-1024 together. SHA-512/256 derives the wrapping key. Signed Lockboxes require both an Ed25519 and an ML-DSA-87 signature. Encrypted payloads use ChaCha20-Poly1305. Password grants use Argon2id with a 128-bit salt, 64 MiB of memory and three iterations.
+
+Keep the
 source Vault, archive and owner credentials together until you have reopened
 the new archive, verified its contents and tested each intended recipient.
 An old contact public key cannot receive a newly wrapped format-6 content key.
@@ -338,6 +340,8 @@ grant access to each intended Contact individually. Use
 `lbx vault contact dismiss --unidentified --lockbox a@accounts` when that
 review is complete. Use `lbx vault contact dismiss Alice` for a named
 Contact who no longer needs access.
+
+Pending also lists Lockboxes where migration removed password access. After adding the intended password grants or deciding to leave that access removed, run `lbx vault contact dismiss --passwords --lockbox a@accounts` to clear the reminder. The reminder contains only a count.
 
 After upgrading every Lockbox that contains a particular password, token or
 other credential, rotate it at the issuing service and update the migrated

@@ -339,7 +339,7 @@ fn candidates(
 }
 
 pub(crate) fn lockbox_path_candidates(current: &OsStr) -> Vec<CompletionCandidate> {
-    let aliases = alias_selectors(current);
+    let aliases = vault_lockbox_candidates(current);
     if current.to_string_lossy().starts_with("a@") {
         return aliases;
     }
@@ -395,12 +395,13 @@ pub(crate) fn lockbox_path_candidates(current: &OsStr) -> Vec<CompletionCandidat
         .collect::<Vec<_>>();
     values.extend(aliases);
     values.sort();
+    values.dedup();
     values
 }
 
 pub(crate) fn lockbox_destination_candidates(current: &OsStr) -> Vec<CompletionCandidate> {
     use clap_complete::engine::{PathCompleter, ValueCompleter};
-    let mut values = alias_selectors(current);
+    let mut values = vault_lockbox_candidates(current);
     if !current.to_string_lossy().starts_with("a@") {
         values.extend(PathCompleter::any().complete(current));
     }
@@ -449,11 +450,14 @@ pub(crate) fn alias_name_candidates(current: &OsStr) -> Vec<CompletionCandidate>
     )
 }
 
-fn alias_selectors(current: &OsStr) -> Vec<CompletionCandidate> {
-    alias_candidates(
+fn vault_lockbox_candidates(current: &OsStr) -> Vec<CompletionCandidate> {
+    let Some(vault) = read_only_vault() else {
+        return Vec::new();
+    };
+    let mut candidates = alias_candidates(
         current,
-        read_only_vault()
-            .and_then(|vault| vault.list_lockbox_aliases().ok())
+        vault
+            .list_lockbox_aliases()
             .unwrap_or_default()
             .into_iter()
             .flat_map(|alias| {
@@ -463,7 +467,32 @@ fn alias_selectors(current: &OsStr) -> Vec<CompletionCandidate> {
                 }
                 selectors
             }),
-    )
+    );
+    let cwd = env::current_dir().ok();
+    let prefix = current.to_string_lossy();
+    for record in vault.list_known_lockboxes().unwrap_or_default() {
+        let path = Path::new(&record.path);
+        let display = if Path::new(current).is_absolute() {
+            path
+        } else {
+            cwd.as_ref()
+                .and_then(|dir| path.strip_prefix(dir).ok())
+                .unwrap_or(path)
+        };
+        let mut insertion = display.to_string_lossy().into_owned();
+        if cfg!(windows) && prefix.contains('/') {
+            insertion = insertion.replace('\\', "/");
+        }
+        if insertion.starts_with(prefix.as_ref())
+            || (!prefix.contains(['/', '\\'])
+                && path
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with(prefix.as_ref())))
+        {
+            candidates.push(CompletionCandidate::new(insertion));
+        }
+    }
+    candidates
 }
 
 pub(crate) fn selector_candidates(current: &OsStr) -> Vec<CompletionCandidate> {

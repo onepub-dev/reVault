@@ -519,11 +519,14 @@ fn recover(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let mut retain_password = false;
     let mut local_passwords = Vec::new();
     for (index, password) in passwords.iter().enumerate() {
-        if slots.iter().any(|slot| {
-            recovered
-                .migration_password_opens_slot(slot.id, password)
-                .unwrap_or(false)
-        }) {
+        let mut opens = false;
+        for slot in &slots {
+            if recovered.migration_password_opens_slot(slot.id, password)? {
+                opens = true;
+                matched.insert(slot.id);
+            }
+        }
+        if opens {
             local_passwords.push(index);
         }
     }
@@ -531,6 +534,7 @@ fn recover(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         for slot in &slots {
             if recovered.migration_password_opens_slot(slot.id, &password)? {
                 retain_password = true;
+                matched.insert(slot.id);
             }
         }
     }
@@ -545,6 +549,17 @@ fn recover(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         })
         .map(|slot| slot.id)
         .collect();
+    report_json["removed_passwords"] = slots
+        .iter()
+        .filter(|slot| {
+            !matched.contains(&slot.id)
+                && matches!(
+                    slot.protection,
+                    crate::archive_reader::LockboxKeySlotProtection::Password
+                )
+        })
+        .count()
+        .into();
     report_json["local_profiles"] = serde_json::to_value(local_profiles)?;
     report_json["retain_password"] = retain_password.into();
     report_json["local_passwords"] = serde_json::to_value(local_passwords)?;

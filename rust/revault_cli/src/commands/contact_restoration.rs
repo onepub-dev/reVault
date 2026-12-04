@@ -37,6 +37,7 @@ pub(super) fn run(command: &str, args: &ArgMatches, access: &Access) -> CliResul
     } else {
         None
     };
+    let passwords = command == "dismiss" && args.get_flag("passwords");
     let mut rows = Vec::new();
     let mut work = Vec::new();
     let entries = vault.pending_contact_restorations()?;
@@ -93,7 +94,15 @@ pub(super) fn run(command: &str, args: &ArgMatches, access: &Access) -> CliResul
                 ]);
             }
         }
-        if name.is_none() && entry.unidentified != 0 {
+        if (command == "pending" || passwords) && entry.removed_passwords > 0 {
+            rows.push(vec![
+                path.clone(),
+                alias.clone(),
+                format!("{} password grant(s) to review", entry.removed_passwords),
+                String::new(),
+            ]);
+        }
+        if !passwords && name.is_none() && entry.unidentified != 0 {
             rows.push(vec![
                 path.clone(),
                 alias,
@@ -144,7 +153,7 @@ pub(super) fn run(command: &str, args: &ArgMatches, access: &Access) -> CliResul
     for (id, original, path) in work {
         let result = match (name, &key) {
             (Some(name), Some(key)) => restore(id, &original, &path, name, key, access),
-            _ => dismiss(id, &original, name),
+            _ => dismiss(id, &original, name, passwords),
         };
         if let Err(error) = result {
             eprintln!("{path}: {error}");
@@ -159,11 +168,13 @@ pub(super) fn run(command: &str, args: &ArgMatches, access: &Access) -> CliResul
     Ok(())
 }
 
-fn dismiss(id: LockboxId, original: &str, name: Option<&str>) -> CliResult<()> {
+fn dismiss(id: LockboxId, original: &str, name: Option<&str>, passwords: bool) -> CliResult<()> {
     let vault = default_vault()?;
     let mut entry = load_pending(&vault, id, original)?;
     if let Some(name) = name {
         entry.contacts.remove(name);
+    } else if passwords {
+        entry.removed_passwords = 0;
     } else {
         entry.unidentified = 0;
     }

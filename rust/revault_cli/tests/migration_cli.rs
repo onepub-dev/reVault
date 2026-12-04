@@ -535,6 +535,9 @@ fn archive_v1_migrates_end_to_end_with_the_historical_exporter() {
             false,
         )
         .unwrap();
+    legacy
+        .add_password(&V1SecretString::try_from_slice(b"unrecorded fixture password").unwrap())
+        .unwrap();
     legacy.commit().unwrap();
     std::fs::write(&source, legacy.try_to_bytes().unwrap()).unwrap();
 
@@ -557,6 +560,9 @@ fn archive_v1_migrates_end_to_end_with_the_historical_exporter() {
             .stdout,
         b"legacy archive"
     );
+    let pending = fixture.success(&["vault", "contact", "pending"]);
+    let pending = String::from_utf8(pending.stdout).unwrap();
+    assert!(pending.contains("1 password grant(s) to review") && pending.contains("migrated.lbox"));
 }
 
 #[test]

@@ -13,6 +13,9 @@ pub struct ContactRestoration {
     pub contacts: BTreeMap<String, RestorationContact>,
     /// Grants that could not be associated with a local identity.
     pub unidentified: u64,
+    /// Password grants removed during migration.
+    #[serde(default)]
+    pub removed_passwords: u64,
 }
 
 /// One former recipient of a migrated Lockbox.
@@ -49,6 +52,7 @@ impl VaultDirectory {
         path: &str,
         contacts: BTreeMap<String, Option<String>>,
         unidentified: u64,
+        removed_passwords: u64,
     ) -> Result<()> {
         let absolute = std::path::absolute(path).map_err(|e| Error::Io(e.to_string()))?;
         let path = absolute
@@ -75,6 +79,7 @@ impl VaultDirectory {
             path: path.to_owned(),
             contacts,
             unidentified,
+            removed_passwords,
         })
     }
 
@@ -101,7 +106,7 @@ impl VaultDirectory {
                     "restoration record identity mismatch".into(),
                 ));
             }
-            if !entry.contacts.is_empty() || entry.unidentified > 0 {
+            if !entry.contacts.is_empty() || entry.unidentified > 0 || entry.removed_passwords > 0 {
                 result.push(entry);
             }
         }

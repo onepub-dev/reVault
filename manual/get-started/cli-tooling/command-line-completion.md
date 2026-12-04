@@ -51,7 +51,7 @@ As well as commands and options, completion can suggest:
 
 * Profile and Contact names;
 * reusable Form names;
-* remembered Lockbox paths; and
+* local `.lbox` files and paths remembered in the unlocked Vault, including for `lbx session default <Tab>`; and
 * paths, variables and Forms inside an open Lockbox.
 
 For example, after opening `secrets.lbox`:

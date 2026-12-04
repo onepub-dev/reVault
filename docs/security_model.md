@@ -253,3 +253,14 @@ and fills it from the OS random source before calling the cipher. The three
 Argon2 findings use synthetic inputs in a compatibility test. The seven
 shared-layout findings are benchmark and test fixtures. The historical
 source retains those values for reproducibility.
+
+The PR alert gate reported 13 findings on revision `6daf5e0f`. In
+`archive_reader/file_format/page.rs`, lines 772 and 921 write the unused
+nonce field for cleartext pages. In `archive_reader/keys/crypto.rs`, line
+118 initializes the buffer that `getrandom` fills before sealing. A random
+source error returns before encryption. The remaining locations are in
+`#[cfg(test)]` code or its fixtures. They cover the Argon2 compatibility
+inputs in `keys/key_derivation.rs` and the index and block nonce domains
+in `benches/shared_layout.rs`. The exporter includes that layout through
+its storage test module. None of these locations supplies a constant nonce
+or key to production encryption. [CodeQL alert gate](https://github.com/onepub-dev/reVault/runs/145064833211)

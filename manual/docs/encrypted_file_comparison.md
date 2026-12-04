@@ -11,7 +11,7 @@ Lockbox should not be positioned as a replacement for every encrypted-file workf
 * Metadata privacy: Lockbox hides paths, env names, and small-object sizes inside encrypted pages. GPG usually leaks the outer filename and blob size. SOPS often leaves keys or document structure visible, depending on mode.
 * Random access: Lockbox is designed for selected file and range reads. GPG, SOPS, and age workflows usually decrypt the whole encrypted file.
 * CI availability: Lockbox requires its own install step. GPG is common on CI images. SOPS and age are common in infrastructure teams, but are often installed explicitly.
-* Key ecosystem: Lockbox uses password slots and ML-KEM recipient slots. GPG has the mature OpenPGP key ecosystem. SOPS can use age, PGP, and cloud KMS identities.
+* Key ecosystem: Lockbox uses password slots and hybrid X25519 and ML-KEM-1024 recipient slots. GPG has the mature OpenPGP key ecosystem. SOPS can use age, PGP, and cloud KMS identities.
 * Signing and provenance: GPG has mature signing workflows. Lockbox authenticates encrypted content internally but is not currently positioned as a signing tool.
 * Maturity: Lockbox is pre-1.0 and still requires third-party crypto review. GPG, SOPS, and age have much wider production adoption.
 * Secret-service features: none of these encrypted-file approaches replace Vault, cloud secret managers, dynamic credentials, rotation, or audit logs.
@@ -57,7 +57,7 @@ GPG has mature support for keyrings, subkeys, expiration, revocation certificate
 Lockbox intentionally uses a narrower model:
 
 * password slots derived with Argon2id
-* recipient slots using ML-KEM-1024
+* recipient slots using X25519 and ML-KEM-1024
 * a local encrypted vault for private keys and trusted public keys
 * an in-memory unlock agent for cached content keys
 

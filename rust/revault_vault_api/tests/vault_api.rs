@@ -30,7 +30,7 @@ fn contact_restoration_is_durable_across_retries_and_distinguishes_archive_copie
         let vault = VaultDirectory::open_or_create(root.path(), &password).unwrap();
         for path in [&first, &second] {
             vault
-                .save_contact_restoration(id, path.to_str().unwrap(), plans.clone(), 2)
+                .save_contact_restoration(id, path.to_str().unwrap(), plans.clone(), 2, 0)
                 .unwrap();
         }
         let mut entries = vault.pending_contact_restorations().unwrap();
@@ -43,7 +43,7 @@ fn contact_restoration_is_durable_across_retries_and_distinguishes_archive_copie
         entry.unidentified = 0;
         vault.update_contact_restoration(entry).unwrap();
         vault
-            .save_contact_restoration(id, first.to_str().unwrap(), plans, 2)
+            .save_contact_restoration(id, first.to_str().unwrap(), plans, 2, 0)
             .unwrap();
     }
     let vault = VaultDirectory::open_or_create(root.path(), &password).unwrap();

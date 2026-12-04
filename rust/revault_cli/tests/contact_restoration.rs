@@ -92,7 +92,7 @@ fn interrupted_restoration_verifies_the_persisted_grant_and_clears_only_its_reci
         let id = lb.lockbox_id();
         let grant = lb.list_key_slots().into_iter().map(|s| s.id).max().unwrap();
         vault
-            .save_contact_restoration(id, path, [("Alice".to_owned(), None)].into(), 1)
+            .save_contact_restoration(id, path, [("Alice".to_owned(), None)].into(), 1, 2)
             .unwrap();
         let mut pending = vault.pending_contact_restorations().unwrap().pop().unwrap();
         pending.contacts.get_mut("Alice").unwrap().receipt = Some(RestorationReceipt {
@@ -130,6 +130,25 @@ fn interrupted_restoration_verifies_the_persisted_grant_and_clears_only_its_reci
         !String::from_utf8(owner.ok(cli, &["vault", "contact", "pending"]))
             .unwrap()
             .contains("unidentified")
+    );
+    let pending = String::from_utf8(owner.ok(cli, &["vault", "contact", "pending"])).unwrap();
+    assert!(pending.contains("2 password grant(s)"));
+    owner.ok(
+        cli,
+        &[
+            "vault",
+            "contact",
+            "dismiss",
+            "--passwords",
+            "--lockbox",
+            path,
+            "--yes",
+        ],
+    );
+    assert!(
+        !String::from_utf8(owner.ok(cli, &["vault", "contact", "pending"]))
+            .unwrap()
+            .contains("password grant")
     );
     alice.ok(cli, &[path, "open"]);
     assert!(

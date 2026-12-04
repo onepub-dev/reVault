@@ -100,6 +100,9 @@ fn migrate_all(access: &Access) -> CliResult<()> {
         for name in entry.contacts.keys() {
             println!("Pending Contact: {name} on {}", entry.path);
         }
+        if entry.removed_passwords > 0 {
+            println!("Password access needs review on {}", entry.path);
+        }
         if entry.unidentified != 0 {
             println!(
                 "{} unidentified recipient(s) on {}",
@@ -992,6 +995,7 @@ fn archive_rotation_template(
         &destination.to_string_lossy(),
         contacts.clone(),
         unidentified,
+        classified.removed_passwords,
     )?;
     for name in contacts.keys() {
         println!("Pending Contact: {name} on {}", destination.display());
@@ -1619,6 +1623,9 @@ pub(crate) fn recover_historical_archive(
             &destination.to_string_lossy(),
             contacts,
             unidentified,
+            report["removed_passwords"]
+                .as_u64()
+                .ok_or_else(|| cli_error("missing recovery password grant count"))?,
         )?;
         let _ = revault_vault_api::local_vault()
             .store()
