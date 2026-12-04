@@ -92,19 +92,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             {
                 continue;
             }
-            let value = lockbox
-                .with_secret_variable(&name, crate::archive_reader::SecretString::try_clone)?
+            let encoded = lockbox
+                .with_secret_variable(&name, |value| {
+                    value.with_bytes(|bytes| Zeroizing::new(bytes.to_vec()))
+                })?
                 .transpose()?
-                .ok_or("missing Vault signer")?;
-            let key = value.with_bytes(|bytes| -> Result<_, Box<dyn std::error::Error>> {
-                Ok(
-                    crate::archive_reader::OwnerSigningKeyPair::from_private_key_record(
-                        crate::archive_reader::SecretVec::try_from_vec(
-                            crate::vault_reader::decode_hex(std::str::from_utf8(bytes)?)?,
-                        )?,
-                    )?,
-                )
-            })??;
+                .ok_or("missing Vault signing record")?;
+            let record = crate::vault_reader::decode_hex(std::str::from_utf8(&encoded)?)?;
+            let key = crate::archive_reader::OwnerSigningKeyPair::from_private_key_record(
+                crate::archive_reader::SecretVec::try_from_vec(record)?,
+            )?;
             let matches = lockbox.owner_signing_key_matches(&key)?;
             if raw == "LOCKBOX_VAULT_CONTAINER_SIGNING_KEY" && !matches {
                 return Err("Vault signer does not match authenticated container owner".into());

@@ -1714,6 +1714,8 @@ fn all_migration_recovers_interrupted_replacements_before_missing_path_checks() 
         // created above through CLI and is verified through CLI after recovery.
         if kind == ArtifactKind::Vault {
             std::fs::create_dir(&backup).unwrap();
+            std::fs::set_permissions(&backup, std::fs::metadata(&source).unwrap().permissions())
+                .unwrap();
             std::fs::copy(
                 source.join("local-vault.lbox"),
                 backup.join("local-vault.lbox"),
