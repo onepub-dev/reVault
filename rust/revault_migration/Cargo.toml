@@ -11,6 +11,7 @@ readme = "README.md"
 exclude = ["tests/retained/**", "tests/retained_fixtures.rs"]
 
 [dependencies]
+tempfile = "3"
 getrandom = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -28,7 +29,6 @@ archive_v3 = { package = "revault_archive_v3_reader", path = "../revault_migrate
 revault_migrate_vault_v2 = { path = "../revault_migrate_vault_v2"  }
 revault_vault_api_v2 = { package = "revault_vault_api", version = "=0.0.10" }
 revault_lockbox_api_v2 = { package = "revault_lockbox_api", version = "=0.0.9" }
-tempfile = "3"
 revault_migrate_vault_v1 = { path = "../revault_migrate_vault_v1"  }
 revault_migrate_archive_v1 = { path = "../revault_migrate_archive_v1"  }
 revault_vault_api_v1 = { package = "revault_vault_v1_reader", path = "../revault_vault_v1_reader" }

@@ -2959,7 +2959,7 @@ dependencies = [
 
 [[package]]
 name = "revault_migrate_v1"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "argon2 0.6.0",
  "base64ct",
@@ -3001,7 +3001,7 @@ dependencies = [
 
 [[package]]
 name = "revault_migrate_v2"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "argon2 0.5.3",
  "argon2 0.6.0",
@@ -3039,7 +3039,7 @@ dependencies = [
 
 [[package]]
 name = "revault_migrate_v3"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "argon2 0.6.0",
  "async-io",
@@ -3073,7 +3073,7 @@ dependencies = [
 
 [[package]]
 name = "revault_migrate_v4"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "argon2 0.6.0",
  "async-io",

@@ -1198,6 +1198,33 @@ impl Lockbox {
 }
 
 impl<State> Lockbox<State> {
+    /// Classifies historical password access without modifying the source.
+    pub fn migration_password_opens_slot(&self, id: u64, password: &SecretString) -> Result<bool> {
+        let Some(slot) = self.key_slots.iter().find(|slot| slot.id() == id) else {
+            return Ok(false);
+        };
+        let Ok(key) = slot.try_password(password) else {
+            return Ok(false);
+        };
+        let key = zeroize::Zeroizing::new(key);
+        self.key
+            .with_bytes(|current| current == key.as_slice())
+            .map_err(Into::into)
+    }
+    /// Classifies historical local access without modifying the source archive.
+    pub fn migration_contact_opens_slot(&self, id: u64, contact: &ContactKeyPair) -> Result<bool> {
+        let Some(slot) = self.key_slots.iter().find(|slot| slot.id() == id) else {
+            return Ok(false);
+        };
+        let Ok(key) = slot.try_contact(contact) else {
+            return Ok(false);
+        };
+        let key = zeroize::Zeroizing::new(key);
+        self.key
+            .with_bytes(|current| current == key.as_slice())
+            .map_err(Into::into)
+    }
+
     /// List the keys that can open this lockbox.
     pub fn list_key_slots(&self) -> Vec<LockboxKeySlot> {
         self.key_slots.iter().map(KeySlot::info).collect()

@@ -323,8 +323,28 @@ the new archive, verified its contents and tested each intended recipient.
 An old contact public key cannot receive a newly wrapped format-6 content key.
 Obtain each recipient's replacement public key through a trusted channel.
 
+Run `lbx vault contact pending` to see which Contacts need access to which
+Lockboxes. The local Vault keeps this list encrypted and includes it in Vault
+backups. Import or exchange the Contact's new public key and verify its
+fingerprint with its owner. Then run `lbx vault contact restore Alice`.
+Review the Lockboxes and replacement fingerprint before confirming. To
+restore access to one Lockbox, add `--lockbox a@accounts`.
+
+An old Lockbox records enough information to open it with the matching
+private key. The recipient's name lives in the Vault that recorded the
+grant. A Lockbox shared from another Vault can therefore have recipients
+your Vault cannot identify. Review those Lockboxes with their owner and
+grant access to each intended Contact individually. Use
+`lbx vault contact dismiss --unidentified --lockbox a@accounts` when that
+review is complete. Use `lbx vault contact dismiss Alice` for a named
+Contact who no longer needs access.
+
+After upgrading every Lockbox that contains a particular password, token or
+other credential, rotate it at the issuing service and update the migrated
+Lockboxes. Anyone holding an older copy may still recover its contents.
+
 The format-5 exporter is built from the source revision recorded by the
 published `revault-api 0.6.2` crate. It exports an encrypted migration artifact
 in a separate process. The original archive and previously distributed copies
-retain their original cryptographic protection. The development branch has not
-completed end-to-end migration qualification.
+retain their original cryptographic protection. Keep the original files until
+the migrated Lockboxes have been reopened and the expected contents verified.

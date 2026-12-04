@@ -5,9 +5,7 @@ mod common;
 mod migration_exporters;
 
 use common::{CommandTestExt, TestTempDir};
-use revault_lockbox_api::{
-    ContactKeyPair, Lockbox, LockboxOpen, SecretString, SecretVec, LOCKBOX_FORMAT_VERSION,
-};
+use revault_lockbox_api::{Lockbox, LockboxOpen, SecretString, SecretVec, LOCKBOX_FORMAT_VERSION};
 use revault_lockbox_api_container_v1::{
     ContactKeyPair as StructureV2ContactKeyPair, Lockbox as ContainerV1Lockbox,
     LockboxProtection as ContainerV1LockboxProtection,
@@ -409,7 +407,7 @@ fn vault_v1_replace_uses_the_explicit_historical_exporter() {
 }
 
 #[test]
-fn vault_v2_replace_preserves_profile_keys_and_supports_password_profiles() {
+fn vault_v2_replace_rotates_profile_keys_and_preserves_password_profiles() {
     let fixture = Fixture::new("migration-v2-v3");
     // The current public CLI cannot create a historical v2 vault. Use the
     // pinned v2 library only for this historical setup; migrate and verify
@@ -468,7 +466,7 @@ fn vault_v2_replace_preserves_profile_keys_and_supports_password_profiles() {
         "raw",
     ]);
     let exported = std::fs::read(fixture.root.join("profile.pub")).unwrap();
-    assert_eq!(
+    assert_ne!(
         revault_vault_api::import_public_key(&exported)
             .unwrap()
             .to_bytes(),
@@ -517,10 +515,16 @@ fn vault_structure_v2_in_container_v1_migrates_end_to_end() {
 #[test]
 fn archive_v1_migrates_end_to_end_with_the_historical_exporter() {
     let fixture = Fixture::new("migration-archive-v1-e2e");
-    fixture.init_current_vault();
+    fixture.init_historical_vault();
     let source = fixture.root.join("legacy.lbox");
     let password = V1SecretString::try_from_slice(LOCKBOX_PASSWORD.as_bytes()).unwrap();
-    let signing = V1OwnerSigningKeyPair::generate().unwrap();
+    let signing = V1OwnerSigningKeyPair::from_private_key_record(
+        revault_lockbox_api_v1::SecretVec::try_from_slice(
+            &fixture.historical_profile_record("default", true),
+        )
+        .unwrap(),
+    )
+    .unwrap();
     let mut legacy =
         V1Lockbox::create_in_memory(V1LockboxProtection::Password(&password), &signing).unwrap();
     legacy
@@ -545,15 +549,10 @@ fn archive_v1_migrates_end_to_end_with_the_historical_exporter() {
         "--exporter",
         path(&exporter),
     ]);
-    let migrated = Lockbox::open(
-        &output,
-        LockboxOpen::Password(&SecretString::try_from_slice(LOCKBOX_PASSWORD.as_bytes()).unwrap()),
-    )
-    .unwrap();
     assert_eq!(
-        migrated
-            .get_file(&revault_lockbox_api::LockboxPath::new("/legacy.txt").unwrap())
-            .unwrap(),
+        fixture
+            .success(&[path(&output), "cat", "/legacy.txt"])
+            .stdout,
         b"legacy archive"
     );
 }
@@ -561,10 +560,16 @@ fn archive_v1_migrates_end_to_end_with_the_historical_exporter() {
 #[test]
 fn lockbox_v1_with_description_migrates_and_default_error_names_its_path() {
     let fixture = Fixture::new("migration-described-lockbox-v1-e2e");
-    fixture.init_current_vault();
+    fixture.init_historical_vault();
     let source = fixture.root.join("described.lbox");
     let password = StructureV2SecretString::try_from_slice(LOCKBOX_PASSWORD.as_bytes()).unwrap();
-    let signing = ContainerV1OwnerSigningKeyPair::generate().unwrap();
+    let signing = ContainerV1OwnerSigningKeyPair::from_private_key_record(
+        revault_lockbox_api_container_v1::SecretVec::try_from_slice(
+            &fixture.historical_profile_record("default", true),
+        )
+        .unwrap(),
+    )
+    .unwrap();
     let mut legacy = ContainerV1Lockbox::create_in_memory(
         ContainerV1LockboxProtection::Password(&password),
         &signing,
@@ -598,25 +603,34 @@ fn lockbox_v1_with_description_migrates_and_default_error_names_its_path() {
         "--exporter",
         path(&exporter),
     ]);
-    let migrated = Lockbox::open(
-        &source,
-        LockboxOpen::Password(&SecretString::try_from_slice(LOCKBOX_PASSWORD.as_bytes()).unwrap()),
-    )
-    .unwrap();
     assert_eq!(
-        migrated.description().unwrap().as_deref(),
-        Some("Production API keys")
+        fixture
+            .success(&[path(&source), "description", "get"])
+            .stdout,
+        b"Production API keys\n"
     );
 }
 
 #[test]
 fn archive_v1_contact_only_migration_uses_keys_from_the_current_vault() {
     let fixture = Fixture::new("migration-contact-archive-v1-e2e");
-    fixture.init_current_vault();
+    fixture.init_historical_vault();
     let source = fixture.root.join("legacy-contact.lbox");
-    let legacy_contact = revault_lockbox_api_v1::ContactKeyPair::generate().unwrap();
+    let legacy_contact = revault_lockbox_api_v1::ContactKeyPair::from_private_key_record(
+        revault_lockbox_api_v1::SecretVec::try_from_slice(
+            &fixture.historical_profile_record("legacy", false),
+        )
+        .unwrap(),
+    )
+    .unwrap();
     let legacy_public = legacy_contact.public_key();
-    let signing = V1OwnerSigningKeyPair::generate().unwrap();
+    let signing = V1OwnerSigningKeyPair::from_private_key_record(
+        revault_lockbox_api_v1::SecretVec::try_from_slice(
+            &fixture.historical_profile_record("default", true),
+        )
+        .unwrap(),
+    )
+    .unwrap();
     let mut legacy = V1Lockbox::create_in_memory(
         V1LockboxProtection::ContactPublicKey {
             name: Some("legacy".to_string()),
@@ -635,14 +649,9 @@ fn archive_v1_contact_only_migration_uses_keys_from_the_current_vault() {
     legacy.commit().unwrap();
     std::fs::write(&source, legacy.try_to_bytes().unwrap()).unwrap();
 
-    let legacy_record = legacy_contact.private_key_record().unwrap();
-    let record_bytes = legacy_record.with_bytes(|bytes| bytes.to_vec()).unwrap();
-    let current_contact =
-        ContactKeyPair::from_private_key_record(SecretVec::try_from_vec(record_bytes).unwrap())
-            .unwrap();
     let vault_password = SecretString::try_from_slice(VAULT_PASSWORD.as_bytes()).unwrap();
     let vault = VaultDirectory::open_or_create(&fixture.vault, &vault_password).unwrap();
-    vault.store_private_key("legacy", &current_contact).unwrap();
+    let current_contact = vault.load_private_key("legacy").unwrap();
     // Current CLI cannot inspect a format-1 header to remember it. Preserve the
     // historical known record here, as a migrated Vault would provide it.
     vault
@@ -772,6 +781,7 @@ fn automatic_historical_exporter_install_hides_cargo_output() {
 }
 
 struct Fixture {
+    historical: std::cell::Cell<bool>,
     _agent_guard: common::TestAgentGuard,
     _temp: TestTempDir,
     root: PathBuf,
@@ -788,6 +798,7 @@ impl Fixture {
         let agent = common::agent_socket_dir(&root.join("agent"));
         let agent_guard = common::TestAgentGuard::new(&agent, Some(&vault));
         Self {
+            historical: std::cell::Cell::new(false),
             _agent_guard: agent_guard,
             vault,
             agent,
@@ -828,22 +839,69 @@ impl Fixture {
         archive
     }
 
+    fn init_historical_vault(&self) {
+        // The public current CLI cannot create historical key algorithms or
+        // Vault containers. Only this setup uses the pinned historical writer;
+        // the actual conversion is performed by the public CLI.
+        let password = revault_lockbox_api_structure_v2::SecretString::try_from_slice(
+            VAULT_PASSWORD.as_bytes(),
+        )
+        .unwrap();
+        let vault = revault_vault_api_structure_v2::VaultDirectory::replace(&self.vault, &password)
+            .unwrap();
+        vault
+            .store_private_key(
+                "default",
+                &revault_lockbox_api_structure_v2::ContactKeyPair::generate().unwrap(),
+            )
+            .unwrap();
+        vault
+            .store_private_key(
+                "legacy",
+                &revault_lockbox_api_structure_v2::ContactKeyPair::generate().unwrap(),
+            )
+            .unwrap();
+        drop(vault);
+        self.success(&["doctor", "migrate", "vault", "--replace"]);
+        self.historical.set(true);
+    }
+
+    fn historical_profile_record(&self, name: &str, signing: bool) -> zeroize::Zeroizing<Vec<u8>> {
+        let password = SecretString::try_from_slice(VAULT_PASSWORD.as_bytes()).unwrap();
+        let vault = VaultDirectory::open_or_create(&self.vault, &password).unwrap();
+        let history = vault.open_migration_vault().unwrap();
+        let record = history
+            .migration_profile_records()
+            .unwrap()
+            .into_iter()
+            .find(|record| record.name == name)
+            .unwrap();
+        let key = if signing {
+            record.owner_signing_key
+        } else {
+            record.private_open_key
+        };
+        key.with_bytes(|bytes| zeroize::Zeroizing::new(bytes.to_vec()))
+            .unwrap()
+    }
+
     fn historical_v2_signer(&self) -> revault_lockbox_api_structure_v2::OwnerSigningKeyPair {
-        // Export through the public CLI, then use the frozen writer only to
-        // create an old-format fixture owned by this same Vault profile.
-        let backup = self.root.join("historical-owner-backup.txt");
-        self.success(&["vault", "profile", "backup", path(&backup), "--overwrite"]);
-        let text = zeroize::Zeroizing::new(std::fs::read_to_string(backup).unwrap());
-        let encoded = zeroize::Zeroizing::new(
-            text.split_once("Owner signing private key record (hex):")
-                .unwrap()
-                .1
-                .split_whitespace()
-                .collect::<String>(),
-        );
         revault_lockbox_api_structure_v2::OwnerSigningKeyPair::from_private_key_record(
-            revault_lockbox_api_structure_v2::SecretVec::try_from_vec(
-                revault_vault_api::decode_hex(&encoded).unwrap(),
+            revault_lockbox_api_structure_v2::SecretVec::try_from_slice(
+                &self.historical_profile_record("default", true),
+            )
+            .unwrap(),
+        )
+        .unwrap()
+    }
+
+    fn historical_v2_contact(
+        &self,
+        name: &str,
+    ) -> revault_lockbox_api_structure_v2::ContactKeyPair {
+        revault_lockbox_api_structure_v2::ContactKeyPair::from_private_key_record(
+            revault_lockbox_api_structure_v2::SecretVec::try_from_slice(
+                &self.historical_profile_record(name, false),
             )
             .unwrap(),
         )
@@ -889,6 +947,14 @@ impl Fixture {
             .env("LOCKBOX_PLATFORM_SECRET_STORE", "disabled")
             .env("LOCKBOX_SESSION_AGENT_DIR", &self.agent)
             .env("LOCKBOX_SESSION_AGENT_LOG", self.agent.join("agent.log"));
+        // Historical raw keys authorize only the source conversion/recovery.
+        // Subsequent CLI reads must use the newly generated local Profile.
+        if self.historical.get()
+            && !args.contains(&"recover")
+            && !(args.contains(&"migrate") && args.contains(&"lockbox"))
+        {
+            command.env_remove("LOCKBOX_KEY");
+        }
         command
     }
 }
@@ -1091,19 +1157,8 @@ fn damaged_format_two_recovers_with_current_cli_and_original_credentials() {
     use revault_lockbox_api_structure_v2 as old;
     for contact_only in [false, true] {
         let fixture = Fixture::new("historical-recovery");
-        fixture.init_current_vault();
+        fixture.init_historical_vault();
         fixture.success(&["session", "auto-open", "disable", "--yes"]);
-        let public_path = fixture.root.join("owner.pub");
-        fixture.success(&[
-            "vault",
-            "profiles",
-            "export",
-            path(&public_path),
-            "--format",
-            "raw",
-        ]);
-        let public =
-            revault_vault_api::import_public_key(&std::fs::read(&public_path).unwrap()).unwrap();
         // Current CLI cannot create old-format or damaged archives. Only this
         // fixture setup uses the pinned historical writer and page inspection;
         // migration, recovery, unlocking and byte assertions use public CLI.
@@ -1111,7 +1166,7 @@ fn damaged_format_two_recovers_with_current_cli_and_original_credentials() {
         let protection = if contact_only {
             old::LockboxProtection::ContactPublicKey {
                 name: Some("default".into()),
-                contact: old::ContactPublicKey::from_bytes(&public.to_bytes()).unwrap(),
+                contact: fixture.historical_v2_contact("default").public_key(),
             }
         } else {
             old::LockboxProtection::Password(&password)
@@ -1379,7 +1434,7 @@ fn recovery_refuses_future_formats_without_writing_output() {
 fn recovery_restores_verified_alternatives_to_archive_and_only_partial_ranges_to_sidecar() {
     for partial in [false, true] {
         let fixture = Fixture::new("verified-recovery");
-        fixture.init_current_vault();
+        fixture.init_historical_vault();
         fixture.success(&["session", "auto-open", "disable", "--yes"]);
         let signer = fixture.historical_v2_signer();
         let record = signer.private_key_record().unwrap();
@@ -1487,7 +1542,7 @@ fn recovery_restores_verified_alternatives_to_archive_and_only_partial_ranges_to
 fn historical_recovery_restores_root_and_nested_mirrors_without_disabling_protection() {
     for root in ["/", "/managed"] {
         let fixture = Fixture::new("mirror-recovery");
-        fixture.init_current_vault();
+        fixture.init_historical_vault();
         let signer = fixture.historical_v2_signer();
         let record = signer
             .private_key_record()
@@ -1555,7 +1610,7 @@ fn historical_recovery_restores_root_and_nested_mirrors_without_disabling_protec
 #[test]
 fn all_migration_reports_partial_failures_and_can_be_repeated() {
     let fixture = Fixture::new("all-migration");
-    fixture.init_current_vault();
+    fixture.init_historical_vault();
     let current = fixture.create_archive("current.lbox");
     fixture.success(&["session", "default", path(&current)]);
     let missing = fixture.create_archive("missing.lbox");
@@ -1566,11 +1621,10 @@ fn all_migration_reports_partial_failures_and_can_be_repeated() {
     // known-path record; host removal models an unavailable remembered file.
     std::fs::remove_file(&missing).unwrap();
     use revault_lockbox_api_structure_v2 as old;
-    // Only fixture creation needs the historical API: current CLI writes v5.
+    // Only fixture creation needs the historical API: current CLI writes v6.
+    let password = old::SecretString::try_from_slice(LOCKBOX_PASSWORD.as_bytes()).unwrap();
     let mut archive = old::Lockbox::create_in_memory(
-        old::LockboxProtection::ContentKey(
-            old::SecretVec::try_from_slice(b"migration-test-content-key").unwrap(),
-        ),
+        old::LockboxProtection::Password(&password),
         &fixture.historical_v2_signer(),
     )
     .unwrap();
@@ -1631,6 +1685,7 @@ fn all_migration_reports_partial_failures_and_can_be_repeated() {
 #[test]
 fn all_migration_recovers_interrupted_replacements_before_missing_path_checks() {
     use revault_migration::{ArtifactKind, MigrationJournal, MigrationStage};
+    use sha2::Digest;
     for kind in [ArtifactKind::Vault, ArtifactKind::Archive] {
         let fixture = Fixture::new("all-migration-resume");
         fixture.init_current_vault();
@@ -1674,13 +1729,48 @@ fn all_migration_recovers_interrupted_replacements_before_missing_path_checks() 
             artifact_kind: kind,
             source_path: source.clone(),
             source_format_version: 2,
-            source_fingerprint: [2; 32],
+            source_fingerprint: sha2::Sha256::digest(
+                std::fs::read(if kind == ArtifactKind::Vault {
+                    backup.join("local-vault.lbox")
+                } else {
+                    backup.clone()
+                })
+                .unwrap(),
+            )
+            .into(),
+            verified_output_fingerprint: Some(
+                sha2::Sha256::digest(
+                    std::fs::read(if kind == ArtifactKind::Vault {
+                        output.join("local-vault.lbox")
+                    } else {
+                        output.clone()
+                    })
+                    .unwrap(),
+                )
+                .into(),
+            ),
             target_format_version: target_version,
             current_stage: MigrationStage::Replace,
-            temporary_paths: vec![output],
+            temporary_paths: vec![output.clone()],
             exporter_version: None,
             artifact_key: SecretVec::try_from_slice(&[3; 32]).unwrap(),
         };
+        if kind == ArtifactKind::Archive {
+            let opened = Lockbox::open(
+                &output,
+                LockboxOpen::ContentKey(
+                    SecretVec::try_from_slice(b"migration-test-content-key").unwrap(),
+                ),
+            )
+            .unwrap();
+            revault_migration::export_archive(
+                &opened,
+                &work.join("archive.latest.migration"),
+                &journal.artifact_key,
+                journal.operation_id,
+            )
+            .unwrap();
+        }
         journal
             .save(
                 &work.join(if kind == ArtifactKind::Vault {
@@ -1743,25 +1833,15 @@ fn closed_format_two_archive_migrates_without_normal_open_or_auto_open() {
     use revault_lockbox_api_structure_v2 as old;
     for contact_only in [false, true] {
         let fixture = Fixture::new("closed-archive2-migration");
-        fixture.init_current_vault();
+        fixture.init_historical_vault();
         fixture.success(&["session", "auto-open", "disable", "--yes"]);
-        let public = fixture.root.join("owner.pub");
-        fixture.success(&[
-            "vault",
-            "profile",
-            "export",
-            path(&public),
-            "--format",
-            "raw",
-        ]);
-        let public = revault_vault_api::import_public_key(&std::fs::read(public).unwrap()).unwrap();
         // The current CLI cannot write format 2. The pinned historical API is
-        // used only for fixture creation, with a publicly exported vault key.
+        // used only for fixture creation, with the retained historical owner.
         let password = old::SecretString::try_from_slice(LOCKBOX_PASSWORD.as_bytes()).unwrap();
         let protection = if contact_only {
             old::LockboxProtection::ContactPublicKey {
                 name: Some("default".into()),
-                contact: old::ContactPublicKey::from_bytes(&public.to_bytes()).unwrap(),
+                contact: fixture.historical_v2_contact("default").public_key(),
             }
         } else {
             old::LockboxProtection::Password(&password)
@@ -1825,7 +1905,7 @@ fn closed_format_two_archive_migrates_without_normal_open_or_auto_open() {
 #[test]
 fn older_archive_is_refused_normally_then_explicitly_migrated() {
     let fixture = Fixture::new("archive2-explicit-migration");
-    fixture.init_current_vault();
+    fixture.init_historical_vault();
     // The current CLI deliberately has no older-format writer. Only historical
     // setup uses the pinned released API; all operations and content assertions
     // after setup use separate public CLI invocations.
@@ -1900,6 +1980,7 @@ fn older_archive_is_refused_normally_then_explicitly_migrated() {
         source_path: source.clone(),
         source_format_version: 2,
         source_fingerprint: fingerprint,
+        verified_output_fingerprint: None,
         target_format_version: 3,
         current_stage: MigrationStage::Import,
         temporary_paths: vec![
@@ -1954,7 +2035,57 @@ fn older_archive_is_refused_normally_then_explicitly_migrated() {
     let value = fixture.run(&[output.to_str().unwrap(), "variable", "get", "VALUE"]);
     assert_success(&value);
     assert_eq!(value.stdout, b"older-value\n");
+    let obsolete_key = fixture
+        .command(&[path(&output), "cat", "/payload"])
+        .env("LOCKBOX_KEY", "migration-test-content-key")
+        .test_output()
+        .unwrap();
+    assert!(
+        !obsolete_key.status.success(),
+        "migration must replace the historical raw content key"
+    );
     assert_eq!(std::fs::read(&source).unwrap(), original);
+}
+
+#[test]
+fn historical_password_recipient_cannot_migrate_a_foreign_owner_archive() {
+    use revault_lockbox_api_structure_v2 as old;
+    let fixture = Fixture::new("historical-foreign-owner");
+    fixture.init_historical_vault();
+    // Current CLI cannot create historical signing algorithms. A separate
+    // historical signer models a recipient who knows only the password.
+    let password = old::SecretString::try_from_slice(LOCKBOX_PASSWORD.as_bytes()).unwrap();
+    let signer = old::OwnerSigningKeyPair::generate().unwrap();
+    let mut archive =
+        old::Lockbox::create_in_memory(old::LockboxProtection::Password(&password), &signer)
+            .unwrap();
+    archive
+        .add_file(
+            &old::LockboxPath::new("/content").unwrap(),
+            b"foreign-owned content",
+            false,
+        )
+        .unwrap();
+    archive.commit().unwrap();
+    let source = fixture.root.join("foreign.lbox");
+    let original = archive.try_to_bytes().unwrap();
+    std::fs::write(&source, &original).unwrap();
+    let output = fixture.root.join("unowned-output.lbox");
+    let result = fixture
+        .command(&[
+            path(&source),
+            "doctor",
+            "migrate",
+            "lockbox",
+            "--output",
+            path(&output),
+        ])
+        .env_remove("LOCKBOX_KEY")
+        .test_output()
+        .unwrap();
+    assert_failure_contains(&result, "not a locally owned Profile");
+    assert_eq!(std::fs::read(&source).unwrap(), original);
+    assert!(!output.exists());
 }
 
 #[test]
@@ -2215,7 +2346,7 @@ fn vault_v3_container_upgrade_preserves_profiles_and_enables_compaction() {
         "--format",
         "raw",
     ]);
-    assert_eq!(
+    assert_ne!(
         revault_vault_api::import_public_key(
             &std::fs::read(fixture.root.join("profile.pub")).unwrap()
         )
@@ -2240,6 +2371,7 @@ fn vault_v3_container_upgrade_preserves_profiles_and_enables_compaction() {
     );
     let archive_exporter =
         build_selected_exporter("revault_migrate_v3", "revault-migrate-archive-v3");
+    fixture.historical.set(true);
     fixture.success(&[
         "doctor",
         "migrate",

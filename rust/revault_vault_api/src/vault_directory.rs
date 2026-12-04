@@ -1,4 +1,6 @@
 mod exchange;
+mod migration;
+pub use migration::{MigrationProfileRecord, MigrationVault};
 
 use revault_lockbox_api::{
     ArtifactKind, ContactKeyPair, ContactPublicKey, Error, FileLockScope, FormDefinition,
@@ -33,6 +35,8 @@ const GENERATION_COMPROMISED: u16 = 3;
 /// Current on-disk structure version for records stored inside the local vault.
 pub const CURRENT_VAULT_STRUCTURE_VERSION: u32 = 3;
 
+mod restoration;
+pub use restoration::{ContactRestoration, RestorationContact, RestorationReceipt};
 mod alias_name;
 pub use alias_name::{
     derive_lockbox_alias_name, normalize_lockbox_alias_name, normalize_lockbox_alias_prefix,

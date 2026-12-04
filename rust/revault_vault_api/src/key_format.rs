@@ -815,7 +815,7 @@ fn fingerprint(public_key: &[u8]) -> String {
     encode_hex(&fingerprint_bytes(public_key))
 }
 
-fn fingerprint_bytes(public_key: &[u8]) -> Vec<u8> {
+pub(crate) fn fingerprint_bytes(public_key: &[u8]) -> Vec<u8> {
     let mut hasher = Sha256::new();
     hasher.update(b"lockbox-key-fingerprint-v1");
     hasher.update(public_key);

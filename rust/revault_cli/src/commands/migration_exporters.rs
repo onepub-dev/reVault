@@ -30,7 +30,7 @@ pub const EXPORTERS: &[ExporterRelease] = &[
     },
     ExporterRelease {
         package: "revault_migrate_v4",
-        version: "0.1.1",
+        version: "0.1.2",
         binary: "revault-migrate-archive-v4",
         protocol: 3,
         artifact: "archive",
@@ -39,7 +39,7 @@ pub const EXPORTERS: &[ExporterRelease] = &[
     },
     ExporterRelease {
         package: "revault_migrate_v4",
-        version: "0.1.1",
+        version: "0.1.2",
         binary: "revault-migrate-vault-v4",
         protocol: 4,
         artifact: "vault",
@@ -48,7 +48,7 @@ pub const EXPORTERS: &[ExporterRelease] = &[
     },
     ExporterRelease {
         package: "revault_migrate_v1",
-        version: "0.1.0",
+        version: "0.1.1",
         binary: "revault-migrate-archive-v1",
         protocol: 3,
         artifact: "archive",
@@ -57,7 +57,7 @@ pub const EXPORTERS: &[ExporterRelease] = &[
     },
     ExporterRelease {
         package: "revault_migrate_v1",
-        version: "0.1.0",
+        version: "0.1.1",
         binary: "revault-migrate-vault-v1",
         protocol: 2,
         artifact: "vault",
@@ -66,7 +66,7 @@ pub const EXPORTERS: &[ExporterRelease] = &[
     },
     ExporterRelease {
         package: "revault_migrate_v2",
-        version: "0.1.1",
+        version: "0.1.2",
         binary: "revault-migrate-archive-v2",
         protocol: 3,
         artifact: "archive",
@@ -75,7 +75,7 @@ pub const EXPORTERS: &[ExporterRelease] = &[
     },
     ExporterRelease {
         package: "revault_migrate_v2",
-        version: "0.1.1",
+        version: "0.1.2",
         binary: "revault-migrate-vault-v2",
         protocol: 2,
         artifact: "vault",
@@ -84,7 +84,7 @@ pub const EXPORTERS: &[ExporterRelease] = &[
     },
     ExporterRelease {
         package: "revault_migrate_v3",
-        version: "0.1.0",
+        version: "0.1.1",
         binary: "revault-migrate-archive-v3",
         protocol: 3,
         artifact: "archive",
@@ -93,7 +93,7 @@ pub const EXPORTERS: &[ExporterRelease] = &[
     },
     ExporterRelease {
         package: "revault_migrate_v3",
-        version: "0.1.0",
+        version: "0.1.1",
         binary: "revault-migrate-vault-v3",
         protocol: 4,
         artifact: "vault",
@@ -114,6 +114,11 @@ pub fn capabilities_match(bytes: &[u8], release: ExporterRelease) -> bool {
             .get("migration_schema")
             .and_then(|value| value.as_u64())
             == Some(u64::from(release.migration_schema));
+    if release.artifact == "archive"
+        && value.get("classify_access").and_then(|v| v.as_bool()) != Some(true)
+    {
+        return false;
+    }
     if release.artifact == "archive" && release.native_version == 2 {
         return valid
             && value.get("recovery").and_then(|value| value.as_bool()) == Some(true)
@@ -124,6 +129,14 @@ pub fn capabilities_match(bytes: &[u8], release: ExporterRelease) -> bool {
     }
     if !valid || release.artifact != "vault" || release.protocol < 2 {
         return valid;
+    }
+    if release.protocol >= 4
+        && value
+            .get("verified_container_owner")
+            .and_then(|v| v.as_bool())
+            != Some(true)
+    {
+        return false;
     }
     if release.protocol >= 4
         && value

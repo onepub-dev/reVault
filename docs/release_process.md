@@ -18,7 +18,7 @@ or promoting, verify that the recorded candidate commit belongs to remote
 The public compatibility line is `0.minor` before 1.0 and the major version from
 1.0 onward. CLI and binding patches may advance independently within a line.
 `0.4.x` identifies archive format 3; `0.5.x` identifies archive format 4;
-`0.6.x` identifies archive format 5.
+`0.6.x` identifies archive format 5. The format-6 candidate uses `0.7.x`.
 Validate requested public versions against the declared archive and Vault line
 before preparation and publication, including single-component releases.
 Internal implementation package versions do not identify the archive format.

@@ -14,7 +14,9 @@ use revault_migration::{
     upgrade_vault_artifact, verify_archive_artifact, verify_vault_artifact, ArtifactKind,
     MigrationJournal, MigrationPassphrase, MigrationStage,
 };
-use revault_vault_api::{default_vault_dir, VaultDirectory, CURRENT_VAULT_STRUCTURE_VERSION};
+use revault_vault_api::{
+    default_vault_dir, ContentKeyStore, VaultDirectory, CURRENT_VAULT_STRUCTURE_VERSION,
+};
 use sha2::{Digest, Sha256};
 use std::env;
 use std::fs::{self, File};
@@ -93,6 +95,22 @@ fn migrate_all(access: &Access) -> CliResult<()> {
         }
     }
     println!("Migration summary: Vault complete; {succeeded} Lockboxes complete; {failed} failed.");
+    let pending = default_vault()?.pending_contact_restorations()?;
+    for entry in &pending {
+        for name in entry.contacts.keys() {
+            println!("Pending Contact: {name} on {}", entry.path);
+        }
+        if entry.unidentified != 0 {
+            println!(
+                "{} unidentified recipient(s) on {}",
+                entry.unidentified, entry.path
+            );
+        }
+    }
+    if !pending.is_empty() {
+        println!("Review former recipients with lbx vault contact pending.");
+    }
+    println!("Old Lockbox copies retain their original protection. Once every Lockbox holding a secret has been upgraded, rotate that secret at its issuing service and update the migrated copies.");
     if failed > 0 {
         return Err(cli_error("some known Lockboxes could not be migrated; resolve the reported failures and rerun `lbx doctor migrate all --replace`"));
     }
@@ -168,7 +186,13 @@ fn vault_import(matches: &ArgMatches) -> CliResult<()> {
     let output = required_path(matches, "output")?;
     let artifact_password = migration_password()?;
     let vault_password = vault_password_without_open()?;
-    let count = import_vault(&input, &artifact_password, &output, &vault_password)?;
+    let count = verify_vault_artifact(&input, &artifact_password)?;
+    revault_migration::import_rekeyed_logical_vault(
+        &input,
+        &artifact_password,
+        &output,
+        &vault_password,
+    )?;
     println!(
         "Imported {count} vault migration records into {}",
         output.display()
@@ -307,6 +331,7 @@ fn migrate_vault(
     // record through the archive workflow, including aliases and credentials
     // that are not represented by historical Vault migration schemas.
     let preserve_records = source_version == CURRENT_VAULT_STRUCTURE_VERSION;
+    let rekey = source_container_version < u32::from(LOCKBOX_FORMAT_VERSION);
     let fingerprint = fingerprint_path(&source.join("local-vault.lbox"))?;
     let operation_id = deterministic_operation_id(
         ArtifactKind::Vault,
@@ -320,7 +345,10 @@ fn migrate_vault(
     let artifact = work_dir.join("vault.source.migration");
     let upgraded = work_dir.join("vault.latest.migration");
     let journal_path = work_dir.join("vault.migration-state");
-    fs::create_dir_all(&work_dir)?;
+    let _operation_guard = revault_lockbox_api::ScopedFileLock::acquire(
+        &work_dir.join("vault-operation"),
+        revault_lockbox_api::FileLockScope::Vault,
+    )?;
     reject_unowned_destination(&journal_path, &output)?;
     let initial_journal = new_journal(
         operation_id,
@@ -399,11 +427,23 @@ fn migrate_vault(
             && probe_archive_path(&output.join("local-vault.lbox"))
                 .is_ok_and(|version| version == u32::from(LOCKBOX_FORMAT_VERSION))
             && VaultDirectory::open_or_create(&output, &source_password)
-                .and_then(|vault| vault.structure_version())
-                .is_ok_and(|version| version == CURRENT_VAULT_STRUCTURE_VERSION);
+                .and_then(|vault| {
+                    Ok(
+                        vault.structure_version()? == CURRENT_VAULT_STRUCTURE_VERSION
+                            && (!rekey || vault.migration_rekey_complete()?),
+                    )
+                })
+                .unwrap_or(false);
         if !complete {
             remove_partial(&output)?;
-            if preserve_records {
+            if preserve_records && rekey {
+                revault_migration::import_rekeyed_vault(
+                    &upgraded,
+                    &migration_key,
+                    &output,
+                    &source_password,
+                )?;
+            } else if preserve_records {
                 let signer = revault_migration::vault_container_signing_key_from_artifact(
                     &upgraded,
                     &migration_key,
@@ -420,6 +460,13 @@ fn migrate_vault(
                     output.join("local-vault.lbox"),
                     fs::metadata(source.join("local-vault.lbox"))?.permissions(),
                 )?;
+            } else if rekey {
+                revault_migration::import_rekeyed_logical_vault(
+                    &upgraded,
+                    &migration_key,
+                    &output,
+                    &source_password,
+                )?;
             } else {
                 import_vault(&upgraded, &migration_key, &output, &source_password)?;
             }
@@ -433,7 +480,7 @@ fn migrate_vault(
         {
             return Err(cli_error("migrated vault container validation failed"));
         }
-        if preserve_records {
+        if preserve_records && !rekey {
             revault_migration::verify_imported_archive(
                 &upgraded,
                 &migration_key,
@@ -444,6 +491,14 @@ fn migrate_vault(
         if imported.structure_version()? != CURRENT_VAULT_STRUCTURE_VERSION {
             return Err(cli_error("migrated vault validation failed"));
         }
+        if rekey && !imported.migration_rekey_complete()? {
+            return Err(cli_error("migrated vault key rotation is incomplete"));
+        }
+        if rekey {
+            imported.verify_migration_profile_rotation()?;
+        }
+        journal.verified_output_fingerprint =
+            Some(fingerprint_path(&output.join("local-vault.lbox"))?);
         drop(imported);
         journal.current_stage = if replace {
             MigrationStage::Replace
@@ -456,6 +511,26 @@ fn migrate_vault(
         if journal.current_stage != MigrationStage::Replace {
             return Err(cli_error(
                 "vault migration journal has an invalid replacement stage",
+            ));
+        }
+        let source_container = source.join("local-vault.lbox");
+        let output_container = output.join("local-vault.lbox");
+        let _source_guard = revault_lockbox_api::ScopedFileLock::acquire(
+            &source_container,
+            revault_lockbox_api::FileLockScope::Vault,
+        )?;
+        let _output_guard = revault_lockbox_api::ScopedFileLock::acquire(
+            &output_container,
+            revault_lockbox_api::FileLockScope::Vault,
+        )?;
+        if Some(fingerprint_path(&output_container)?) != journal.verified_output_fingerprint {
+            return Err(cli_error(
+                "Migrated Vault changed after validation. Source preserved.",
+            ));
+        }
+        if fingerprint_path(&source_container)? != fingerprint {
+            return Err(cli_error(
+                "source vault changed during migration; source was not replaced",
             ));
         }
         let backup =
@@ -551,7 +626,16 @@ fn migrate_archive(
     let output =
         requested_output.unwrap_or_else(|| temporary_archive_destination(&source, operation_id));
     let work_dir = migration_work_dir(&source, operation_id)?;
-    fs::create_dir_all(&work_dir)?;
+    let _operation_guard = revault_lockbox_api::ScopedFileLock::acquire(
+        &work_dir.join("archive-operation"),
+        revault_lockbox_api::FileLockScope::Vault,
+    )?;
+    let mut source_guard = Some(revault_lockbox_api::ScopedFileLock::read_archive(&source)?);
+    if fingerprint_path(&source)? != fingerprint {
+        return Err(cli_error(
+            "source archive changed before migration acquired its lock",
+        ));
+    }
     let artifact = work_dir.join("archive.migration");
     let upgraded = work_dir.join("archive.latest.migration");
     let journal_path = work_dir.join("archive.migration-state");
@@ -590,7 +674,7 @@ fn migrate_archive(
             } else {
                 let exporter = resolve_exporter(ArtifactKind::Archive, source_version, exporter)?;
                 let artifact_password = SecretString::from_secure_vec(migration_key.try_clone()?);
-                let vault = open_default_vault_with_password(&vault_password)?;
+                let vault = open_archive_migration_keys(&vault_password)?;
                 run_historical_archive_exporter(
                     &exporter,
                     &source,
@@ -598,6 +682,7 @@ fn migrate_archive(
                     &vault,
                     &vault_password,
                     &artifact_password,
+                    access,
                 )?;
                 journal.exporter_version = Some(exporter.display().to_string());
             }
@@ -606,11 +691,39 @@ fn migrate_archive(
         save_journal(&mut journal, &journal_path, &vault_password)?;
     }
     if journal.current_stage == MigrationStage::Upgrade {
-        let complete =
-            upgraded.exists() && verify_archive_artifact(&upgraded, &migration_key).is_ok();
+        let complete = upgraded.exists()
+            && verify_archive_artifact(&upgraded, &migration_key).is_ok()
+            && archive_artifact_has_current_access(&upgraded, &migration_key)?;
         if !complete {
             remove_partial(&upgraded)?;
-            upgrade_archive_artifact(&artifact, &upgraded, &migration_key)?;
+            if source_version < u32::from(LOCKBOX_FORMAT_VERSION) {
+                if fingerprint_path(&source)? != fingerprint {
+                    return Err(cli_error(
+                        "source archive changed during migration; source was not replaced",
+                    ));
+                }
+                let exporter = match journal.exporter_version.as_ref() {
+                    Some(path) => PathBuf::from(path),
+                    None => resolve_exporter(ArtifactKind::Archive, source_version, None)?,
+                };
+                let template = archive_rotation_template(
+                    &source,
+                    &artifact,
+                    &migration_key,
+                    &vault_password,
+                    &exporter,
+                    if replace { &source } else { &output },
+                    access,
+                )?;
+                revault_migration::rekey_archive_artifact(
+                    &artifact,
+                    &upgraded,
+                    &migration_key,
+                    &template,
+                )?;
+            } else {
+                upgrade_archive_artifact(&artifact, &upgraded, &migration_key)?;
+            }
         }
         journal.current_stage = MigrationStage::Import;
         save_journal(&mut journal, &journal_path, &vault_password)?;
@@ -645,14 +758,47 @@ fn migrate_archive(
         };
         save_journal(&mut journal, &journal_path, &vault_password)?;
     }
+    let verified_guard = revault_lockbox_api::ScopedFileLock::read_archive(&output)?;
+    revault_migration::verify_imported_archive(&upgraded, &migration_key, &output)?;
+    let output_id = Lockbox::inspect_file(&output)?.lockbox_id;
+    let verified_output = fingerprint_path(&output)?;
+    drop(verified_guard);
+    if replace {
+        source_guard.take();
+    }
+    let _replacement_guard = if replace {
+        Some(revault_lockbox_api::ScopedFileLock::acquire(
+            &source,
+            revault_lockbox_api::FileLockScope::Lockbox,
+        )?)
+    } else {
+        None
+    };
+    let _output_guard = revault_lockbox_api::ScopedFileLock::acquire(
+        &output,
+        revault_lockbox_api::FileLockScope::Lockbox,
+    )?;
+    if fingerprint_path(&output)? != verified_output {
+        return Err(cli_error(
+            "migration output changed after validation; source was not replaced",
+        ));
+    }
+    if fingerprint_path(&source)? != fingerprint {
+        return Err(cli_error(
+            "source archive changed during migration; source was not replaced",
+        ));
+    }
     if replace {
         if let Some(expected) = super::COMMAND_LOCKBOX_ID.with(|id| *id.borrow()) {
-            if Lockbox::inspect_file(&output)?.lockbox_id != expected {
+            if output_id != expected {
                 return Err(cli_error(
                     "known Lockbox identity changed; migration source was not replaced",
                 ));
             }
         }
+        let _ = revault_vault_api::local_vault()
+            .store()
+            .forget_content_key(output_id);
         let backup =
             versioned_backup_path(&source, source_version, u32::from(LOCKBOX_FORMAT_VERSION));
         if backup.exists() {
@@ -672,7 +818,208 @@ fn migrate_archive(
         println!("Lockbox migrated to {}", output.display());
     }
     cleanup_work_dir(&work_dir);
+    eprintln!("Rotate stored credentials at their issuer; archive migration cannot invalidate previously exposed credentials.");
     Ok(())
+}
+
+fn open_archive_migration_keys(
+    password: &SecretString,
+) -> CliResult<revault_vault_api::MigrationVault> {
+    Ok(open_default_vault_with_password(password)?.open_migration_vault()?)
+}
+
+fn archive_artifact_has_current_access(path: &Path, key: &SecretVec) -> CliResult<bool> {
+    let mut reader = revault_migration::ArtifactReader::new_with_passphrase(
+        std::io::BufReader::new(File::open(path)?),
+        key,
+    )?;
+    Ok(
+        matches!(reader.next_json()?, Some(revault_migration::MigrationRecord::Archive(
+        revault_migration::ArchiveRecord::Start { format_version, .. }
+    )) if format_version == u32::from(LOCKBOX_FORMAT_VERSION)),
+    )
+}
+
+fn archive_rotation_template(
+    source: &Path,
+    artifact: &Path,
+    migration_key: &SecretVec,
+    vault_password: &SecretString,
+    exporter: &Path,
+    destination: &Path,
+    access: &Access,
+) -> CliResult<Lockbox> {
+    let historical = open_archive_migration_keys(vault_password)?;
+    let mut reader = revault_migration::ArtifactReader::new_with_passphrase(
+        std::io::BufReader::new(File::open(artifact)?),
+        migration_key,
+    )?;
+    let Some(revault_migration::MigrationRecord::Archive(
+        revault_migration::ArchiveRecord::Start {
+            archive_id,
+            format_mode,
+            ..
+        },
+    )) = reader.next_json()?
+    else {
+        return Err(cli_error("migration artifact is missing source identity"));
+    };
+    let id = revault_lockbox_api::LockboxId::from_bytes(archive_id);
+    if super::COMMAND_LOCKBOX_ID
+        .with(|expected| expected.borrow().is_some_and(|expected| expected != id))
+    {
+        return Err(cli_error(
+            "known Lockbox identity changed; source was not replaced",
+        ));
+    }
+    let profiles = historical.migration_profile_records()?;
+    let mut records = Vec::new();
+    for profile in &profiles {
+        records.push(profile.private_open_key.try_clone()?);
+        records.push(profile.owner_signing_key.try_clone()?);
+    }
+    let mut passwords = Vec::new();
+    for name in historical.list_password_profiles()? {
+        passwords.push((
+            format!("profile:{name}"),
+            historical.load_profile_password(&name)?,
+        ));
+    }
+    if let Some(password) = historical.remembered_lockbox_password(id)? {
+        passwords.push(("remembered password".into(), password));
+    }
+    if let Some(password) = SecretString::try_from_env("LOCKBOX_PASSWORD")? {
+        passwords.push(("migration password".into(), password));
+    }
+    for (_, password) in &passwords {
+        let mut value = SecretVec::new();
+        password.append_to_secure_vec(&mut value)?;
+        records.push(value);
+    }
+    let mut command = Command::new(exporter);
+    command.args(["migrate", "archive", "export"]).arg(source);
+    if let Access::ContentKey(key) = access {
+        records.insert(0, key.try_clone()?);
+        command.arg("--framed-key");
+    }
+    let mut child = command
+        .args(["--classify-access", "--output"])
+        .arg(artifact)
+        .arg("--password-count")
+        .arg(passwords.len().to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let artifact_password = SecretString::from_secure_vec(migration_key.try_clone()?);
+    write_subprocess_secrets(&mut child, &[vault_password, &artifact_password], &records)?;
+    let result = child.wait_with_output()?;
+    if !result.status.success() {
+        return Err(cli_error(
+            "historical archive ownership classification failed; source was not replaced",
+        ));
+    }
+    #[derive(serde::Deserialize)]
+    struct Classification {
+        owner_profile: usize,
+        local_profiles: Vec<usize>,
+        local_passwords: Vec<usize>,
+        removed_slots: Vec<u64>,
+        removed_passwords: u64,
+    }
+    let classified: Classification = serde_json::from_slice(&result.stdout)?;
+    let owner = profiles
+        .get(classified.owner_profile)
+        .ok_or_else(|| cli_error("invalid historical owner classification"))?;
+    let vault = open_default_vault_with_password(vault_password)?;
+    let signer = vault.load_owner_signing_key(&owner.name)?;
+    let mut key = zeroize::Zeroizing::new([0u8; 32]);
+    getrandom::fill(key.as_mut())?;
+    let mut template = Lockbox::create_with_lockbox_id(key.as_ref(), id);
+    template.set_owner_signing_key(signer);
+    template.import_migration_format_mode(format_mode.unwrap_or(0))?;
+    let mut granted = std::collections::BTreeSet::new();
+    let mut new_labels = Vec::new();
+    for index in classified.local_profiles {
+        let profile = profiles
+            .get(index)
+            .ok_or_else(|| cli_error("invalid historical access classification"))?;
+        if granted.insert(profile.name.clone()) {
+            let slot =
+                template.add_contact(&vault.load_private_key(&profile.name)?.public_key())?;
+            new_labels.push((slot, format!("profile:{}", profile.name)));
+        }
+    }
+    for index in classified.local_passwords {
+        let (name, password) = passwords
+            .get(index)
+            .ok_or_else(|| cli_error("invalid historical password classification"))?;
+        let slot = template.add_password(password)?;
+        new_labels.push((slot, name.clone()));
+    }
+    if new_labels.is_empty() && format_mode.unwrap_or(0) & 1 == 0 {
+        // A verified local owner may have opened a raw-key-only archive. Give
+        // its replacement a usable grant to that owner's newly generated key.
+        let slot = template.add_contact(&vault.load_private_key(&owner.name)?.public_key())?;
+        new_labels.push((slot, format!("profile:{}", owner.name)));
+    }
+    template.commit()?;
+    let labels = historical.list_access_slot_labels(id)?;
+    let mut contacts = std::collections::BTreeMap::new();
+    let mut unidentified = 0;
+    for removed in classified.removed_slots {
+        if let Some(label) = labels.iter().find(|label| label.slot_id == removed) {
+            if let Some(name) = label.name.strip_prefix("contact:") {
+                contacts.insert(
+                    name.to_string(),
+                    historical.migration_contact_fingerprint(name)?,
+                );
+            } else if !label.name.starts_with("profile:")
+                && historical.contact_exists(&label.name)?
+            {
+                contacts.insert(
+                    label.name.clone(),
+                    historical.migration_contact_fingerprint(&label.name)?,
+                );
+            } else {
+                unidentified += 1;
+            }
+        } else {
+            unidentified += 1;
+        }
+    }
+    vault.save_contact_restoration(
+        id,
+        &destination.to_string_lossy(),
+        contacts.clone(),
+        unidentified,
+    )?;
+    for name in contacts.keys() {
+        println!("Pending Contact: {name} on {}", destination.display());
+    }
+    if unidentified > 0 {
+        println!(
+            "{unidentified} unidentified recipient(s) on {}",
+            destination.display()
+        );
+    }
+    if classified.removed_passwords > 0 {
+        println!(
+            "{} password grant(s) could not be restored; add fresh password access if needed.",
+            classified.removed_passwords
+        );
+    }
+    for label in vault.list_access_slot_labels(id)? {
+        vault.forget_access_slot_label(id, label.slot_id)?;
+    }
+    for (slot, name) in new_labels {
+        vault.remember_access_slot_label(id, slot, &name)?;
+    }
+    let (_, directory) = template.export_migration_key_material()?;
+    vault.store_key_directory_backup(id, &directory)?;
+    let _ = revault_vault_api::local_vault()
+        .store()
+        .forget_content_key(id);
+    Ok(template)
 }
 
 fn resolve_exporter(
@@ -856,13 +1203,38 @@ fn run_historical_archive_exporter(
     vault: &VaultDirectory,
     vault_password: &SecretString,
     artifact_password: &SecretString,
+    access: &Access,
 ) -> CliResult<()> {
-    let contact_keys = migration_contact_keys(vault)?;
-    let mut child = Command::new(exporter)
-        .args(["migrate", "archive", "export"])
-        .arg(source)
+    let mut contact_keys = migration_contact_keys(vault)?;
+    let passwords = vault.list_password_profiles()?;
+    let mut password_count = passwords.len();
+    for name in &passwords {
+        let password = vault.load_profile_password(name)?;
+        let mut record = SecretVec::new();
+        password.append_to_secure_vec(&mut record)?;
+        contact_keys.push(record);
+    }
+    for known in vault.list_known_lockboxes()? {
+        if same_replacement_source(Path::new(&known.path), source) {
+            if let Some(password) = vault.remembered_lockbox_password(known.lockbox_id)? {
+                let mut record = SecretVec::new();
+                password.append_to_secure_vec(&mut record)?;
+                contact_keys.push(record);
+                password_count += 1;
+            }
+        }
+    }
+    let mut command = Command::new(exporter);
+    command.args(["migrate", "archive", "export"]).arg(source);
+    if let Access::ContentKey(key) = access {
+        contact_keys.insert(0, key.try_clone()?);
+        command.arg("--framed-key");
+    }
+    let mut child = command
         .arg("--output")
         .arg(output)
+        .arg("--password-count")
+        .arg(password_count.to_string())
         .stdin(Stdio::piped())
         .spawn()?;
     write_subprocess_secrets(
@@ -926,6 +1298,13 @@ fn write_subprocess_secrets(
 }
 
 fn migration_contact_keys(vault: &VaultDirectory) -> CliResult<Vec<SecretVec>> {
+    if vault.root().ends_with("migration-keys") {
+        return Ok(vault
+            .migration_profile_records()?
+            .into_iter()
+            .map(|profile| profile.private_open_key)
+            .collect());
+    }
     let mut records = Vec::new();
     for profile in vault.list_private_keys()? {
         let active = vault.load_private_key(&profile)?;
@@ -979,6 +1358,16 @@ pub(crate) fn recover_historical_archive(
     }
     let password = vault_password_without_open()?;
     let vault = open_default_vault_with_password(&password)?;
+    let historical = if vault.migration_rekey_complete()? {
+        Some(vault.open_migration_vault()?)
+    } else {
+        None
+    };
+    let profiles = historical
+        .as_ref()
+        .map(|vault| vault.migration_profile_records())
+        .transpose()?
+        .unwrap_or_default();
     let artifact_key = SecretString::from_secure_vec(generated_migration_key()?);
     let mut keys = match access {
         Access::ContentKey(key) => vec![key.try_clone()?],
@@ -992,17 +1381,32 @@ pub(crate) fn recover_historical_archive(
     let has_raw_key = !keys.is_empty();
     let mut signing_count = 0;
     if !dry_run {
-        for profile in vault.list_private_keys()? {
-            for generation in vault.list_profile_generations(&profile)?.generations {
-                if let Ok(key) = vault.load_owner_signing_key_generation(&profile, generation.index)
-                {
-                    keys.push(key.private_key_record()?);
-                    signing_count += 1;
+        for profile in &profiles {
+            keys.push(profile.owner_signing_key.try_clone()?);
+            signing_count += 1;
+        }
+    }
+    for profile in &profiles {
+        keys.push(profile.private_open_key.try_clone()?);
+    }
+    let mut recovery_passwords = Vec::new();
+    if let Some(history) = &historical {
+        for name in history.list_password_profiles()? {
+            recovery_passwords.push(history.load_profile_password(&name)?);
+        }
+        for known in history.list_known_lockboxes()? {
+            if same_replacement_source(Path::new(&known.path), source) {
+                if let Some(password) = history.remembered_lockbox_password(known.lockbox_id)? {
+                    recovery_passwords.push(password);
                 }
             }
         }
     }
-    keys.extend(migration_contact_keys(&vault)?);
+    for password in &recovery_passwords {
+        let mut record = SecretVec::new();
+        password.append_to_secure_vec(&mut record)?;
+        keys.push(record);
+    }
     let temporary = tempfile::tempdir()?;
     let artifact = temporary.path().join("recovery.migration");
     let partial_artifact = temporary.path().join("partial.migration");
@@ -1016,6 +1420,8 @@ pub(crate) fn recover_historical_archive(
         .arg(&partial_artifact)
         .arg("--signing-key-count")
         .arg(signing_count.to_string())
+        .arg("--password-count")
+        .arg(recovery_passwords.len().to_string())
         .arg("--raw-key")
         .arg(if has_raw_key { "true" } else { "false" })
         .stdin(Stdio::piped())
@@ -1101,13 +1507,14 @@ pub(crate) fn recover_historical_archive(
     if !dry_run {
         telemetry.event("importing_archive", None);
         verify_archive_artifact(&artifact, &artifact_key)?;
-        let fingerprint = revault_migration::archive_owner_fingerprint(&artifact, &artifact_key)?
-            .ok_or_else(|| {
-            cli_error("historical recovery artifact has no established owner")
-        })?;
-        let signer = vault.find_owner_signing_key(&fingerprint)?.ok_or_else(|| {
-            cli_error("the established archive owner's signing key is unavailable")
-        })?;
+        let owner_index = report["owner_profile"]
+            .as_u64()
+            .ok_or_else(|| cli_error("historical recovery did not authenticate local ownership"))?
+            as usize;
+        let owner = profiles
+            .get(owner_index)
+            .ok_or_else(|| cli_error("historical recovery owner mapping is invalid"))?;
+        let signer = vault.load_owner_signing_key(&owner.name)?;
         let destination =
             output.ok_or_else(|| cli_error("historical recovery requires a separate --output"))?;
         let parent = destination
@@ -1116,9 +1523,64 @@ pub(crate) fn recover_historical_archive(
             .unwrap_or_else(|| Path::new("."));
         let staged = tempfile::tempdir_in(parent)?;
         let staged_path = staged.path().join("recovered.lbox");
-        import_archive(&artifact, &artifact_key, &staged_path, &signer)?;
+        let mut reader = revault_migration::ArtifactReader::new_with_passphrase(
+            File::open(&artifact)?,
+            &artifact_key,
+        )?;
+        let Some(revault_migration::MigrationRecord::Archive(
+            revault_migration::ArchiveRecord::Start {
+                archive_id,
+                format_mode,
+                ..
+            },
+        )) = reader.next_json()?
+        else {
+            return Err(cli_error("recovery artifact is missing its identity"));
+        };
+        let id = revault_lockbox_api::LockboxId::from_bytes(archive_id);
+        let mut random = zeroize::Zeroizing::new([0u8; 32]);
+        getrandom::fill(random.as_mut())?;
+        let mut template = Lockbox::create_with_lockbox_id(random.as_ref(), id);
+        template.set_owner_signing_key(signer.try_clone()?);
+        template.import_migration_format_mode(format_mode.unwrap_or(0))?;
+        let mut granted = std::collections::BTreeSet::new();
+        granted.insert(owner.name.clone());
+        for index in report["local_profiles"]
+            .as_array()
+            .ok_or_else(|| cli_error("missing recovery access classification"))?
+        {
+            let profile = index
+                .as_u64()
+                .and_then(|index| profiles.get(index as usize))
+                .ok_or_else(|| cli_error("invalid recovery access mapping"))?;
+            granted.insert(profile.name.clone());
+        }
+        if format_mode.unwrap_or(0) & 1 == 0 {
+            for name in granted {
+                template.add_contact(&vault.load_private_key(&name)?.public_key())?;
+            }
+            for index in report["local_passwords"]
+                .as_array()
+                .ok_or_else(|| cli_error("missing recovery password classification"))?
+            {
+                let password = index
+                    .as_u64()
+                    .and_then(|index| recovery_passwords.get(index as usize))
+                    .ok_or_else(|| cli_error("invalid recovery password mapping"))?;
+                template.add_password(password)?;
+            }
+            if report["retain_password"].as_bool() == Some(true) {
+                let password = SecretString::try_from_env("LOCKBOX_PASSWORD")?
+                    .ok_or_else(|| cli_error("recovery password disappeared"))?;
+                template.add_password(&password)?;
+            }
+        }
+        template.commit()?;
+        let rekeyed = temporary.path().join("recovery.rekeyed.migration");
+        revault_migration::rekey_archive_artifact(&artifact, &rekeyed, &artifact_key, &template)?;
+        import_archive(&rekeyed, &artifact_key, &staged_path, &signer)?;
         telemetry.event("verifying_archive", None);
-        revault_migration::verify_imported_archive(&artifact, &artifact_key, &staged_path)?;
+        revault_migration::verify_imported_archive(&rekeyed, &artifact_key, &staged_path)?;
         if let Some(expected) = super::COMMAND_LOCKBOX_ID.with(|id| *id.borrow()) {
             if Lockbox::inspect_file(&staged_path)?.lockbox_id != expected {
                 return Err(cli_error(
@@ -1127,6 +1589,41 @@ pub(crate) fn recover_historical_archive(
             }
         }
         fs::File::open(&staged_path)?.sync_all()?;
+        let history = historical
+            .as_ref()
+            .ok_or_else(|| cli_error("historical recovery ownership escrow is unavailable"))?;
+        let labels = history.list_access_slot_labels(id)?;
+        let mut contacts = std::collections::BTreeMap::new();
+        let mut unidentified = 0;
+        for slot in report["removed_contacts"]
+            .as_array()
+            .ok_or_else(|| cli_error("missing recovery recipient classification"))?
+        {
+            let slot = slot
+                .as_u64()
+                .ok_or_else(|| cli_error("invalid recovery recipient classification"))?;
+            if let Some(name) = labels
+                .iter()
+                .find(|label| label.slot_id == slot)
+                .and_then(|label| label.name.strip_prefix("contact:"))
+            {
+                contacts.insert(
+                    name.to_string(),
+                    history.migration_contact_fingerprint(name)?,
+                );
+            } else {
+                unidentified += 1;
+            }
+        }
+        vault.save_contact_restoration(
+            id,
+            &destination.to_string_lossy(),
+            contacts,
+            unidentified,
+        )?;
+        let _ = revault_vault_api::local_vault()
+            .store()
+            .forget_content_key(id);
         telemetry.event("publishing_outputs", None);
         if let Some(writer) = partial_writer {
             writer.finish(report["file_recovery_plan"].clone())?;
@@ -1393,6 +1890,14 @@ fn validate_resume(
     output: &Path,
 ) -> CliResult<()> {
     validate_journal_versions(journal)?;
+    if journal.temporary_paths.last().map(PathBuf::as_path) != Some(output) {
+        return Err(cli_error(
+            "migration output is not owned by the authenticated journal",
+        ));
+    }
+    if fs::symlink_metadata(output).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+        return Err(cli_error("migration output must not be a symbolic link"));
+    }
     if let Some(output) = journal.temporary_paths.last() {
         let container = if kind == ArtifactKind::Vault {
             output.join("local-vault.lbox")
@@ -1550,6 +2055,88 @@ fn recover_interrupted_replacement<P: MigrationPassphrase + ?Sized>(
                 "saved migration output uses older format {output_version}; explicitly migrate it before completing replacement"
             )));
         }
+        let mut _archive_output_guard = None;
+        let mut _archive_backup_guard = None;
+        if kind == ArtifactKind::Vault {
+            let backup_container = backup.join("local-vault.lbox");
+            let to_error = |e: Box<dyn std::error::Error>| {
+                revault_migration::MigrationError::Io(e.to_string())
+            };
+            _archive_output_guard = Some(
+                revault_lockbox_api::ScopedFileLock::acquire(
+                    &container,
+                    revault_lockbox_api::FileLockScope::Vault,
+                )
+                .map_err(|e| to_error(Box::new(e)))?,
+            );
+            _archive_backup_guard = Some(
+                revault_lockbox_api::ScopedFileLock::acquire(
+                    &backup_container,
+                    revault_lockbox_api::FileLockScope::Vault,
+                )
+                .map_err(|e| to_error(Box::new(e)))?,
+            );
+            if fingerprint_path(&backup_container).map_err(to_error)? != journal.source_fingerprint
+                || Some(fingerprint_path(&container).map_err(to_error)?)
+                    != journal.verified_output_fingerprint
+            {
+                return Err(revault_migration::MigrationError::InvalidHeader(
+                    "Vault source or verified output differs from the encrypted migration journal"
+                        .into(),
+                ));
+            }
+        }
+        if kind == ArtifactKind::Archive {
+            _archive_backup_guard = Some(
+                revault_lockbox_api::ScopedFileLock::read_archive(&backup)
+                    .map_err(|error| revault_migration::MigrationError::Io(error.to_string()))?,
+            );
+            let actual = fingerprint_path(&backup)
+                .map_err(|error| revault_migration::MigrationError::Io(error.to_string()))?;
+            if actual != journal.source_fingerprint {
+                return Err(revault_migration::MigrationError::InvalidHeader(
+                    "migration backup no longer matches the authenticated source".into(),
+                ));
+            }
+            let artifact = work_dir.join("archive.latest.migration");
+            let verified_guard = revault_lockbox_api::ScopedFileLock::read_archive(output)
+                .map_err(|error| revault_migration::MigrationError::Io(error.to_string()))?;
+            revault_migration::verify_imported_archive(&artifact, &journal.artifact_key, output)?;
+            let id = Lockbox::inspect_file(output)
+                .map_err(|error| {
+                    revault_migration::MigrationError::InvalidHeader(error.to_string())
+                })?
+                .lockbox_id;
+            if super::COMMAND_LOCKBOX_ID
+                .with(|expected| expected.borrow().is_some_and(|expected| expected != id))
+            {
+                return Err(revault_migration::MigrationError::InvalidHeader(
+                    "known Lockbox identity changed; interrupted replacement was not completed"
+                        .into(),
+                ));
+            }
+            let verified = fingerprint_path(output)
+                .map_err(|error| revault_migration::MigrationError::Io(error.to_string()))?;
+            drop(verified_guard);
+            _archive_output_guard = Some(
+                revault_lockbox_api::ScopedFileLock::acquire(
+                    output,
+                    revault_lockbox_api::FileLockScope::Lockbox,
+                )
+                .map_err(|error| revault_migration::MigrationError::Io(error.to_string()))?,
+            );
+            if fingerprint_path(output)
+                .map_err(|error| revault_migration::MigrationError::Io(error.to_string()))?
+                != verified
+            {
+                return Err(revault_migration::MigrationError::InvalidHeader(
+                    "migration output changed after validation".into(),
+                ));
+            }
+            let _ = revault_vault_api::local_vault()
+                .store()
+                .forget_content_key(id);
+        }
         fs::rename(output, source).map_err(|err| {
             revault_migration::MigrationError::Io(format!(
                 "failed to finish interrupted replacement: {err}"
@@ -1622,6 +2209,7 @@ fn new_journal(
         source_path,
         source_format_version,
         source_fingerprint,
+        verified_output_fingerprint: None,
         target_format_version,
         current_stage: MigrationStage::Export,
         temporary_paths,
@@ -1895,7 +2483,7 @@ mod tests {
             1,
             u32::from(LOCKBOX_FORMAT_VERSION),
             [2; 32],
-            Vec::new(),
+            vec![PathBuf::from("output.lbox")],
         )
         .unwrap();
         let error = validate_resume(
@@ -1936,14 +2524,49 @@ mod tests {
             temp.path().join("nested/../secrets.lbox"),
             1,
             u32::from(LOCKBOX_FORMAT_VERSION),
-            [5; 32],
+            fingerprint_path(&backup).unwrap(),
             vec![work.join("archive.migration"), output.clone()],
         )
         .unwrap();
         journal.current_stage = MigrationStage::Replace;
+        export_archive(
+            &original,
+            &work.join("archive.latest.migration"),
+            &journal.artifact_key,
+            [4; 16],
+        )
+        .unwrap();
         journal
             .save(&work.join("archive.migration-state"), b"resume password")
             .unwrap();
+
+        // Neither a substituted backup nor a substituted output may be
+        // installed merely because it has a supported format header.
+        fs::write(&backup, b"changed").unwrap();
+        assert!(recover_interrupted_replacement(
+            &source,
+            ArtifactKind::Archive,
+            b"resume password"
+        )
+        .is_err());
+        assert!(!source.exists());
+        fs::write(&backup, b"old").unwrap();
+        let unrelated = Lockbox::create_in_memory(
+            revault_lockbox_api::LockboxProtection::ContentKey(
+                SecretVec::try_from_slice(b"different key").unwrap(),
+            ),
+            &signer,
+        )
+        .unwrap();
+        fs::write(&output, unrelated.try_to_bytes().unwrap()).unwrap();
+        assert!(recover_interrupted_replacement(
+            &source,
+            ArtifactKind::Archive,
+            b"resume password"
+        )
+        .is_err());
+        assert!(!source.exists());
+        fs::write(&output, &expected).unwrap();
 
         assert!(recover_interrupted_replacement(
             &source,
@@ -2172,10 +2795,10 @@ mod tests {
                 assert_eq!(release.package, format!("revault_migrate_v{version}"));
                 assert_eq!(
                     release.version,
-                    if matches!(version, 2 | 4) {
-                        "0.1.1"
-                    } else {
-                        "0.1.0"
+                    match version {
+                        2 | 4 => "0.1.2",
+                        1 | 3 => "0.1.1",
+                        _ => "0.1.0",
                     }
                 );
             }
@@ -2187,8 +2810,8 @@ mod tests {
             recovery
         ));
         assert!(!capabilities_match(br#"{"protocol":3,"artifact":"archive","native_version":2,"migration_schema":3,"recovery":true}"#, recovery));
-        assert!(capabilities_match(br#"{"protocol":3,"artifact":"archive","native_version":2,"migration_schema":3,"recovery":true,"recovery_directory_protocol":1}"#, recovery));
-        let mut capability = serde_json::json!({"protocol":4,"artifact":"vault","native_version":3,"migration_schema":3,"container_version":3,"structure_versions":[3],"migration_schemas":[3],"raw_container_export":true});
+        assert!(capabilities_match(br#"{"protocol":3,"artifact":"archive","native_version":2,"migration_schema":3,"classify_access":true,"recovery":true,"recovery_directory_protocol":1}"#, recovery));
+        let mut capability = serde_json::json!({"protocol":4,"artifact":"vault","native_version":3,"migration_schema":3,"container_version":3,"structure_versions":[3],"migration_schemas":[3],"raw_container_export":true,"verified_container_owner":true});
         assert!(capabilities_match(
             &serde_json::to_vec(&capability).unwrap(),
             raw
@@ -2226,7 +2849,7 @@ mod tests {
         assert_eq!(archive.binary, "revault-migrate-archive-v1");
 
         assert!(capabilities_match(
-            br#"{"protocol":3,"artifact":"archive","native_version":1,"migration_schema":2}"#,
+            br#"{"protocol":3,"artifact":"archive","native_version":1,"migration_schema":2,"classify_access":true}"#,
             archive
         ));
         assert!(!capabilities_match(
