@@ -701,8 +701,8 @@ fn archive_v1_contact_only_migration_uses_keys_from_the_current_vault() {
         "vault",
         "profile",
         "backup",
+        "--to",
         path(&backup),
-        "--name",
         "legacy",
     ]);
     fixture.success(&["session", "stop"]);
@@ -832,18 +832,24 @@ impl Fixture {
         // Export through the public CLI, then use the frozen writer only to
         // create an old-format fixture owned by this same Vault profile.
         let backup = self.root.join("historical-owner-backup.txt");
-        self.success(&["vault", "profile", "backup", path(&backup), "--overwrite"]);
+        self.success(&[
+            "vault",
+            "profile",
+            "backup",
+            "--to",
+            path(&backup),
+            "default",
+            "--overwrite",
+        ]);
         let text = zeroize::Zeroizing::new(std::fs::read_to_string(backup).unwrap());
-        let encoded = zeroize::Zeroizing::new(
-            text.split_once("Owner signing private key record (hex):")
-                .unwrap()
-                .1
-                .split_whitespace()
-                .collect::<String>(),
-        );
+        let bundle: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let encoded = bundle["profiles"][0]["credential"]["keys"]["generations"][0]
+            ["signing_private_hex"]
+            .as_str()
+            .unwrap();
         revault_lockbox_api_structure_v2::OwnerSigningKeyPair::from_private_key_record(
             revault_lockbox_api_structure_v2::SecretVec::try_from_vec(
-                revault_vault_api::decode_hex(&encoded).unwrap(),
+                revault_vault_api::decode_hex(encoded).unwrap(),
             )
             .unwrap(),
         )

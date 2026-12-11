@@ -14,11 +14,11 @@ lbx vault backup ./vault-backup.lockbox-backup
 
 The backup remains encrypted with the Vault passphrase. Store them separately. Test that the backup can be read before depending on it.
 
-Profile recovery files provide an additional route to the keys belonging to one Profile:
+The first command saves all Profiles, including passwords and current and retired key pairs. The second saves only the production Profile.
 
 ```bash
-lbx vault profiles backup ./default.profile-backup
-lbx vault profiles backup ./production.profile-backup --name production
+lbx vault profiles backup --to ./profiles.json
+lbx vault profiles backup --to ./production.profile-backup production
 ```
 
 {% hint style="danger" %}
@@ -38,7 +38,8 @@ Profile recovery files contain private key material. Treat them as plaintext mas
 
    ```bash
    lbx vault init
-   lbx vault profiles restore ./default.profile-backup
+   lbx vault profiles rename default fresh-default
+   lbx vault profiles restore ./profiles.json
    ```
 
 4. Copy the Lockbox files to the machine.
@@ -46,7 +47,7 @@ Profile recovery files contain private key material. Treat them as plaintext mas
 6. Reconfigure Auto Open only after confirming the new machine's security posture.
 7. Create a new backup set and retire obsolete copies securely.
 
-Use `--overwrite` only when you have deliberately chosen to replace an existing Vault or Profile. reVault backs up the existing Vault before a Profile overwrite, but you should still retain your independent recovery copy.
+Initialising a Vault creates a new `default` Profile. Renaming it frees the name for the original Profile. To keep existing names, restore with `lbx vault profiles restore ./profiles.json --map default=original --map production=old-production`. Only map names present in the backup. Restore warns if it recognises the same credentials under another name.
 
 ## Practise recovery
 

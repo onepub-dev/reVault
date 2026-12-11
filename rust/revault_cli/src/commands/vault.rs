@@ -1373,11 +1373,16 @@ fn hex_digit(byte: u8) -> CliResult<u8> {
     }
 }
 
+mod profile_backup;
+use profile_backup::profile_backup_options;
+
+const MAX_PROFILE_BACKUP_BYTES: u64 = 8 * 1024 * 1024;
+
 fn profile_restore_options(options: ProfileRestoreArgs) -> CliResult<()> {
     let vault = default_vault()?;
     // Allocate once from a bounded, held file size. Wrapping before reading
     // wipes partial reads, invalid UTF-8, and later parse failures as well.
-    const MAX_PROFILE_BACKUP_BYTES: u64 = 8 * 1024 * 1024;
+
     let mut source = fs::File::open(&options.input_path)?;
     let metadata = source.metadata()?;
     let length = metadata.len();
@@ -1396,82 +1401,7 @@ fn profile_restore_options(options: ProfileRestoreArgs) -> CliResult<()> {
     }
     let raw = std::str::from_utf8(&raw_bytes)
         .map_err(|_| cli_error("profile backup is not valid UTF-8"))?;
-    if raw.starts_with("{\"password_profile_version\":") {
-        let backup = serde_json::from_str::<PasswordProfileBackup>(raw)?;
-        if backup.password_profile_version != 1 {
-            return Err(cli_error("unsupported password profile backup version"));
-        }
-        let name = options.name.as_deref().unwrap_or(&backup.name);
-        let password =
-            revault_vault_api::SecretString::try_from_bytes(backup.password.as_bytes().to_vec())?;
-        if vault.profile_exists(name)? && options.overwrite {
-            vault.backup(profile_restore_backup_path(name)?, false)?;
-        }
-        vault.store_password_profile(name, &password, options.overwrite)?;
-        println!("Password profile restored: {name}");
-        return Ok(());
-    }
-    let backup = parse_profile_backup(raw)?;
-    let name = options.name.unwrap_or(backup.name);
-    let keypair = import_private_key(SecretVec::try_from_slice(
-        backup.private_key_pem.as_bytes(),
-    )?)?;
-    let signing_key = owner_signing_key_from_hex_text(&backup.signing_private_hex)?;
-    let existed = vault.private_key_exists(&name)?;
-    let backup_path = if existed && options.overwrite {
-        let backup_path = profile_restore_backup_path(&name)?;
-        vault.backup(&backup_path, false)?;
-        Some(backup_path)
-    } else {
-        None
-    };
-    vault.restore_private_key(&name, &keypair, Some(&signing_key), options.overwrite)?;
-    let public_key = keypair.public_key();
-    let fingerprint = public_key_fingerprint(&public_key);
-    if existed && options.overwrite {
-        println!("WARNING: replacing vault profile: {name}");
-        println!("Existing vault backed up before profile restore.");
-        if let Some(backup_path) = backup_path {
-            println!("Backup:");
-            println!("  {}", backup_path.display());
-        }
-    }
-    println!("profile={name}");
-    println!("public_key_fingerprint={}", format_hex_pairs(&fingerprint));
-    println!("owner_signing_key=restored");
-    Ok(())
-}
-
-fn profile_backup_options(options: ProfileBackupArgs) -> CliResult<()> {
-    let vault = default_vault()?;
-    if vault.password_profile_exists(&options.name)? {
-        let password = vault.load_profile_password(&options.name)?;
-        let backup = PasswordProfileBackup {
-            password_profile_version: 1,
-            name: options.name.clone(),
-            password: zeroize::Zeroizing::new(password.with_str(str::to_string)?),
-        };
-        super::variables::write_output_file_with(
-            &options.output_path,
-            options.overwrite,
-            |file| {
-                serde_json::to_writer(file, &backup)?;
-                Ok(())
-            },
-        )?;
-        println!("Profile backup completed successfully.");
-        return Ok(());
-    }
-    super::variables::write_output_file_with(&options.output_path, options.overwrite, |file| {
-        write_profile_backup(file, &vault, &options.name)
-    })?;
-    println!("Profile backup completed successfully.");
-    println!("profile={}", options.name);
-    println!(
-        "Backup path: {}",
-        absolute_path(&PathBuf::from(&options.output_path))?.display()
-    );
-    Ok(())
+    profile_backup::restore(&vault, raw, options)
 }
 
 struct ParsedProfileBackup {
@@ -2209,7 +2139,7 @@ fn confirm_private_key_removal(name: &str) -> CliResult<bool> {
 }
 
 struct ProfileBackupArgs {
-    name: String,
+    name: Option<String>,
     output_path: String,
     overwrite: bool,
 }
@@ -2217,6 +2147,7 @@ struct ProfileBackupArgs {
 struct ProfileRestoreArgs {
     name: Option<String>,
     input_path: String,
+    mappings: Vec<String>,
     overwrite: bool,
 }
 
@@ -2228,10 +2159,7 @@ struct ProfileExportArgs {
 impl ProfileBackupArgs {
     fn from_matches(matches: &ArgMatches) -> Self {
         Self {
-            name: matches
-                .get_one::<String>("name")
-                .cloned()
-                .unwrap_or_else(|| VaultDirectory::DEFAULT_KEY_NAME.to_string()),
+            name: matches.get_one::<String>("name").cloned(),
             output_path: required_value(matches, "output"),
             overwrite: matches.get_flag("overwrite"),
         }
@@ -2243,6 +2171,7 @@ impl ProfileRestoreArgs {
         Self {
             name: matches.get_one::<String>("name").cloned(),
             input_path: required_value(matches, "input"),
+            mappings: string_values(matches, "map"),
             overwrite: matches.get_flag("overwrite"),
         }
     }

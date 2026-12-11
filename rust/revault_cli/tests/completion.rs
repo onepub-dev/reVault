@@ -576,6 +576,30 @@ fn dynamic_completion_reads_vault_names_without_exposing_signing_material() {
     assert!(!String::from_utf8_lossy(&output.stdout).contains("LBX1SPRV"));
     assert!(output.stderr.is_empty(), "{:?}", output.stderr);
 
+    for args in [
+        ["backup", "--to", "backup.json", "al"],
+        ["export", "public.pem", "--name", "al"],
+    ] {
+        let output = Command::new(bin)
+            .env("LOCKBOX_VAULT_DIR", &vault_dir)
+            .env("LOCKBOX_VAULT_PASSWORD", password)
+            .env("LOCKBOX_SESSION_AGENT_DIR", &agent_dir)
+            .env("LOCKBOX_SESSION_AGENT_LOG", &agent_log)
+            .env("COMPLETE", "bash")
+            .env("_CLAP_COMPLETE_INDEX", "6")
+            .env("_CLAP_COMPLETE_COMP_TYPE", "9")
+            .env("_CLAP_COMPLETE_SPACE", "true")
+            .args(["--", "lockbox", "vault", "profiles"])
+            .args(args)
+            .test_output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("alice"),
+            "{args:?} {output:?}"
+        );
+    }
+
     let agent_log_bytes = fs::read(&agent_log).unwrap_or_default();
     let completion_log = &agent_log_bytes[log_len_before_completion as usize..];
     assert!(

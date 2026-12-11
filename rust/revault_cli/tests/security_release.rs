@@ -62,18 +62,121 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn profile_backup_all_preserves_history_passwords_and_preflights_mappings() {
+    let f = Fixture::new();
+    let file = f.root.path().join("all.json");
+    let path = file.to_str().unwrap();
+    f.ok(&["vault", "profiles", "create", "worker", "--password"]);
+    f.ok(&["vault", "profiles", "rotate", "default"]);
+    let password = f.ok(&["vault", "profiles", "password", "worker"]).stdout;
+    f.fails(&["vault", "profiles", "backup", path]);
+    let output = f.ok(&["vault", "profiles", "backup", "--to", path]);
+    assert!(String::from_utf8_lossy(&output.stdout).contains("all keys"));
+    f.fails(&["vault", "profiles", "backup", "--to", path]);
+    f.ok(&["vault", "profiles", "mv", "default", "renamed"]);
+    let refused = f.run(&["vault", "profiles", "restore", path]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("renamed"));
+    f.fails(&["vault", "profiles", "history", "default"]);
+    f.fails(&[
+        "vault",
+        "profiles",
+        "restore",
+        path,
+        "--map",
+        "worker=copy",
+        "--map",
+        "default=copy",
+    ]);
+    f.fails(&[
+        "vault",
+        "profiles",
+        "restore",
+        path,
+        "--map",
+        "worker=copy",
+        "--map",
+        "absent=other",
+    ]);
+    f.fails(&["vault", "profiles", "password", "copy"]);
+    // The public CLI cannot produce a mismatched identity in a later entry.
+    let mut damaged: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    damaged["profiles"][1]["id"] = "incorrect".into();
+    let invalid = f.root.path().join("damaged.json");
+    fs::write(&invalid, serde_json::to_vec(&damaged).unwrap()).unwrap();
+    f.fails(&[
+        "vault",
+        "profiles",
+        "restore",
+        invalid.to_str().unwrap(),
+        "--map",
+        "worker=copy",
+    ]);
+    f.fails(&["vault", "profiles", "history", "default"]);
+    f.ok(&[
+        "vault",
+        "profiles",
+        "restore",
+        path,
+        "--map",
+        "worker=copy",
+        "--map",
+        "default=recovered",
+    ]);
+    assert_eq!(
+        password,
+        f.ok(&["vault", "profiles", "password", "copy"]).stdout
+    );
+    let recovered = f.root.path().join("recovered.json");
+    f.ok(&[
+        "vault",
+        "profiles",
+        "backup",
+        "--to",
+        recovered.to_str().unwrap(),
+        "recovered",
+    ]);
+    let original: serde_json::Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    let restored: serde_json::Value =
+        serde_json::from_slice(&fs::read(recovered).unwrap()).unwrap();
+    assert_eq!(restored["profiles"].as_array().unwrap().len(), 1);
+    assert_eq!(restored["profiles"][0]["id"], original["profiles"][0]["id"]);
+    // Compare all key material without printing private records on failure.
+    assert!(restored["profiles"][0]["credential"] == original["profiles"][0]["credential"]);
+    assert_eq!(
+        restored["profiles"][0]["credential"]["keys"]["generations"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    // Legacy password backups are no longer emitted by the public CLI.
+    let legacy = f.root.path().join("legacy.json");
+    fs::write(
+        &legacy,
+        br#"{"password_profile_version":1,"name":"old","password":"synthetic-legacy"}"#,
+    )
+    .unwrap();
+    f.ok(&["vault", "profiles", "restore", legacy.to_str().unwrap()]);
+    assert_eq!(
+        f.ok(&["vault", "profiles", "password", "old"]).stdout,
+        b"synthetic-legacy\n"
+    );
+}
+
+#[test]
 fn profile_backup_streaming_preserves_previous_output_on_failure_and_bounds_restore() {
     let fixture = Fixture::new();
     let backup = fixture.root.path().join("profile.backup");
     let path = backup.to_str().unwrap();
-    fixture.ok(&["vault", "profile", "backup", path, "--name", "default"]);
+    fixture.ok(&["vault", "profile", "backup", "--to", path, "default"]);
     let original = fs::read(&backup).unwrap();
     fixture.fails(&[
         "vault",
         "profile",
         "backup",
+        "--to",
         path,
-        "--name",
         "missing-profile",
         "--overwrite",
     ]);

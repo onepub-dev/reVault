@@ -334,6 +334,17 @@ fn help_is_grouped_and_commands_have_specific_help() {
     assert!(vault_profile_help.contains("list"));
     assert!(vault_profile_help.contains("create"));
     assert!(vault_profile_help.contains("backup"));
+    let backup = run_output(bin, &["vault", "profiles", "backup", "--help"]);
+    assert_success(&backup);
+    let help = String::from_utf8_lossy(&backup.stdout);
+    assert!(help.contains("--to <PATH>"));
+    assert!(help.contains("[PROFILE]"));
+    assert!(help.contains("all profiles"));
+    assert!(help.contains("unencrypted"));
+    assert!(!help.contains("--name"));
+    let export = run_output(bin, &["vault", "profiles", "export", "--help"]);
+    assert_success(&export);
+    assert!(String::from_utf8_lossy(&export.stdout).contains("only the public key"));
     assert!(vault_profile_help.contains("restore"));
     assert!(vault_profile_help.contains("export"));
     assert!(!vault_profile_help.contains("export-private"));
@@ -5952,14 +5963,19 @@ fn vault_profile_rotate_history_and_access_refresh_flow() {
             "vault",
             "profile",
             "backup",
+            "--to",
             current_backup.to_str().unwrap(),
         ],
         &vault_root,
         &agent_root,
     );
+    let bundle: serde_json::Value =
+        serde_json::from_slice(&fs::read(&current_backup).unwrap()).unwrap();
     fs::write(
         &current_private,
-        extract_profile_private_key_backup(&fs::read_to_string(&current_backup).unwrap()),
+        bundle["profiles"][0]["credential"]["keys"]["generations"][1]["private_key_pem"]
+            .as_str()
+            .unwrap(),
     )
     .unwrap();
     let current_key = import_private_key_file(&current_private).unwrap();
@@ -7711,8 +7727,8 @@ fn vault_profile_public_export_and_backup_restore_are_accepted_by_cli() {
             "vault",
             "profile",
             "backup",
+            "--to",
             backup.to_str().unwrap(),
-            "--name",
             "default",
         ],
         &vault_root,
@@ -7723,18 +7739,27 @@ fn vault_profile_public_export_and_backup_restore_are_accepted_by_cli() {
     assert!(backed_up.contains("Profile backup completed successfully."));
     assert!(backed_up.contains("profile=default"));
     let backup_text = fs::read_to_string(&backup).unwrap();
-    assert!(backup_text.contains("Profile backup:"));
-    assert!(backup_text.contains("Profile: default"));
-    assert!(backup_text.contains("BEGIN LOCKBOX PRIVATE KEY"));
-    assert!(backup_text.contains("Owner signing private key record (hex):"));
+    let bundle: serde_json::Value = serde_json::from_str(&backup_text).unwrap();
+    assert_eq!(bundle["profiles"][0]["name"], "default");
+    let generation = &bundle["profiles"][0]["credential"]["keys"]["generations"][0];
+    assert!(generation["public_key_pem"]
+        .as_str()
+        .unwrap()
+        .contains("BEGIN LOCKBOX PUBLIC KEY"));
+    // The new CLI no longer emits legacy recovery blocks on profile backup.
+    let backup_text = format!(
+        "Profile: default\n{}\nOwner signing private key record (hex):\n{}\n",
+        generation["private_key_pem"].as_str().unwrap(),
+        generation["signing_private_hex"].as_str().unwrap()
+    );
     let overwritten_backup = run_output_in(
         bin,
         &[
             "vault",
             "profile",
             "backup",
+            "--to",
             backup.to_str().unwrap(),
-            "--name",
             "default",
             "--overwrite",
         ],

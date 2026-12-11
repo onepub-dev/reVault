@@ -323,8 +323,8 @@ fn password_profile_lifecycle_and_vaultless_server_access() {
             "vault",
             "profile",
             "backup",
+            "--to",
             "profile.backup",
-            "--name",
             "production-server",
         ],
     );
@@ -345,7 +345,7 @@ fn password_profile_lifecycle_and_vaultless_server_access() {
         )
     );
     f.fail(false, &["vault", "profile", "restore", "profile.backup"]);
-    f.ok(
+    f.fail(
         false,
         &[
             "vault",

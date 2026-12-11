@@ -2075,8 +2075,8 @@ fn vault_profile_command(verbose: bool) -> Command {
         .disable_help_subcommand(true)
         .after_help(verbose_help(
             verbose,
-            "Examples:\n  lockbox vault profiles list\n  lockbox vault profiles create laptop\n  lockbox vault profiles publish laptop\n  lockbox vault profiles fingerprint laptop\n  lockbox vault profiles backup ./default.profile-backup",
-            "Context:\n  A key-pair profile has a public key, private open key and owner signing keys. A password profile stores a generated secret; create one with --password and retrieve it with profiles password <name>. Publish or export the public key so someone else can grant you access to a lockbox. Use profiles backup and restore for emergency recovery of one profile.",
+            "Examples:\n  lockbox vault profiles list\n  lockbox vault profiles create laptop\n  lockbox vault profiles publish laptop\n  lockbox vault profiles fingerprint laptop\n  lockbox vault profiles backup --to ./profiles.json",
+            "Context:\n  A key-pair profile has a public key, private open key and owner signing keys. A password profile stores a generated secret; create one with --password and retrieve it with profiles password <name>. Publish or export the public key so someone else can grant you access to a lockbox. Use profiles backup and restore for emergency recovery of all profiles or one named profile.",
         ))
         .subcommand_required(true)
         .arg_required_else_help(true)
@@ -2112,6 +2112,7 @@ fn vault_profile_command(verbose: bool) -> Command {
                     .help("Create a password profile with a generated secret stored in the Vault."))
         )
         .subcommand(Command::new("rename")
+            .visible_aliases(["move", "mv"])
             .about("Rename a local profile, preserving its credentials, history and access labels.")
             .arg(required("old", "Existing profile name.").add(ArgValueCompleter::new(completion::profile_candidates)))
             .arg(required("new", "New unused profile name.")))
@@ -2199,11 +2200,11 @@ fn vault_profile_command(verbose: bool) -> Command {
         )
         .subcommand(
             Command::new("backup")
-                .about("Back up one profile to a text recovery file.")
+                .about("Back up all profiles or one named profile, including private keys and passwords. Keep this unencrypted file private.")
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lockbox vault profiles backup ./default.profile-backup\n  lockbox vault profiles backup ./laptop.profile-backup --name laptop",
-                    "Context:\n  For a key-pair profile, backup writes the text recovery block printed by vault init. Password profiles use a JSON recovery file containing their plaintext password. It contains the profile name, fingerprint, profile private key, and owner signing private key.",
+                    "Examples:\n  lockbox vault profiles backup --to ./profiles.json\n  lockbox vault profiles backup --to ./laptop.json laptop",
+                    "Context:\n  The backup includes all key generations, signing keys and password profiles. Use export to share only a public key.",
                 ))
                 .arg(
                     Arg::new("overwrite")
@@ -2213,26 +2214,25 @@ fn vault_profile_command(verbose: bool) -> Command {
                 )
                 .arg(
                     Arg::new("name")
-                        .long("name")
                         .value_name("PROFILE")
-                        .help("Profile name. Defaults to default.")
+                        .help("Back up only this profile. Omit to include all profiles.")
                         .add(ArgValueCompleter::new(completion::profile_candidates)),
                 )
-                .arg(required("output", "Profile backup output path.")),
+                .arg(required("output", "Destination file for the unencrypted profile backup.").long("to").value_name("PATH").value_hint(ValueHint::FilePath)),
         )
         .subcommand(
             Command::new("restore")
-                .about("Restore one profile from a text recovery file.")
+                .about("Restore profiles from a backup or legacy recovery file. Rename existing profiles first or use --map OLD=NEW.")
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lockbox vault profiles restore ./default.profile-backup\n  lockbox vault profiles restore ./default.profile-backup --name laptop --overwrite",
-                    "Context:\n  Profiles restore reads a key-pair or password profile backup. Key-pair restores derive the public key and restore the owner signing key. Password restores preserve the stored secret but do not change existing lockbox slots. If the profile already exists, use --overwrite; reVault backs up the current vault before replacing it.",
+                    "Examples:\n  lockbox vault profiles restore ./default.profile-backup\n  lockbox vault profiles restore ./profiles.json --map laptop=old-laptop",
+                    "Context:\n  Repeat --map for multiple names. Existing profiles are preserved. Legacy single-profile recovery files also accept --name.",
                 ))
                 .arg(
                     Arg::new("overwrite")
                         .long("overwrite")
                         .action(ArgAction::SetTrue)
-                        .help("Replace an existing profile after backing up the current vault."),
+                        .help("Replace an existing profile from a legacy recovery file only, after backing up the vault."),
                 )
                 .arg(
                     Arg::new("name")
@@ -2240,11 +2240,14 @@ fn vault_profile_command(verbose: bool) -> Command {
                         .value_name("PROFILE")
                         .help("Restore to this profile name instead of the name in the backup."),
                 )
-                .arg(required("input", "Profile backup input path.")),
+                .arg(Arg::new("map").long("map").value_name("OLD=NEW").action(ArgAction::Append)
+                    .conflicts_with_all(["name", "overwrite"])
+                    .help("Restore a profile under an unused name. Repeat for each mapping."))
+                .arg(required("input", "Profile backup input path.").value_hint(ValueHint::FilePath)),
         )
         .subcommand(
             Command::new("export")
-                .about("Export one profile public key.")
+                .about("Export only the public key of one profile for sharing.")
                 .after_help(verbose_help(
                     verbose,
                     "Examples:\n  lockbox vault profiles export ./default.pub\n  lockbox vault profiles export ./laptop.pub --name laptop",
@@ -2258,7 +2261,7 @@ fn vault_profile_command(verbose: bool) -> Command {
                         .help("Profile name. Defaults to default.")
                         .add(ArgValueCompleter::new(completion::profile_candidates)),
                 )
-                .arg(required("output", "Public key output path.")),
+                .arg(required("output", "Public key output path.").value_hint(ValueHint::FilePath)),
         )
         .subcommand(
             Command::new("remove")
