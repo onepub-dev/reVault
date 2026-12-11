@@ -30,9 +30,18 @@ environment variable.
 <!-- revault-release-version:start -->
 ```toml
 [dependencies]
-revault-api = "0.6.0"
+revault-api = "0.6.2"
 ```
 <!-- revault-release-version:end -->
+
+For an existing Cargo lockfile, also update the protected-memory dependency:
+
+```sh
+cargo update -p revault_secure_memory --precise 0.1.1
+```
+
+Version 0.1.1 contains the corrected protected-memory implementation, including
+the Android fix. Fresh dependency resolution selects it automatically.
 
 Cargo compiles the reVault implementation into the application from the Rust
 crate dependency. There is no separate native library to install, extract, or
