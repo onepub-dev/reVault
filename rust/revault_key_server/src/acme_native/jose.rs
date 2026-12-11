@@ -208,7 +208,6 @@ mod tests {
         revault_lockbox_api::check_crypto_support().unwrap();
         let key = rind_rcgen::KeyPair::generate().unwrap();
         let mut params = rcgen::CertificateParams::new(vec!["keyshare.test".into()]).unwrap();
-        crate::acme_native::acme::set_certificate_ids(&mut params, &key).unwrap();
         let request = params.serialize_request(&key).unwrap();
         let (remaining, parsed) = X509CertificationRequest::from_der(request.der()).unwrap();
         assert!(remaining.is_empty());
@@ -222,6 +221,8 @@ mod tests {
         let extensions: Vec<_> = parsed.requested_extensions().unwrap().collect();
         assert!(extensions.iter().any(|extension| matches!(extension,
             ParsedExtension::SubjectAlternativeName(san) if san.general_names.contains(&GeneralName::DNSName("keyshare.test")))));
+        // Serial numbers belong to issued certificates and are invalid in a CSR.
+        crate::acme_native::acme::set_certificate_ids(&mut params, &key).unwrap();
         let certificate = params.self_signed(&key).unwrap();
         let (_, parsed) = X509Certificate::from_der(certificate.der()).unwrap();
         ring::signature::UnparsedPublicKey::new(
