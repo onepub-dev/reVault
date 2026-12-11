@@ -8,13 +8,39 @@ use std::process::{Command, Output};
 
 #[test]
 #[ignore = "requires the published compatibility-line baseline CLI"]
-fn published_cli_and_candidate_read_and_update_each_others_archives_and_vaults() {
+fn published_baseline_matches_the_declared_compatibility_role() {
     let baseline = std::env::var_os("REVAULT_COMPAT_BASELINE_BIN")
         .expect("REVAULT_COMPAT_BASELINE_BIN must identify the published baseline CLI");
     let baseline = Path::new(&baseline);
     let candidate = Path::new(env!("CARGO_BIN_EXE_lockbox"));
     let declaration: serde_json::Value =
         serde_json::from_str(include_str!("../../release-compatibility.json")).unwrap();
+    if declaration["baseline_role"] == "migration_source" {
+        // The first release of a line has no published same-line reader.
+        // Require the same pinned binary that the migration test exercises.
+        assert_eq!(env!("CARGO_PKG_VERSION_PATCH"), "0");
+        assert_eq!(
+            declaration["public_line"],
+            env!("CARGO_PKG_VERSION").split('-').next().unwrap()
+        );
+        let previous = declaration["baseline_cli_version"].as_str().unwrap();
+        let mut parts = previous.split('.');
+        assert_eq!(parts.next(), Some("0"));
+        assert!(
+            parts.next().unwrap().parse::<u32>().unwrap()
+                < env!("CARGO_PKG_VERSION_MINOR").parse::<u32>().unwrap()
+        );
+        assert_eq!(
+            declaration["baseline_cli_version"],
+            declaration["migration_baseline"]["baseline_cli_version"]
+        );
+        let migration = std::env::var_os("REVAULT_MIGRATION_BASELINE_BIN").unwrap();
+        assert!(
+            std::fs::read(baseline).unwrap() == std::fs::read(migration).unwrap(),
+            "the published baseline must match the tested migration source"
+        );
+        return;
+    }
     assert_eq!(
         declaration["baseline_role"], "compatibility",
         "patch releases must test the published baseline in both directions"
