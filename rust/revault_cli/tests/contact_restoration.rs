@@ -109,7 +109,18 @@ fn interrupted_restoration_verifies_the_persisted_grant_and_clears_only_its_reci
         .unwrap();
     assert!(rows.iter().any(|row| row["former_recipient"] == "Alice"));
     let before = std::fs::read(path).unwrap();
-    owner.ok(cli, &["vault", "contact", "restore", "Alice", "--yes"]);
+    owner.ok(
+        cli,
+        &[
+            "vault",
+            "contact",
+            "restore",
+            "Alice",
+            "--lockbox",
+            path,
+            "--yes",
+        ],
+    );
     assert_eq!(
         std::fs::read(path).unwrap(),
         before,
