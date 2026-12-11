@@ -1,0 +1,4 @@
+2026-11-10T09:51:15+11:00
+warning: revault_key_server@0.0.53: reVault key/topology server production operation requires a separate commercial license from OnePub IP Pty Ltd; see revault_key_server/LICENSE
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.33s
+EXIT=0

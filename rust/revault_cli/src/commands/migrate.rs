@@ -490,7 +490,11 @@ fn migrate_vault(
                 &output.join("local-vault.lbox"),
             )?;
         }
-        let imported = VaultDirectory::open_or_create(&output, &source_password)?;
+        // Opening the writable Vault exclusively locks its archive on Windows.
+        // Require the same output before and after validating it.
+        let container = output.join("local-vault.lbox");
+        let before_validation = fingerprint_path(&container)?;
+        let imported = VaultDirectory::open_file(&container, &source_password)?;
         if imported.structure_version()? != CURRENT_VAULT_STRUCTURE_VERSION {
             return Err(cli_error("migrated vault validation failed"));
         }
@@ -500,9 +504,11 @@ fn migrate_vault(
         if rekey {
             imported.verify_migration_profile_rotation()?;
         }
-        journal.verified_output_fingerprint =
-            Some(fingerprint_path(&output.join("local-vault.lbox"))?);
         drop(imported);
+        if fingerprint_path(&container)? != before_validation {
+            return Err(cli_error("migrated vault changed during validation"));
+        }
+        journal.verified_output_fingerprint = Some(before_validation);
         journal.current_stage = if replace {
             MigrationStage::Replace
         } else {
@@ -769,7 +775,7 @@ fn migrate_archive(
     if replace {
         source_guard.take();
     }
-    let _replacement_guard = if replace {
+    let replacement_guard = if replace {
         Some(revault_lockbox_api::ScopedFileLock::acquire(
             &source,
             revault_lockbox_api::FileLockScope::Lockbox,
@@ -777,16 +783,20 @@ fn migrate_archive(
     } else {
         None
     };
-    let _output_guard = revault_lockbox_api::ScopedFileLock::acquire(
+    let output_guard = revault_lockbox_api::ScopedFileLock::acquire(
         &output,
         revault_lockbox_api::FileLockScope::Lockbox,
     )?;
-    if fingerprint_path(&output)? != verified_output {
+    if output_guard.locked_archive_sha256(&output)? != verified_output {
         return Err(cli_error(
             "migration output changed after validation; source was not replaced",
         ));
     }
-    if fingerprint_path(&source)? != fingerprint {
+    let guard = replacement_guard
+        .as_ref()
+        .or(source_guard.as_ref())
+        .ok_or_else(|| cli_error("migration lost its source lock"))?;
+    if guard.locked_archive_sha256(&source)? != fingerprint {
         return Err(cli_error(
             "source archive changed during migration; source was not replaced",
         ));
@@ -2160,14 +2170,13 @@ fn recover_interrupted_replacement<P: MigrationPassphrase + ?Sized>(
             let verified = fingerprint_path(output)
                 .map_err(|error| revault_migration::MigrationError::Io(error.to_string()))?;
             drop(verified_guard);
-            _archive_output_guard = Some(
-                revault_lockbox_api::ScopedFileLock::acquire(
-                    output,
-                    revault_lockbox_api::FileLockScope::Lockbox,
-                )
-                .map_err(|error| revault_migration::MigrationError::Io(error.to_string()))?,
-            );
-            if fingerprint_path(output)
+            let output_guard = revault_lockbox_api::ScopedFileLock::acquire(
+                output,
+                revault_lockbox_api::FileLockScope::Lockbox,
+            )
+            .map_err(|error| revault_migration::MigrationError::Io(error.to_string()))?;
+            if output_guard
+                .locked_archive_sha256(output)
                 .map_err(|error| revault_migration::MigrationError::Io(error.to_string()))?
                 != verified
             {
@@ -2175,6 +2184,7 @@ fn recover_interrupted_replacement<P: MigrationPassphrase + ?Sized>(
                     "migration output changed after validation".into(),
                 ));
             }
+            _archive_output_guard = Some(output_guard);
             let _ = revault_vault_api::local_vault()
                 .store()
                 .forget_content_key(id);

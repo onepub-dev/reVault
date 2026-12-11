@@ -233,6 +233,7 @@ impl Lockbox {
     /// Choices are persisted and cannot be changed by opening with different runtime options.
     /// Use `LockboxCreateOptions::new` to select credentials and signing explicitly.
     pub fn create_in_memory_with_options(options: crate::LockboxCreateOptions<'_>) -> Result<Self> {
+        crate::native_crypto::check_cpu()?;
         let encryption = match &options.encryption {
             crate::Encryption::None => crate::EncryptionMode::None,
             crate::Encryption::Encrypted(_) => crate::EncryptionMode::ChaCha20Poly1305,
@@ -301,6 +302,7 @@ impl Lockbox {
     }
 
     fn create_in_memory_uncommitted(protection: LockboxProtection<'_>) -> Result<Self> {
+        crate::native_crypto::check_cpu()?;
         Ok(match protection {
             LockboxProtection::ContentKey(key) => Self::create_with_secret_key_and_options(
                 key,
@@ -877,6 +879,7 @@ impl Lockbox {
     /// A random content key is generated and wrapped to `contact`. The contact
     /// recipient receives read-only access unless an owner signing key is set.
     pub fn create_with_contact(contact: &ContactPublicKey) -> Result<Self> {
+        crate::native_crypto::check_cpu()?;
         let content_key = random_content_key()?;
         let mut lockbox = Self::create(content_key);
         lockbox.add_contact(contact)?;

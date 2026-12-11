@@ -1,0 +1,189 @@
+   Compiling revault_lockbox_api v0.0.66 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_lockbox_api)
+warning: revault_key_server@0.0.53: reVault key/topology server production operation requires a separate commercial license from OnePub IP Pty Ltd; see revault_key_server/LICENSE
+   Compiling revault_publish_protocol v0.0.60 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_publish_protocol)
+   Compiling revault_key_server v0.0.53 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_key_server)
+    Finished `test` profile [optimized + debuginfo] target(s) in 1m 51s
+     Running unittests src/lib.rs (target/debug/deps/revault_key_server-737faf32abdc0df8)
+
+running 21 tests
+test install::tests::other_privileged_commands_use_the_system_path ... ok
+test install::tests::install_command_uses_the_system_path ... ok
+test install::tests::unit_runs_from_config_and_restarts_on_boot_failures ... ok
+test install::tests::default_config_includes_public_single_server_topology ... ok
+test tls::tests::dedicated_ipv6_and_separate_staging_cache ... ok
+test acme_native::jose::tests::native_csr_and_certificate_signatures_verify_with_ring ... ok
+test install::tests::service_log_path_parsers_use_systemd_settings ... ok
+test tls::tests::cache_directory_is_private ... ok
+test acme_native::jose::tests::native_es256_accepts_historical_account_keys_and_signs_valid_jws ... ok
+test tls::tests::refuses_wildcards_conflicting_ports_and_invalid_names ... ok
+test server_log::tests::env_override_writes_file_log ... ok
+test store::tests::outbox_reloads_only_unacked_events ... ok
+test tls::tests::plaintext_listener_does_not_expose_key_api ... ok
+test store::tests::existing_server_secret_file_is_restricted_on_load ... ok
+test store::tests::replication_sender_includes_server_token_header ... ok
+test store::tests::auto_routes_are_rebuilt_when_topology_members_join ... ok
+test store::tests::server_secret_file_is_private_on_unix ... ok
+test store::tests::publish_code_generation_rejects_persisted_bucket_collision ... ok
+test store::tests::replication_accepts_out_of_order_sequences ... ok
+test store::tests::status_document_includes_replication_files ... ok
+test store::tests::delete_token_hashes_are_stable_across_replica_secrets ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running unittests src/main.rs (target/debug/deps/revault_key_server-3293d1b2ea389ece)
+
+running 8 tests
+test tests::config_cli_allows_hidden_server_options_with_dev ... ok
+test tests::config_cli_rejects_hidden_server_options_without_dev ... ok
+test tests::config_file_accepts_email_ttl_and_smtp_settings ... ok
+test tests::benchmark_commands_require_dev_mode ... ok
+test tests::config_file_accepts_topology_arrays_of_tables ... ok
+test tests::config_file_rejects_incomplete_topology_tables ... ok
+test tests::verbose_help_includes_benchmarks ... ok
+test tests::ordinary_help_hides_benchmarks_and_shows_version ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/e2e_failover.rs (target/debug/deps/e2e_failover-587b65523184be33)
+
+running 3 tests
+test heavy_failover_recovery_under_load ... ignored, requires local TCP sockets and performs a concurrent failover load test
+test resync_recovers_cold_standby_after_missed_replication ... ignored, requires local TCP sockets; run explicitly on a host with loopback networking
+test two_server_failover_receive_delete_and_edge_cases ... ignored, requires local TCP sockets; run explicitly on a host with loopback networking
+
+test result: ok. 0 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/exchange.rs (target/debug/deps/exchange-7c6e80816c46b1e4)
+
+running 5 tests
+test cancellation_requires_owner_and_removes_only_unaccepted_invitation ... ok
+test capacity_refuses_new_work_without_evicting_an_admitted_exchange ... ok
+test acknowledged_exchange_survives_explicit_replica_promotion ... ok
+test durable_reciprocal_lifecycle_capabilities_retries_and_expiry ... ok
+test replica_restart_preserves_acceptance_and_terminal_receipts ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests/http_server.rs (target/debug/deps/http_server-4ea1fac069007546)
+
+running 6 tests
+test axum_server_limits_publish_by_socket_peer ... ok
+test axum_server_topology_register_accepts_authenticated_registration ... ok
+test axum_server_verify_page_reports_missing_token_as_html_error ... ok
+test axum_server_limits_topology_by_socket_peer ... ok
+test axum_server_rejects_payloads_over_configured_limit ... ok
+test axum_server_replicate_accepts_authenticated_replication_request ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/native_https.rs (target/debug/deps/native_https-c459cd0e54183f52)
+
+running 1 test
+test native_https_validates_certificate_and_reuses_it_after_restart ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/protocol_store.rs (target/debug/deps/protocol_store-502fa78c5d7a6f46)
+
+running 29 tests
+test client_api_can_receive_publish_and_delete ... ignored, requires local TCP sockets, which are blocked in the test sandbox
+test payload_validator_rejects_bad_message_version ... ok
+test protocol_round_trips_publish_request ... ok
+test delete_request_rejects_bad_message_version ... ok
+test encoded_requests_are_accepted_by_store_handler ... ok
+test replication_sequence_is_idempotent_after_restart ... ok
+test store_rejects_invalid_server_id ... ok
+test replicated_rate_limit_block_marks_client_blocked ... ok
+test publish_codes_use_fixed_digit_count ... ok
+test store_replays_large_persistent_store ... ignored, large-store scale test; run through the Performance workflow
+test store_publishes_configured_topology ... ok
+test store_creates_receives_and_deletes_publish ... ok
+test store_does_not_receive_verified_publish_by_publisher_email_without_publish_code ... ok
+test store_accepts_versioned_key_replacement_payload ... ok
+test store_attaches_email_verification_to_pending_publish ... ok
+test single_use_publish_is_removed_as_soon_as_it_is_received ... ok
+test store_rate_limits_verification_email_by_contact ... ok
+test store_enforces_receive_limit ... ok
+test store_does_not_resurrect_exhausted_publish_after_restart ... ok
+test store_rate_limits_verification_email_by_ip_address ... ok
+test store_reports_clean_email_send_failure_when_smtp_is_not_configured ... ok
+test replicated_publish_is_served_only_after_owner_promotion ... ok
+test store_replays_receive_count_after_restart ... ok
+test store_replays_live_records_from_disk ... ok
+test store_rejects_untyped_payload_bytes ... ok
+test store_rejects_verification_email_publish_on_non_owner_server ... ok
+test store_replays_persistent_store ... ok
+test compaction_removes_tombstoned_single_use_backlog ... ok
+test compaction_preserves_live_records ... ok
+
+test result: ok. 27 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.39s
+
+     Running unittests src/lib.rs (target/debug/deps/revault_publish_protocol-c710629d3b10e75e)
+
+running 10 tests
+test client::pool::tests::publish_with_email_starts_at_topology_email_owner ... ok
+test topology::tests::with_filtered_stale_servers_removes_stale_servers_and_routes ... ok
+test client::http::tests::topology_path_strips_existing_query_token ... ok
+test topology::registration::tests::decode_rejects_server_ids_that_do_not_fit_the_wire_type ... ok
+test topology::tests::build_ring_routes_ignores_inactive_servers ... ok
+test topology::tests::verification_email_owner_is_stable_and_uses_route_primary ... ok
+test client::http::tests::plain_http_rejects_oversized_headers_and_body_before_eof ... ok
+test client::pool::tests::publish_with_email_tries_one_backup_when_owner_is_unavailable ... ok
+test client::pool::tests::publish_with_email_returns_clean_error_when_owner_and_backup_are_unavailable ... ok
+test client::http::tests::plain_http_slow_drip_cannot_extend_total_read_deadline ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s
+
+     Running tests/exchange.rs (target/debug/deps/exchange-c3753d7eb8727bea)
+
+running 5 tests
+test transport_and_decoding_refuse_unsafe_inputs ... ok
+test detached_signatures_reject_wrong_key_truncation_and_trailing_bytes ... ok
+test complete_transcript_has_one_full_strength_verification ... ok
+test archive_authentication_requires_the_exact_expected_hybrid_signer ... ok
+test signatures_bind_both_keys_identities_roles_generation_and_exchange ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/integration.rs (target/debug/deps/integration-1c03a8a2cad8e796)
+
+running 18 tests
+test integration::client::client_decodes_receive_publish_and_delete_responses ... ok
+test integration::client::client_surfaces_versioned_server_errors ... ok
+test integration::client::http_transport_accepts_https_urls ... ok
+test integration::client::client_retries_transient_transport_errors ... ok
+test integration::client_pool::client_pool_does_not_fail_over_after_delete_rate_limit ... ok
+test integration::client_pool::client_pool_deletes_from_later_server_when_first_misses ... ok
+test integration::client_pool::client_pool_does_not_fail_over_after_publish_rate_limit ... ok
+test integration::client_pool::client_pool_does_not_fail_over_after_receive_rate_limit ... ok
+test integration::client_pool::client_pool_honors_persisted_sticky_publish_server ... ok
+test integration::client_pool::client_pool_prefers_locator_primary_then_secondary ... ok
+test integration::client_pool::client_pool_prefers_server_id_from_publish_code_prefix ... ok
+test integration::client_pool::client_pool_receives_from_later_server_when_first_misses ... ok
+test integration::client_pool::client_pool_reuses_selected_publish_server_for_sticky_window ... ok
+test integration::client_pool::client_pool_uses_topology_failover_order ... ok
+test integration::documents::topology_binary_round_trips_and_validates_routes ... ok
+test integration::documents::server_status_round_trips_binary_documents ... ok
+test integration::documents::topology_cache_round_trips_binary_documents ... ok
+test integration::documents::replication_request_round_trips_binary_events ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests revault_key_server
+
+running 5 tests
+test revault_key_server/src/acme_native/caches/no.rs - acme_native::caches::no::NoCache (line 9) ... ignored
+test revault_key_server/src/acme_native/config.rs - acme_native::config::AcmeConfig<Infallible,Infallible>::new (line 39) ... ignored
+test revault_key_server/src/acme_native/config.rs - acme_native::config::AcmeConfig<Infallible,Infallible>::new (line 51) ... ignored
+test revault_key_server/src/acme_native/config.rs - acme_native::config::AcmeConfig<Infallible,Infallible>::new_with_client_config (line 121) ... ignored
+test revault_key_server/src/acme_native/config.rs - acme_native::config::AcmeConfig<Infallible,Infallible>::new_with_client_config (line 96) ... ignored
+
+test result: ok. 0 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests revault_publish_protocol
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+EXIT=0

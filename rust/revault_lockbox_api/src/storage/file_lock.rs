@@ -79,6 +79,33 @@ impl ScopedFileLock {
         Ok(bytes)
     }
 
+    /// Hash the current archive through the locked handle. Windows denies
+    /// reads through a second handle while an exclusive lock is held.
+    pub fn locked_archive_sha256(&self, path: &Path) -> Result<[u8; 32]> {
+        let mut file = self
+            .archive
+            .as_ref()
+            .ok_or_else(|| Error::InvalidOperation("not an archive lock".into()))?;
+        let mut digest = crate::native_crypto::Sha256::new();
+        let mut buffer = vec![0u8; 1024 * 1024];
+        file.rewind().map_err(|e| Error::Io(e.to_string()))?;
+        loop {
+            let count = file
+                .read(&mut buffer)
+                .map_err(|e| Error::Io(e.to_string()))?;
+            if count == 0 {
+                break;
+            }
+            digest.update(&buffer[..count]);
+        }
+        if !super::archive_lock::is_current(file, path)? {
+            return Err(Error::InvalidOperation(
+                "locked archive path has changed".into(),
+            ));
+        }
+        Ok(digest.finalize())
+    }
+
     /// Exclusively locks a privately staged archive before publishing its name.
     /// Keep this guard alive through publication and all associated updates.
     pub fn lock_archive(file: File) -> Result<Self> {

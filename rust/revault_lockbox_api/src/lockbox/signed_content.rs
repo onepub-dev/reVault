@@ -1,6 +1,6 @@
 use super::Lockbox;
+use crate::native_crypto::Sha256;
 use crate::{Error, Result};
-use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 
 // Encryption authenticates individual private pages. Without encryption, sign a
@@ -117,7 +117,7 @@ impl<State> Lockbox<State> {
             offset = manifest.next_page_offset;
             commitment = manifest.next_page_commitment;
         }
-        Ok(digest.finalize().into())
+        Ok(digest.finalize())
     }
 }
 

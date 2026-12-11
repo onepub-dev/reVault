@@ -1,6 +1,3 @@
-use chacha20poly1305::aead::{Aead, KeyInit};
-use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
-
 use crate::key_derivation::{derive_key_from_password, derive_key_from_password_bytes};
 use crate::key_wrap::{ContactKeyPair, ContactPublicKey, ContactWrappedKey};
 use crate::secret_vec::SecretString;
@@ -174,20 +171,14 @@ pub(crate) fn validate_key_slot_name(name: &str) -> Result<()> {
 }
 
 pub(crate) fn encrypt_wrapped_key(wrapping_key: &[u8; 32], content_key: &[u8]) -> Result<Vec<u8>> {
-    let cipher = ChaCha20Poly1305::new(&Key::from(*wrapping_key));
-    cipher
-        .encrypt(&Nonce::from([0u8; 12]), content_key)
-        .map_err(|_| Error::InvalidKey)
+    crate::native_crypto::seal(wrapping_key, &[0; 12], &[], content_key)
 }
 
 pub(crate) fn decrypt_wrapped_key(
     wrapping_key: &[u8; 32],
     encrypted_key: &[u8],
 ) -> Result<Vec<u8>> {
-    let cipher = ChaCha20Poly1305::new(&Key::from(*wrapping_key));
-    cipher
-        .decrypt(&Nonce::from([0u8; 12]), encrypted_key)
-        .map_err(|_| Error::InvalidKey)
+    crate::native_crypto::open(wrapping_key, &[0; 12], &[], encrypted_key)
 }
 
 pub(crate) fn next_key_slot_id(slots: &[KeySlot]) -> u64 {

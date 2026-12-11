@@ -1,0 +1,323 @@
+2026-11-10T09:53:15+11:00
+ 09:53:15 up 8 days, 16:21,  1 user,  load average: 4.36, 6.10, 8.09
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.24
+   Compiling serde v1.0.229
+   Compiling serde_core v1.0.229
+   Compiling libc v0.2.189
+   Compiling cfg-if v1.0.4
+   Compiling typenum v1.20.1
+   Compiling pin-project-lite v0.2.17
+   Compiling autocfg v1.5.1
+   Compiling getrandom v0.4.3
+   Compiling rand_core v0.10.1
+   Compiling cmov v0.5.4
+   Compiling futures-core v0.3.34
+   Compiling once_cell v1.21.4
+   Compiling futures-io v0.3.34
+   Compiling memchr v2.8.3
+   Compiling itoa v1.0.18
+   Compiling bytes v1.12.1
+   Compiling rustix v1.1.4
+   Compiling slab v0.4.12
+   Compiling bitflags v2.13.1
+   Compiling linux-raw-sys v0.12.1
+   Compiling ctutils v0.4.2
+   Compiling stable_deref_trait v1.2.1
+   Compiling const-oid v0.10.2
+   Compiling parking v2.2.1
+   Compiling futures-sink v0.3.34
+   Compiling subtle v2.6.1
+   Compiling fastrand v2.5.0
+   Compiling num-traits v0.2.19
+   Compiling version_check v0.9.5
+   Compiling crossbeam-utils v0.8.23
+   Compiling futures-channel v0.3.34
+   Compiling atomic-waker v1.1.2
+   Compiling log v0.4.34
+   Compiling http v1.5.0
+   Compiling generic-array v0.14.7
+   Compiling httparse v1.10.1
+   Compiling event-listener v5.4.2
+   Compiling syn v3.0.5
+   Compiling syn v2.0.119
+   Compiling rustls v0.23.46
+   Compiling concurrent-queue v2.5.0
+   Compiling untrusted v0.9.0
+   Compiling smallvec v1.16.0
+   Compiling winnow v1.0.4
+   Compiling event-listener-strategy v0.5.4
+   Compiling futures-lite v2.6.1
+   Compiling socket2 v0.6.5
+   Compiling writeable v0.6.4
+   Compiling litemap v0.8.3
+   Compiling hashbrown v0.17.1
+   Compiling equivalent v1.0.2
+   Compiling async-io v2.6.0
+   Compiling tracing-core v0.1.36
+   Compiling base64 v0.23.1
+   Compiling toml_datetime v1.1.1+spec-1.1.0
+   Compiling io-lifetimes v3.0.1
+   Compiling icu_normalizer_data v2.3.0
+   Compiling cpufeatures v0.3.1
+   Compiling icu_properties_data v2.3.0
+   Compiling utf8_iter v1.0.4
+   Compiling futures-task v0.3.34
+   Compiling io-lifetimes v2.0.4
+   Compiling indexmap v2.14.2
+   Compiling num-integer v0.1.47
+   Compiling toml_parser v1.1.3+spec-1.1.0
+   Compiling percent-encoding v2.3.2
+   Compiling io-extras v0.19.0
+   Compiling async-task v4.7.1
+   Compiling crypto-common v0.1.7
+   Compiling async-channel v2.5.0
+   Compiling toml_edit v0.25.15+spec-1.1.0
+   Compiling keccak v0.2.2
+   Compiling zmij v1.0.23
+   Compiling rind v0.3.3 (https://github.com/bsutton/rind.git?rev=eb78013f16aefc1f3c6511144c33356f41dfd015#eb78013f)
+   Compiling cap-primitives v4.0.3
+   Compiling base64ct v1.8.3
+   Compiling num-bigint v0.4.8
+   Compiling form_urlencoded v1.2.2
+   Compiling piper v0.2.5
+   Compiling maybe-owned v0.3.4
+   Compiling cap-std v4.0.3
+   Compiling ipnet v2.12.2
+   Compiling ambient-authority v0.0.2
+   Compiling serde_json v1.0.151
+   Compiling blocking v1.7.0
+   Compiling phc v0.6.1
+   Compiling mio v1.2.3
+   Compiling tinyvec_macros v0.1.1
+   Compiling cap-fs-ext v4.0.3
+   Compiling sponge-cursor v0.1.0
+   Compiling proc-macro-crate v3.5.0
+   Compiling password-hash v0.6.1
+   Compiling tinyvec v1.13.2
+   Compiling block-buffer v0.10.4
+   Compiling block-padding v0.3.3
+   Compiling errno v0.3.14
+   Compiling endi v1.1.1
+   Compiling time-core v0.1.9
+   Compiling utf8parse v0.2.2
+   Compiling twox-hash v2.1.4
+   Compiling num-conv v0.2.2
+   Compiling anstyle-parse v1.0.0
+   Compiling signal-hook-registry v1.4.8
+   Compiling zstd-complete v0.3.0
+   Compiling synstructure v0.13.2
+   Compiling unicode-normalization v0.1.25
+   Compiling time-macros v0.2.32
+   Compiling inout v0.1.4
+   Compiling digest v0.10.7
+   Compiling ureq-proto v0.6.4
+   Compiling utf8-zero v0.8.1
+   Compiling colorchoice v1.0.5
+   Compiling deranged v0.5.8
+   Compiling anstyle v1.0.14
+   Compiling anstyle-query v1.1.5
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling powerfmt v0.2.0
+   Compiling cipher v0.4.4
+   Compiling async-lock v3.4.2
+   Compiling anstream v1.0.0
+   Compiling cpufeatures v0.2.17
+   Compiling thiserror v2.0.20
+   Compiling clap_lex v1.1.0
+   Compiling clap_builder v4.6.7
+   Compiling hmac v0.12.1
+   Compiling num-rational v0.4.2
+   Compiling async-executor v1.14.0
+   Compiling uuid v1.26.0
+   Compiling num-iter v0.1.46
+   Compiling http-body v1.1.0
+   Compiling num-complex v0.4.6
+   Compiling serde_derive v1.0.229
+   Compiling displaydoc v0.2.7
+   Compiling zerofrom-derive v0.1.7
+   Compiling yoke-derive v0.8.2
+   Compiling zerovec-derive v0.11.6
+   Compiling tracing-attributes v0.1.31
+   Compiling futures-macro v0.3.34
+   Compiling polling v3.11.0
+   Compiling enumflags2_derive v0.7.12
+   Compiling futures-util v0.3.34
+   Compiling fs-set-times v0.20.3
+   Compiling rustix-linux-procfs v0.1.1
+   Compiling zerofrom v0.1.8
+   Compiling yoke v0.8.3
+   Compiling tokio-macros v2.7.2
+   Compiling async-trait v0.1.92
+   Compiling zerotrie v0.2.5
+   Compiling tracing v0.1.44
+   Compiling zerovec v0.11.8
+   Compiling async-signal v0.2.14
+   Compiling time v0.3.55
+   Compiling async-process v2.5.0
+   Compiling async-recursion v1.1.1
+   Compiling tokio v1.53.1
+   Compiling tinystr v0.8.4
+   Compiling potential_utf v0.1.6
+   Compiling icu_collections v2.3.0
+   Compiling icu_locale_core v2.3.0
+   Compiling thiserror-impl v2.0.20
+   Compiling serde_repr v0.1.21
+   Compiling async-broadcast v0.7.2
+   Compiling ordered-stream v0.2.0
+   Compiling hex v0.4.3
+   Compiling minimal-lexical v0.2.1
+   Compiling icu_provider v2.3.1
+   Compiling nom v7.1.3
+   Compiling zeroize v1.9.0
+   Compiling zvariant_utils v4.2.0
+   Compiling enumflags2 v0.7.12
+   Compiling zcheapstr v1.1.0
+   Compiling hybrid-array v0.4.15
+   Compiling rustls-pki-types v1.15.1
+   Compiling der v0.8.2
+   Compiling icu_normalizer v2.3.0
+   Compiling rustls-webpki v0.103.15
+   Compiling icu_properties v2.3.0
+   Compiling webpki-roots v1.0.11
+   Compiling revault_secure_memory v0.1.1 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_secure_memory)
+   Compiling zvariant_derive v5.15.0
+   Compiling crypto-common v0.2.2
+   Compiling block-buffer v0.12.1
+   Compiling spki v0.8.0
+   Compiling idna_adapter v1.2.2
+   Compiling module-lattice v0.2.3
+   Compiling idna v1.1.0
+   Compiling pkcs8 v0.11.0
+   Compiling zvariant v5.15.0
+   Compiling digest v0.11.3
+   Compiling kem v0.3.0
+   Compiling blake2 v0.11.0
+   Compiling sha3 v0.11.0
+   Compiling signature v3.0.0
+   Compiling shake v0.1.0
+   Compiling argon2 v0.6.0
+   Compiling sha2 v0.11.0
+   Compiling ml-dsa v0.1.1
+   Compiling ml-kem v0.3.2
+   Compiling url v2.5.8
+   Compiling inout v0.2.2
+   Compiling cipher v0.5.2
+   Compiling universal-hash v0.6.1
+   Compiling poly1305 v0.9.1
+   Compiling zbus_names v4.3.4
+   Compiling chacha20 v0.10.2
+   Compiling revault_lockbox_api v0.0.66 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_lockbox_api)
+   Compiling tokio-util v0.7.20
+   Compiling aead v0.6.1
+   Compiling zbus_macros v5.19.0
+   Compiling clap v4.6.7
+   Compiling num v0.4.3
+   Compiling hkdf v0.12.4
+   Compiling cbc v0.1.2
+   Compiling aes v0.8.4
+   Compiling ureq v3.4.2
+   Compiling rind-rustls v0.23.3
+   Compiling sha2 v0.10.9
+   Compiling getrandom v0.2.17
+   Compiling tower-service v0.3.3
+   Compiling fnv v1.0.7
+   Compiling httpdate v1.0.3
+   Compiling h2 v0.4.20
+   Compiling chacha20poly1305 v0.11.0
+   Compiling rusticata-macros v4.1.0
+   Compiling tempfile v3.27.0
+   Compiling asn1-rs-derive v0.6.0
+   Compiling asn1-rs-impl v0.2.0
+   Compiling anyhow v1.0.104
+   Compiling zbus v5.19.0
+   Compiling rustversion v1.0.23
+   Compiling asn1-rs v0.7.2
+   Compiling revault_migration_format v0.0.44 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_migration_format)
+   Compiling futures-executor v0.3.34
+   Compiling fs-err v3.3.2
+   Compiling mime v0.3.17
+   Compiling tower-layer v0.3.3
+   Compiling sync_wrapper v1.0.2
+   Compiling oid-registry v0.8.1
+   Compiling is_executable v1.0.6
+   Compiling shlex v2.0.1
+   Compiling futures v0.3.34
+   Compiling clap_complete v4.6.11
+   Compiling yasna v0.6.0
+   Compiling hyper v1.11.1
+   Compiling http-body-util v0.1.5
+   Compiling pem v4.0.0
+   Compiling lazy_static v1.5.1
+   Compiling ryu v1.0.23
+   Compiling serde_urlencoded v0.7.1
+   Compiling hyper-util v0.1.20
+   Compiling rcgen v0.14.10
+   Compiling axum-core v0.5.6
+   Compiling arc-swap v1.9.3
+   Compiling async-http-codec v0.8.0
+   Compiling der-parser v10.0.0
+   Compiling revault_publish_protocol v0.0.60 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_publish_protocol)
+   Compiling tower v0.5.3
+   Compiling futures-rustls v0.26.0
+   Compiling tokio-rustls v0.26.6
+   Compiling async-net v2.0.0
+   Compiling serde_path_to_error v0.1.20
+   Compiling serde_spanned v1.1.1
+   Compiling email-encoding v0.4.2
+   Compiling hostname v0.4.2
+   Compiling nom v8.0.0
+   Compiling base64 v0.22.1
+   Compiling matchit v0.8.4
+   Compiling either v1.18.0
+   Compiling toml_writer v1.1.2+spec-1.1.0
+   Compiling quoted_printable v0.5.2
+   Compiling email_address v0.2.9
+   Compiling data-encoding v2.11.1
+   Compiling revault_key_server v0.0.53 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_key_server)
+   Compiling iana-time-zone v0.1.65
+   Compiling toml v1.1.6+spec-1.1.0
+warning: revault_key_server@0.0.53: reVault key/topology server production operation requires a separate commercial license from OnePub IP Pty Ltd; see revault_key_server/LICENSE
+   Compiling chrono v0.4.45
+   Compiling secret-service v5.1.0
+   Compiling axum-server v0.8.0
+   Compiling x509-parser v0.18.1
+   Compiling axum v0.8.9
+   Compiling pem v3.0.6
+   Compiling async-web-client v0.6.4
+   Compiling rind-rcgen v0.14.3
+   Compiling revault_vault_api v0.0.67 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_vault_api)
+   Compiling lettre v0.11.23
+   Compiling revault_migration v0.0.55 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_migration)
+   Compiling revault_cli v0.6.1 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_cli)
+    Finished `release` profile [optimized] target(s) in 1m 47s
+	Command being timed: "cargo +1.95.0 build -p revault_cli -p revault_key_server --bins --release --locked"
+	User time (seconds): 933.48
+	System time (seconds): 47.35
+	Percent of CPU this job got: 911%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:47.61
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 852448
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 101
+	Minor (reclaiming a frame) page faults: 10995447
+	Voluntary context switches: 49976
+	Involuntary context switches: 177606
+	Swaps: 0
+	File system inputs: 6760
+	File system outputs: 2369432
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+BUILD_EXIT=0
+lbx 23428584 bytes
+lbxv 23429320 bytes
+lbxx 23428888 bytes
+lockbox 23431016 bytes
+revault_key_server 11936320 bytes

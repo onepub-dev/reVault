@@ -61,7 +61,7 @@ jobs:
       CRATE_TARGET: ${{ inputs.target }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: dtolnay/rust-toolchain@1.95.0
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
@@ -123,7 +123,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: dtolnay/rust-toolchain@1.95.0
       - uses: dart-lang/setup-dart@v1
       - uses: Swatinem/rust-cache@v2
         with:

@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: dtolnay/rust-toolchain@1.95.0
         with:
           components: clippy,rustfmt
       - uses: actions/setup-node@v4
@@ -87,7 +87,7 @@ jobs:
             --package revault_tooling \
             --package revault_wasm_bindings \
             -- --check
-          cargo clippy --locked -p revault_bindings -p revault_tooling -p revault_wasm_bindings --all-targets -- -D warnings
+          cargo clippy --locked -p revault_bindings -p revault_tooling -p revault_wasm_bindings --all-targets --no-deps -- -D warnings
           cargo run --locked -p revault_tooling -- internal check-bindings --repository ..
       - name: Public API documentation
         working-directory: rust

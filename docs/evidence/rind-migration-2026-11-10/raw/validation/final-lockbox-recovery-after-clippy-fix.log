@@ -1,0 +1,11 @@
+2026-11-10T09:45:25+11:00
+   Compiling revault_lockbox_api v0.0.66 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_lockbox_api)
+    Finished `test` profile [optimized + debuginfo] target(s) in 8.94s
+     Running unittests src/lib.rs (target/debug/deps/revault_lockbox_api-b87b9676ea71cf93)
+
+running 1 test
+test lockbox::recovery::committed_membership_tests::recovery_and_symlink_lifecycle_follow_current_membership_with_and_without_cache ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 395 filtered out; finished in 0.05s
+
+EXIT=0

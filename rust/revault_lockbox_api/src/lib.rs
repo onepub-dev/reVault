@@ -50,10 +50,18 @@ mod file_format;
 mod keys;
 mod lockbox;
 mod model;
+mod native_crypto;
 mod paths;
 mod security;
 mod storage;
 mod toc;
+
+/// Checks CPU support for the native cryptographic backend before using
+/// infallible checksum or legacy raw-key constructors. Fallible archive and
+/// key constructors perform this check themselves.
+pub fn check_crypto_support() -> Result<()> {
+    native_crypto::check_cpu()
+}
 #[cfg(feature = "vault-integration")]
 pub mod vault_integration;
 

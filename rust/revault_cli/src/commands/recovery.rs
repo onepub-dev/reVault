@@ -541,12 +541,13 @@ fn print_transaction_progress(
     progress: TransactionRecoveryProgress,
     last_percent: &mut Option<u32>,
 ) {
-    let percent = if progress.total_bytes == 0 {
-        100
-    } else {
-        ((progress.completed_bytes.saturating_mul(100) / progress.total_bytes).min(100)) as u32
-    };
-    if *last_percent != Some(percent) && (percent == 100 || percent % 5 == 0) {
+    let percent = progress
+        .completed_bytes
+        .saturating_mul(100)
+        .checked_div(progress.total_bytes)
+        .unwrap_or(100)
+        .min(100) as u32;
+    if *last_percent != Some(percent) && (percent == 100 || percent.is_multiple_of(5)) {
         eprintln!(
             "Lockbox cleanup: {percent}% ({} of {}; safe to interrupt)",
             human_size(progress.completed_bytes),

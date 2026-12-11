@@ -1,0 +1,11 @@
+2026-11-10T08:56:14+11:00
+   Compiling revault_lockbox_api v0.0.66 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_lockbox_api)
+    Finished `test` profile [optimized + debuginfo] target(s) in 12.31s
+     Running unittests src/lib.rs (target/debug/deps/revault_lockbox_api-57383a5784d59ba9)
+
+running 1 test
+test keys::key_wrap::native_backend_tests::native_hkdf_preserves_hybrid_domain_and_length_prefixes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 395 filtered out; finished in 0.00s
+
+EXIT=0

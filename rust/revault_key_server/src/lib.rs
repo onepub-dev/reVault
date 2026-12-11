@@ -2,6 +2,8 @@
 
 //! Storage and HTTP services for the reVault publish key server.
 
+mod acme_native;
+
 /// Persistent, bounded reciprocal invitation storage.
 pub mod exchange_store;
 /// Operating-system service installation helpers.

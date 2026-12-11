@@ -1,0 +1,9 @@
+Derived from rustls-acme 0.15.4, crates.io published source.
+Upstream: https://github.com/FlorianUekermann/rustls-acme
+Licenses: Apache-2.0 OR MIT (copies retained alongside this file).
+Local changes: bundled private module namespace; native rind ECDSA and SHA-256;
+rind-rustls provider and rind-rcgen signing; providerless rcgen 0.14;
+fixed enabled integration modules; unused synthetic TestCache excluded.
+The ACME account PKCS#8 keys, ES256 JWS encoding, cache naming and renewal protocol
+are preserved. This copy ships inside revault_key_server so registry packaging
+does not depend on an unpublished fork or a global Cargo patch.

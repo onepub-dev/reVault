@@ -180,7 +180,7 @@ fn prepare_rust_package(repository: &Path, packages: &Path, work: &Path) -> Resu
     fs::write(
         consumer.join("Cargo.toml"),
         format!(
-            "[package]\nname = \"revault-api-consumer\"\nversion = \"0.0.0\"\nedition = \"2021\"\nrust-version = \"1.88\"\n\n[dependencies]\nrevault-api = {{ path = {:?} }}\n\n[patch.crates-io]\n{patches}",
+            "[package]\nname = \"revault-api-consumer\"\nversion = \"0.0.0\"\nedition = \"2021\"\nrust-version = \"1.95\"\n\n[dependencies]\nrevault-api = {{ path = {:?} }}\n\n[patch.crates-io]\n{patches}",
             unpacked.join(unpacked_name),
         ),
     )?;

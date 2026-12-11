@@ -5,8 +5,9 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
-use rustls_acme::futures_rustls::rustls;
-use rustls_acme::{caches::DirCache, CertCache};
+use base64::Engine;
+use futures_rustls::rustls;
+use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 struct Server(Child);
@@ -22,25 +23,32 @@ fn native_https_validates_certificate_and_reuses_it_after_restart() {
     let directory = tempfile::tempdir().unwrap();
     let cache = directory.path().join("acme/staging");
     std::fs::create_dir_all(&cache).unwrap();
-    let cert = rcgen::generate_simple_self_signed(vec!["keyshare.test".into()]).unwrap();
-    let cached = format!("{}\n{}", cert.signing_key.serialize_pem(), cert.cert.pem());
+    revault_lockbox_api::check_crypto_support().unwrap();
+    let signing_key = rind_rcgen::KeyPair::generate().unwrap();
+    let mut params = rcgen::CertificateParams::new(vec!["keyshare.test".into()]).unwrap();
+    params.serial_number = Some(rcgen::SerialNumber::from(1));
+    let cert = params.self_signed(&signing_key).unwrap();
+    let cached = format!(
+        "{}\n{}",
+        pem::encode(&pem::Pem::new("PRIVATE KEY", signing_key.serialized_der())),
+        cert.pem()
+    );
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    runtime
-        .block_on(DirCache::new(cache).store_cert(
-            &["keyshare.test".into()],
-            "https://acme-staging-v02.api.letsencrypt.org/directory",
-            cached.as_bytes(),
-        ))
-        .unwrap();
+    // There is no public CLI for preloading an ACME certificate. Reproduce the
+    // upstream cache filename using the independent SHA-256 implementation to
+    // verify that the native port still reads previously cached certificates.
+    let digest =
+        Sha256::digest(b"keyshare.test\0https://acme-staging-v02.api.letsencrypt.org/directory");
+    let name = base64::prelude::BASE64_URL_SAFE_NO_PAD.encode(digest);
+    std::fs::write(cache.join(format!("cached_cert_{name}")), cached).unwrap();
     let mut roots = rustls::RootCertStore::empty();
-    roots.add(cert.cert.der().clone()).unwrap();
-    let client = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .unwrap()
-    .with_root_certificates(roots)
-    .with_no_client_auth();
+    roots.add(cert.der().clone()).unwrap();
+    let client =
+        rustls::ClientConfig::builder_with_provider(Arc::new(rind_rustls::default_provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
     let connector = tokio_rustls::TlsConnector::from(Arc::new(client));
     for _ in 0..2 {
         // Reserve separate ports, then release them immediately before startup.
@@ -76,7 +84,7 @@ fn native_https_validates_certificate_and_reuses_it_after_restart() {
                     if let Ok(socket) = tokio::net::TcpStream::connect(addr).await {
                         let name = rustls::pki_types::ServerName::try_from("keyshare.test").unwrap();
                         if let Ok(mut tls) = connector.connect(name, socket).await {
-                            assert_eq!(tls.get_ref().1.peer_certificates().unwrap()[0], *cert.cert.der());
+                            assert_eq!(tls.get_ref().1.peer_certificates().unwrap()[0], *cert.der());
                             tls.write_all(b"GET /v1/status HTTP/1.1\r\nHost: keyshare.test\r\nConnection: close\r\n\r\n").await.unwrap();
                             let mut bytes = Vec::new();
                             match tls.read_to_end(&mut bytes).await {

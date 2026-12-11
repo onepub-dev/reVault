@@ -2,7 +2,7 @@
 name = "revault_migration"
 version = "0.0.55"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.95"
 license-file = "LICENSE"
 description = "Encrypted streaming migration artifacts for reVault vaults and archives"
 repository = "https://github.com/onepub-dev/reVault"

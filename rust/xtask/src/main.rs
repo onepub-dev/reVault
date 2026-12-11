@@ -48,6 +48,7 @@ fn internal_dev(args: &[String]) -> Result<(), String> {
     match task.as_str() {
         "check-required" => no_args(task, rest, quality::check_required),
         "clippy-advisory" => no_args(task, rest, quality::clippy_advisory),
+        "clippy-frozen" => no_args(task, rest, quality::clippy_frozen),
         "generate-api-docs" => no_args(task, rest, quality::generate_api_docs),
         "install-cli" => no_args(task, rest, install::cli),
         "test-cli-e2e" => no_args(task, rest, e2e::cli),

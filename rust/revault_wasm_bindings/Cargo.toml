@@ -2,7 +2,7 @@
 name = "revault_wasm_bindings"
 version = "0.0.49"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.95"
 license-file = "../revault_lockbox_api/LICENSE"
 description = "WebAssembly bindings for the reVault APIs"
 repository = "https://github.com/onepub-dev/reVault"

@@ -4,9 +4,9 @@
 //! streams secure payloads through scoped access without plaintext copies.
 
 use crate::creation_options::FormatMode;
+use crate::native_crypto::Sha256;
 use crate::page::{DecodedPage, DEFAULT_DATA_PAGE_BYTES, PAGE_HEADER_LEN};
 use crate::{Error, LockboxId, Result};
-use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct PageCommitment {
@@ -40,7 +40,7 @@ impl PageCommitment {
         }
         Ok(Self {
             physical_len,
-            digest: hash.finalize().into(),
+            digest: hash.finalize(),
         })
     }
 
@@ -183,7 +183,7 @@ pub(crate) fn object_digest(
     hash.update(object.id.to_le_bytes());
     hash.update((object.payload_len() as u64).to_le_bytes());
     object.with_payload(|payload| hash.update(payload))?;
-    Ok(hash.finalize().into())
+    Ok(hash.finalize())
 }
 
 #[derive(Clone, Copy)]

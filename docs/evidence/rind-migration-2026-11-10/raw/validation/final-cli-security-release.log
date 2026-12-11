@@ -1,0 +1,14 @@
+warning: revault_key_server@0.0.53: reVault key/topology server production operation requires a separate commercial license from OnePub IP Pty Ltd; see revault_key_server/LICENSE
+   Compiling revault_cli v0.6.1 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_cli)
+    Finished `test` profile [optimized + debuginfo] target(s) in 1.04s
+     Running tests/security_release.rs (target/debug/deps/security_release-db8d6d4228931efe)
+
+running 4 tests
+test vault_backup_is_private_and_refuses_output_links ... ok
+test directory_import_skips_file_and_directory_symlinks ... ok
+test profile_backup_streaming_preserves_previous_output_on_failure_and_bounds_restore ... ok
+test malformed_vault_backups_leave_existing_vault_unchanged ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.63s
+
+EXIT=0

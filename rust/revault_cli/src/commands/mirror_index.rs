@@ -258,7 +258,7 @@ fn write_bucket(file: &mut File, bucket: u64, value: u64) -> io::Result<()> {
 }
 
 fn read_node(file: &mut File, offset: u64) -> io::Result<Node> {
-    if offset % NODE_BYTES != 0 {
+    if !offset.is_multiple_of(NODE_BYTES) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "temporary binary index node offset is invalid",

@@ -24,7 +24,7 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: dtolnay/rust-toolchain@1.95.0
       - name: Install Linux Rust publication dependencies
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
       - name: Dispatch and await the central crates.io publisher

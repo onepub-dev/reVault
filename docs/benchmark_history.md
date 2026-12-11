@@ -5,6 +5,39 @@ dependency, or implementation changes. Keep each entry self-contained: include
 the change being measured, the command, environment, baseline source, and
 observed result table.
 
+## 2026-11-10 - Native rind migration
+
+Compared baseline `f8e42595715593808290e02d294234d87c485b4b` with native
+rind 0.3.3, pinned to fork revision
+`eb78013f16aefc1f3c6511144c33356f41dfd015` for the upstream Wasm fix.
+Both sides used Rust 1.95.0 on an AMD Ryzen 7 3700X, Linux
+`7.0.0-42-generic`, with eight cores/16 threads.
+
+Clean-build command, twice per implementation in separate empty target directories:
+
+```text
+cargo +1.95.0 build -p revault_cli -p revault_key_server --bins --release --locked
+```
+
+Encryption measurements used the unchanged `protection_gate` benchmark's
+`compare-write`, `compare`, and `summarize` commands: ten alternating ABBA/BAAB
+groups, six child samples with the first excluded, fixed synthetic keys, and
+byte-verified pattern payloads. These are complete archive-operation timings.
+
+| Observation | Before | After |
+| --- | ---: | ---: |
+| Clean-build two-run mean | 111.80 s | 105.32 s |
+| 1 MiB uncompressed read, pooled median | 1.466 ms | 1.213 ms |
+| 16 MiB uncompressed read, pooled median | 28.960 ms | 25.410 ms |
+
+The paired uncompressed-read changes were −16.32% and −12.12%. Writes were
+mostly inconclusive, with a small 1 MiB compressed-write regression; the
+16 MiB compressed-read result was noisy. Build samples had differing host
+load, so the observed lower mean is not a causal speedup claim. Stripped CLI
+and server sizes increased by 5.4% and 11.3%.
+
+See the [full report, commands, confidence intervals and raw evidence](evidence/rind-migration-2026-11-10/README.md).
+
 ## 2026-08-30 - Published zstd-complete 0.1.0 Release Benchmarks
 
 Description: replaced the pinned `zstd-rs` Git dependency with the published

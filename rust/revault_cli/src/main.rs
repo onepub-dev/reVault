@@ -5,6 +5,10 @@ mod commands;
 mod secret_prompt;
 
 fn main() {
+    if let Err(err) = revault_lockbox_api::check_crypto_support() {
+        eprintln!("Error: {err}");
+        std::process::exit(1);
+    }
     if let Err(err) = commands::run() {
         let exit_code = commands::exit_code(err.as_ref());
         if let Some(err) = err.downcast_ref::<clap::Error>() {

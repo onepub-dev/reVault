@@ -1,0 +1,2 @@
+case,metric,main_us,branch_us,paired_change_pct,low95_pct,high95_pct,pairs
+encrypted/false/write,total,107509.937,106364.270,0.525,-2.323,6.271,10

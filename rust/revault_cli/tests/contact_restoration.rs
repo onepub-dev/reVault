@@ -102,6 +102,12 @@ fn interrupted_restoration_verifies_the_persisted_grant_and_clears_only_its_reci
         });
         vault.update_contact_restoration(&pending).unwrap();
     }
+    let listing = owner.ok(cli, &["vault", "contacts", "pending", "--format", "json"]);
+    let rows = serde_json::Deserializer::from_slice(&listing)
+        .into_iter::<serde_json::Value>()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert!(rows.iter().any(|row| row["former_recipient"] == "Alice"));
     let before = std::fs::read(path).unwrap();
     owner.ok(cli, &["vault", "contact", "restore", "Alice", "--yes"]);
     assert_eq!(

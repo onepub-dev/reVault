@@ -1,0 +1,11 @@
+warning: revault_key_server@0.0.53: reVault key/topology server production operation requires a separate commercial license from OnePub IP Pty Ltd; see revault_key_server/LICENSE
+   Compiling revault_key_server v0.0.53 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_key_server)
+    Finished `test` profile [optimized + debuginfo] target(s) in 10.77s
+     Running tests/native_https.rs (target/debug/deps/native_https-604a3fe7fa91b211)
+
+running 1 test
+test native_https_validates_certificate_and_reuses_it_after_restart ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+EXIT=0

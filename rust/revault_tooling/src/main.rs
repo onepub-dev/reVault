@@ -143,6 +143,10 @@ fn main() {
 }
 
 fn run() -> Result {
+    revault_lockbox_api::check_crypto_support()?;
+    rind_rustls::default_provider()
+        .install_default()
+        .map_err(|_| "a TLS provider was already installed")?;
     let cli = Cli::parse();
     match cli.command {
         Command::Install => run_dev(DevCommand::InstallCli),

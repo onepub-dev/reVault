@@ -1,0 +1,89 @@
+2026-11-10T09:53:01+11:00
+rind
+f8e42595715593808290e02d294234d87c485b4b
+86a2af3ac08fd1e8f7e169bfca43e79444464c32c4a3784bd32f4a3380c825db  -
+9f31a987a6f3ea8fa5f2e896fdd45709dcbcdad9ef18665428c05cccff779ae4  Cargo.lock
+99277deeaf6618ea2aef692c67917fbd18fcd4d29072cb283164ca715a737d34  ../bindings/rust/Cargo.lock
+259afebe3f8e14add1fd7e5b0ef6b2e788d8d31caf4682bf7c9a3d954e7b57dd  ../bindings/e2e/rust/Cargo.lock
+1df032b260bf3edfb1bb63bc98472ecc13cae13645b3faa8e2a53a86e10da15a  fuzz/Cargo.lock
+rustc 1.95.0 (59807616e 2026-04-14)
+cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+Linux slayer4 7.0.0-42-generic #42-Ubuntu SMP PREEMPT_DYNAMIC Thu Oct 15 08:06:44 UTC 2026 x86_64 GNU/Linux
+16
+ 09:53:02 up 8 days, 16:21,  1 user,  load average: 4.76, 6.26, 8.17
+RUSTFLAGS=<unset>
+RUSTC_WRAPPER=<unset>
+## rind
+ M ../.github/workflows/bindings-android-diagnostic.yml
+ M ../.github/workflows/bindings-lint.yml
+ M ../.github/workflows/bindings-native-release.yml
+ M ../.github/workflows/endian-interop.yml
+ M ../.github/workflows/manual.yml
+ M ../.github/workflows/performance.yml
+ M ../.github/workflows/release-candidate.yml
+ M ../.github/workflows/revault-cli-crates.yml
+ M ../.github/workflows/revault-crates-release.yml
+ M ../.github/workflows/revault_cli-v-release.yml
+ M ../.github/workflows/rust.yml
+ M ../.github/workflows/unicode-aliases.yml
+ M ../.github/workflows/windows-agent-ipc.yml
+ M ../bindings/CHANGELOG.md
+ M ../bindings/api/rust-only-exclusions.tsv
+ M ../bindings/e2e/rust/Cargo.lock
+ M ../bindings/e2e/rust/Cargo.toml
+ M ../bindings/rust/Cargo.lock
+ M ../bindings/rust/Cargo.toml
+ M ../docs/rust_development.md
+ M ../rust-toolchain.toml
+ M Cargo.lock
+ M Cargo.toml
+ M docs/toolchain.md
+ M fuzz/Cargo.lock
+ M fuzz/Cargo.toml
+ M revault_bindings/Cargo.toml
+ M revault_cli/Cargo.toml
+ M revault_cli/src/commands/mirror_index.rs
+ M revault_cli/src/commands/recovery.rs
+ M revault_cli/src/main.rs
+ M revault_key_server/Cargo.toml
+ M revault_key_server/src/lib.rs
+ M revault_key_server/src/main.rs
+ M revault_key_server/src/store.rs
+ M revault_key_server/src/tls.rs
+ M revault_key_server/tests/native_https.rs
+ M revault_lockbox_api/Cargo.toml
+ M revault_lockbox_api/src/external_source.rs
+ M revault_lockbox_api/src/file_format/current_header.rs
+ M revault_lockbox_api/src/file_format/page_commitment.rs
+ M revault_lockbox_api/src/keys/crypto.rs
+ M revault_lockbox_api/src/keys/key_slot.rs
+ M revault_lockbox_api/src/keys/key_wrap.rs
+ M revault_lockbox_api/src/keys/signing.rs
+ M revault_lockbox_api/src/lib.rs
+ M revault_lockbox_api/src/lockbox.rs
+ M revault_lockbox_api/src/lockbox/files.rs
+ M revault_lockbox_api/src/lockbox/key_management.rs
+ M revault_lockbox_api/src/lockbox/recovery.rs
+ M revault_lockbox_api/src/lockbox/signed_content.rs
+ M revault_migration/Cargo.toml
+ M revault_publish_protocol/Cargo.toml
+ M revault_publish_protocol/src/client/http.rs
+ M revault_publish_protocol/src/exchange/client.rs
+ M revault_tooling/Cargo.toml
+ M revault_tooling/src/main.rs
+ M revault_tooling/src/package_conformance.rs
+ M revault_vault_api/Cargo.toml
+ M revault_vault_api/src/key_format.rs
+ M revault_vault_api/src/unix.rs
+ M revault_vault_api/src/vault_directory.rs
+ M revault_wasm_bindings/Cargo.toml
+ M xtask/Cargo.toml
+ M xtask/README.md
+ M xtask/src/build.rs
+ M xtask/src/dependencies.rs
+ M xtask/src/main.rs
+ M xtask/src/quality.rs
+?? ../docs/evidence/rind-migration-2026-11-10/
+?? revault_key_server/src/acme_native/
+?? revault_lockbox_api/src/native_crypto.rs
+?? revault_lockbox_api/src/native_crypto/

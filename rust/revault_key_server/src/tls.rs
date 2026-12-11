@@ -5,9 +5,9 @@ use std::net::{SocketAddr, TcpListener};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::acme_native::{self as rustls_acme, caches::DirCache, AcmeConfig, UseChallenge};
 use axum::Router;
 use futures_util::StreamExt;
-use rustls_acme::{caches::DirCache, AcmeConfig, UseChallenge};
 
 use crate::server::{make_app, start_background_maintenance};
 use crate::server_log::log_server_event;
@@ -124,6 +124,7 @@ fn challenge_app(service: rustls_acme::tower::TowerHttp01ChallengeService) -> Ro
 /// Serve the key API over HTTPS and renew certificates without restarting.
 /// Both listeners use the configured IP; HTTP serves only ACME challenges.
 pub fn run_https(bind: &str, settings: AcmeSettings, store: Arc<PublishStore>) -> io::Result<()> {
+    revault_lockbox_api::check_crypto_support().map_err(io::Error::other)?;
     let https_addr = settings.validate(bind)?;
     let http_addr = SocketAddr::new(https_addr.ip(), settings.http_port);
     // Bind both sockets before starting issuance or background workers.

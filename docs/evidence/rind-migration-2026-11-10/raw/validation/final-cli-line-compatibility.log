@@ -1,0 +1,187 @@
+warning: revault_key_server@0.0.53: reVault key/topology server production operation requires a separate commercial license from OnePub IP Pty Ltd; see revault_key_server/LICENSE
+   Compiling revault_cli v0.6.1 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_cli)
+    Finished `test` profile [optimized + debuginfo] target(s) in 1.21s
+     Running tests/line_compatibility.rs (target/debug/deps/line_compatibility-7e73eb2730ae2d9b)
+
+running 1 test
+Owned test agent namespace: /tmp/rv-agent-jEmr6P
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851648
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851648 elapsed=25.855218ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851649
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851649 elapsed=25.514792ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851650
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851650 elapsed=526.902602ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851669
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851669 elapsed=276.247977ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851673
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851673 elapsed=175.98643ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851674
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851674 elapsed=502.02884ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851680
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851680 elapsed=25.682845ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851681
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851681 elapsed=50.585517ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851682
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851682 elapsed=200.963423ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851690
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851690 elapsed=25.484661ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851691
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851691 elapsed=50.664188ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851698
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851698 elapsed=25.39946ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851699
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851699 elapsed=200.977143ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851701
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851701 elapsed=176.188334ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851704
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851704 elapsed=176.02691ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851707
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851707 elapsed=276.225157ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851710
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851710 elapsed=25.549402ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851711
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851711 elapsed=25.41806ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851712
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851712 elapsed=25.96747ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851713
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851713 elapsed=50.693638ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851722
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851722 elapsed=25.496142ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851723
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851723 elapsed=176.300465ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851752
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851752 elapsed=175.830327ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851767
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851767 elapsed=50.518265ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851769
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851769 elapsed=25.491981ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851773
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851773 elapsed=50.705289ms status=exit status: 12
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851790
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851790 elapsed=25.511281ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851792
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851792 elapsed=75.54964ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851800
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851800 elapsed=50.575347ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851803
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851803 elapsed=50.671698ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851804
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851804 elapsed=50.582946ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851805
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851805 elapsed=50.639538ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851806
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851806 elapsed=226.21491ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851819
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851819 elapsed=226.157889ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851947
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851947 elapsed=25.614844ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851962
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=851962 elapsed=76.700028ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852013
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852013 elapsed=301.234931ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852061
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852061 elapsed=25.534172ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852062
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852062 elapsed=50.605217ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852069
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852069 elapsed=25.737055ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852072
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852072 elapsed=25.648764ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852088
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852088 elapsed=200.956633ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852161
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852161 elapsed=25.41156ms status=exit status: 0
+Owned test agent stopped and fixture directories removed
+Owned test agent namespace: /tmp/rv-agent-GnJiZ7
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852175
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852175 elapsed=25.444281ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852177
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852177 elapsed=26.908985ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852194
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852194 elapsed=502.124393ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852217
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852217 elapsed=301.136729ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852385
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852385 elapsed=226.097428ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852450
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852450 elapsed=728.949812ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852470
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852470 elapsed=50.596307ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852471
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852471 elapsed=50.578247ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852473
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852473 elapsed=201.080174ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852476
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852476 elapsed=25.566943ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852478
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852478 elapsed=50.576386ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852485
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852485 elapsed=25.604563ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852486
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852486 elapsed=176.068351ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852488
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852488 elapsed=175.99838ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852489
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852489 elapsed=175.921559ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852490
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852490 elapsed=276.341329ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852493
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852493 elapsed=25.615143ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852494
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852494 elapsed=25.479301ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852495
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852495 elapsed=25.513902ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852496
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852496 elapsed=50.645777ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852503
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852503 elapsed=25.518532ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852504
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852504 elapsed=201.072734ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852527
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852527 elapsed=352.787174ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852554
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852554 elapsed=101.575819ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852556
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852556 elapsed=26.59829ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852557
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852557 elapsed=51.42554ms status=exit status: 12
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852564
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852564 elapsed=26.453007ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852565
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852565 elapsed=102.872881ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852572
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852572 elapsed=78.01824ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852573
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852573 elapsed=52.681751ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852575
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852575 elapsed=51.991629ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852594
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852594 elapsed=50.721618ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852595
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852595 elapsed=201.716286ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852599
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852599 elapsed=200.954183ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852681
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852681 elapsed=25.386039ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852682
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852682 elapsed=50.510165ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852689
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852689 elapsed=301.268372ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852707
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852707 elapsed=25.500211ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852708
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852708 elapsed=50.511005ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852715
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852715 elapsed=25.435561ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852716
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852716 elapsed=25.39062ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852717
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852717 elapsed=175.860268ms status=exit status: 0
+CLI start: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852789
+CLI end: test=published_cli_and_candidate_read_and_update_each_others_archives_and_vaults pid=852789 elapsed=25.40333ms status=exit status: 0
+Owned test agent stopped and fixture directories removed
+test published_cli_and_candidate_read_and_update_each_others_archives_and_vaults ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 10.33s
+
+EXIT=0

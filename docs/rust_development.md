@@ -3,6 +3,10 @@
 This project follows local security and storage invariants first, then general
 Rust idioms.
 
+Use the pinned Rust 1.95.0 toolchain. The native rind migration raises the
+active crates' minimum Rust version; frozen historical migration packages keep
+their existing declarations. See the [toolchain policy](../rust/docs/toolchain.md).
+
 ## References
 
 Use these as the baseline:

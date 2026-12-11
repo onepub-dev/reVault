@@ -1,9 +1,6 @@
-use chacha20poly1305::aead::{Aead, KeyInit};
-use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 use ml_kem::kem::{Decapsulate, Encapsulate, Kem, KeyExport};
 use ml_kem::MlKem1024;
 use sha2::{Digest, Sha512_256};
-use x25519_dalek::{PublicKey as X25519PublicKey, StaticSecret as X25519SecretKey};
 use zeroize::Zeroizing;
 
 use crate::{secret_vec::SecretVec, Error, Result};
@@ -52,12 +49,16 @@ impl ContactKeyPair {
     pub fn generate() -> Result<Self> {
         let mut x25519_secret_bytes = Zeroizing::new([0_u8; X25519_KEY_LEN]);
         getrandom::fill(&mut *x25519_secret_bytes).map_err(|err| Error::Io(err.to_string()))?;
-        let x25519_secret_key = X25519SecretKey::from(*x25519_secret_bytes);
-        let x25519_public_key = X25519PublicKey::from(&x25519_secret_key).to_bytes();
+        let x25519_secret_key = x25519_key(&x25519_secret_bytes)?;
+        let x25519_public_key = x25519_secret_key
+            .public_key()
+            .as_ref()
+            .try_into()
+            .expect("32-byte public key");
 
         let (mlkem_decapsulation_key, mlkem_encapsulation_key) = MlKem1024::generate_keypair();
         let mlkem_seed = Zeroizing::new(mlkem_decapsulation_key.to_bytes());
-        let x25519_bytes = Zeroizing::new(x25519_secret_key.to_bytes());
+        let x25519_bytes = x25519_secret_bytes;
         let private_key_bytes = encode_private_key(&x25519_bytes, mlkem_seed.as_ref())?;
 
         Ok(Self {
@@ -82,9 +83,10 @@ impl ContactKeyPair {
     pub fn decrypt(&self, wrapped: &ContactWrappedKey) -> Result<Vec<u8>> {
         self.private_key_bytes.with_bytes(|bytes| {
             let decoded = decode_private_key(bytes)?;
-            let x25519_secret_key = X25519SecretKey::from(*decoded.x25519_secret_key);
-            let peer = X25519PublicKey::from(wrapped.x25519_ephemeral_public_key);
-            let x25519_secret = x25519_secret_key.diffie_hellman(&peer);
+            let x25519_secret_key = x25519_key(&decoded.x25519_secret_key)?;
+            let x25519_secret = x25519_secret_key
+                .agree(&wrapped.x25519_ephemeral_public_key)
+                .map_err(|_| Error::InvalidKey)?;
 
             let seed = ml_kem::Seed::try_from(decoded.mlkem_seed.as_slice()).map_err(|_| {
                 Error::InvalidKeyMaterial("ML-KEM private seed has the wrong length".to_string())
@@ -94,18 +96,14 @@ impl ContactKeyPair {
                 Zeroizing::new(mlkem_decapsulation_key.decapsulate(&wrapped.mlkem_ciphertext));
 
             let wrapping_key = Zeroizing::new(derive_wrapping_key(
-                &x25519_secret,
+                x25519_secret.as_ref(),
                 &mlkem_secret,
                 &wrapped.x25519_ephemeral_public_key,
                 &wrapped.mlkem_ciphertext,
                 &self.x25519_public_key,
                 &self.mlkem_encapsulation_key,
             )?);
-            let cipher = ChaCha20Poly1305::new(&Key::from(*wrapping_key));
-            let key = cipher
-                .decrypt(&Nonce::from([0_u8; 12]), wrapped.encrypted_key.as_ref())
-                .map_err(|_| Error::InvalidKey);
-            key
+            crate::native_crypto::open(&wrapping_key, &[0; 12], &[], &wrapped.encrypted_key)
         })?
     }
 
@@ -126,8 +124,12 @@ impl ContactKeyPair {
         let (x25519_public_key, mlkem_encapsulation_key) =
             private_key_bytes.with_bytes(|bytes| {
                 let decoded = decode_private_key(bytes)?;
-                let x25519_secret_key = X25519SecretKey::from(*decoded.x25519_secret_key);
-                let x25519_public_key = X25519PublicKey::from(&x25519_secret_key).to_bytes();
+                let x25519_secret_key = x25519_key(&decoded.x25519_secret_key)?;
+                let x25519_public_key = x25519_secret_key
+                    .public_key()
+                    .as_ref()
+                    .try_into()
+                    .expect("32-byte public key");
                 let seed = ml_kem::Seed::try_from(decoded.mlkem_seed.as_slice()).map_err(|_| {
                     Error::InvalidKeyMaterial(
                         "ML-KEM private seed has the wrong length".to_string(),
@@ -162,6 +164,7 @@ impl ContactPublicKey {
     /// Returns `Error::InvalidKeyMaterial` if the bytes do not encode a
     /// supported hybrid contact public key.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        crate::native_crypto::check_cpu()?;
         decode_public_key(bytes)
     }
 
@@ -176,26 +179,28 @@ impl ContactPublicKey {
     pub fn encrypt(&self, content_key: &[u8]) -> Result<ContactWrappedKey> {
         let mut ephemeral_secret_bytes = Zeroizing::new([0_u8; X25519_KEY_LEN]);
         getrandom::fill(&mut *ephemeral_secret_bytes).map_err(|err| Error::Io(err.to_string()))?;
-        let ephemeral_secret = X25519SecretKey::from(*ephemeral_secret_bytes);
-        let x25519_ephemeral_public_key = X25519PublicKey::from(&ephemeral_secret).to_bytes();
-        let peer = X25519PublicKey::from(self.x25519_public_key);
-        let x25519_secret = ephemeral_secret.diffie_hellman(&peer);
+        let ephemeral_secret = x25519_key(&ephemeral_secret_bytes)?;
+        let x25519_ephemeral_public_key = ephemeral_secret
+            .public_key()
+            .as_ref()
+            .try_into()
+            .expect("32-byte public key");
+        let x25519_secret = ephemeral_secret
+            .agree(&self.x25519_public_key)
+            .map_err(|_| Error::InvalidKey)?;
 
         let (mlkem_ciphertext, mlkem_secret) = self.mlkem_encapsulation_key.encapsulate();
         let mlkem_secret = Zeroizing::new(mlkem_secret);
 
         let wrapping_key = Zeroizing::new(derive_wrapping_key(
-            &x25519_secret,
+            x25519_secret.as_ref(),
             &mlkem_secret,
             &x25519_ephemeral_public_key,
             &mlkem_ciphertext,
             &self.x25519_public_key,
             &self.mlkem_encapsulation_key,
         )?);
-        let cipher = ChaCha20Poly1305::new(&Key::from(*wrapping_key));
-        let encrypted_key = cipher
-            .encrypt(&Nonce::from([0_u8; 12]), content_key)
-            .map_err(|_| Error::InvalidKey)?;
+        let encrypted_key = crate::native_crypto::seal(&wrapping_key, &[0; 12], &[], content_key)?;
         Ok(ContactWrappedKey {
             x25519_ephemeral_public_key,
             mlkem_ciphertext,
@@ -318,18 +323,19 @@ fn decode_private_key(bytes: &[u8]) -> Result<DecodedPrivateKey> {
 // for this suite. Both parties hash the ciphertexts and recipient keys in
 // the same order, binding the wrapping key to this encapsulation.
 fn derive_wrapping_key(
-    x25519_secret: &x25519_dalek::SharedSecret,
+    x25519_secret: &[u8],
     mlkem_secret: &ml_kem::SharedKey,
     ephemeral: &[u8; 32],
     ciphertext: &ml_kem::Ciphertext<MlKem1024>,
     recipient_x25519: &[u8; 32],
     recipient_mlkem: &ml_kem::EncapsulationKey1024,
 ) -> Result<[u8; 32]> {
-    if !x25519_secret.was_contributory() {
+    // rind rejects non-contributory inputs in PrivateKey::agree.
+    if x25519_secret.len() != X25519_KEY_LEN {
         return Err(Error::InvalidKey);
     }
     let mut digest = Sha512_256::new();
-    digest.update(x25519_secret.as_bytes());
+    digest.update(x25519_secret);
     digest.update(mlkem_secret);
     digest.update(ephemeral);
     digest.update(ciphertext);
@@ -444,9 +450,16 @@ impl<'a> Reader<'a> {
     }
 }
 
+fn x25519_key(bytes: &[u8; 32]) -> Result<rind::agreement::PrivateKey> {
+    crate::native_crypto::check_cpu()?;
+    rind::agreement::PrivateKey::from_scalar(&rind::agreement::X25519, bytes)
+        .map_err(|_| Error::InvalidKeyMaterial("invalid X25519 private key".to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use x25519_dalek::{PublicKey as X25519PublicKey, StaticSecret as X25519SecretKey};
 
     fn hex32(input: &str) -> [u8; 32] {
         assert_eq!(input.len(), 64);
@@ -466,7 +479,7 @@ mod tests {
         ));
         let recipient = ml_kem::EncapsulationKey1024::new(&Default::default()).unwrap();
         let key = derive_wrapping_key(
-            &alice.diffie_hellman(&bob),
+            alice.diffie_hellman(&bob).as_bytes(),
             &Default::default(),
             ephemeral.as_bytes(),
             &Default::default(),

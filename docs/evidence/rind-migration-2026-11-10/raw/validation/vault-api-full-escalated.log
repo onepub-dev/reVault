@@ -1,0 +1,115 @@
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.69s
+     Running unittests src/lib.rs (target/debug/deps/revault_vault_api-a30b0b55a273525b)
+
+running 42 tests
+test active_secret::tests::elapsed_ms_is_monotonic_enough_for_logs ... ok
+test active_secret::tests::registration_validates_individual_pid_before_state_changes ... ok
+test agent_config::tests::parses_agent_config_assignments ... ok
+test agent_protocol::tests::compatibility_depends_on_protocol_not_package_version ... ok
+test active_secret::tests::suspend_clears_registry_when_termination_disabled ... ok
+test active_secret::tests::registry_registers_and_unregisters_without_inhibitor ... ok
+test local_secret_activity::tests::unavailable_idle_watcher_cannot_admit_new_secret_scope ... ok
+test platform_secret_store::tests::platform_secret_store_mode_rejects_unknown_values ... ok
+test local_secret_activity::tests::nested_scopes_and_readiness_follow_policy_without_process_actions ... ok
+test unix::tests::buffered_framed_reply_is_read_after_peer_closes ... ok
+test platform_secret_store::tests::platform_secret_store_mode_parses_disabled_values ... ok
+test agent_protocol::tests::protocol_reports_agent_compatibility ... ok
+test unix::tests::control_exchange_reads_reply_without_request_eof ... ok
+test unix::tests::listener_readiness_accepts_a_connection_without_changing_nonblocking_mode ... ok
+test unix::tests::peer_owner_check_accepts_current_user_socket ... ok
+test unix::tests::request_deadline_is_shared_by_reads_and_writes ... ok
+test unix::tests::sleep_watcher_suspend_event_is_detected ... ok
+test agent_protocol::tests::protocol_parses_list_and_activity_responses ... ok
+test unix::tests::stale_socket_cleanup_rejects_non_socket_paths ... ok
+test unix::tests::socket_dir_validation_rejects_unsafe_paths ... ok
+test unix::tests::cache_ttl_admission_preserves_existing_entry ... ok
+test unix::tests::stop_accepts_only_transport_disconnect_errors ... ok
+test unix::tests::suspend_event_clears_cached_lockboxes ... ok
+test vault_directory::alias_name::tests::derivation_repairs_each_character_and_checks_normalized_bytes ... ok
+test vault_directory::alias_name::tests::unicode_grammar_and_nfc_are_shared ... ok
+test vault_directory::lockbox_aliases::tests::alias_record_is_strict_and_names_cannot_escape_collection ... ok
+test agent_protocol::tests::protocol_rejects_line_based_and_oversized_requests ... ok
+test unix::tests::listener_readiness_timeout_returns_for_maintenance ... ok
+test platform_secret_store::tests::auto_open_off_forgets_stored_vault_password ... ok
+test key_format::tests::native_pem_round_trips_private_and_public_keys ... ok
+test key_format::tests::jwk_and_jwks_round_trip ... ok
+test agent_protocol::tests::protocol_parses_put_and_cache_commands ... ok
+test unix::tests::cache_exchange_reads_reply_without_request_eof ... ok
+test key_format::tests::raw_hex_remains_importable ... ok
+test unix::tests::cached_requests_work_without_sleep_watcher ... ok
+test unix::tests::typed_named_entries_have_ttl_and_are_hidden_from_archive_listing ... ok
+test key_format::tests::pem_import_tolerates_shortened_boundary_dashes ... ok
+test unix::tests::idle_read_obeys_absolute_deadline ... ok
+test unix::tests::stalled_write_obeys_absolute_deadline ... ok
+test sleep_watcher::platform::tests::private_logind_delivers_events_and_releases_inhibitor_after_handler ... ok
+test vault_directory::lockbox_aliases::tests::persisted_unicode_and_legacy_aliases_work_in_read_only_and_writable_vaults ... ok
+test sleep_watcher::platform::tests::unresponsive_system_bus_handshake_is_bounded ... ok
+
+test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.00s
+
+     Running tests/exchange.rs (target/debug/deps/exchange-7a5fc1f296e13c2a)
+
+running 1 test
+test pinned_transcript_and_atomic_verified_bundle_survive_reopen ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.61s
+
+     Running tests/linux_secret_service.rs (target/debug/deps/linux_secret_service-3afd20ba39bd02df)
+
+running 9 tests
+test credential_store_child ... ok
+test denied_store_is_an_actionable_error ... ok
+test locked_store_fails_without_prompting ... ok
+test credentials_remain_bidirectionally_compatible_with_keyring_backend ... ok
+test private_secret_service_round_trips_existing_credential_attributes ... ok
+test hung_method_has_a_total_deadline ... ok
+test hung_session_negotiation_has_a_total_deadline ... ok
+test hung_bus_handshake_is_bounded ... ok
+test hung_prompt_is_bounded_even_after_its_method_returns ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.03s
+
+     Running tests/vault_api.rs (target/debug/deps/vault_api-bdb09530e680b7cb)
+
+running 29 tests
+test read_only_vault_credential_process_helper ... ok
+test read_only_vault_writer_process_helper ... ok
+test private_key_file_import_uses_secure_import_path ... ok
+test vault_directory_rejects_unversioned_existing_vaults ... ok
+test unsigned_contact_backup_preserves_recipient_write_access ... ok
+test vault_lock_process_helper ... ok
+test vault_directory_rejects_newer_structure_versions ... ok
+test vault_directory_rejects_older_structure_versions ... ok
+test existing_current_format_vault_migrates_container_signer_record ... ok
+test vault_mutation_and_close_survive_thread_handoff ... ok
+test standalone_vault_file_can_be_created_and_reopened ... ok
+test backup_directory_must_match_the_latest_authenticated_access_state ... ok
+test deleting_default_profile_does_not_strand_vault_container ... ok
+test vault_directory_tracks_profile_generations_and_rotation ... ok
+test vault_directory_stores_profile_email_metadata ... ok
+test read_only_vault_credential_readers_share_locks_across_processes ... ok
+test replacing_default_profile_signer_does_not_replace_vault_container_signer ... ok
+test vault_directory_public_crud_helpers_flow ... ok
+test vault_create_open_and_lock_with_content_key ... ok
+test vault_directory_stores_local_keys_contacts_and_key_directory_backups ... ok
+test vault_reopen_fails_closed_when_container_and_historical_signers_are_missing ... ok
+test vault_reopen_uses_container_signer_when_profile_history_is_missing ... ok
+test vault_convenience_password_store_and_close_all_flow ... ok
+test read_only_vault_reads_credentials_without_creating_missing_signer ... ok
+test vault_open_populates_cache_for_password_lockbox ... ok
+test vault_open_times_out_when_locked_by_process ... ok
+test vault_open_times_out_when_locked_by_thread ... ok
+test vault_open_uses_key_directory_backup_when_embedded_directory_is_corrupt ... ok
+test vault_password_create_and_open_cache_keys_outside_secure_read_access ... ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.48s
+
+   Doc-tests revault_vault_api
+
+running 2 tests
+test revault_vault_api/src/platform_secret_store.rs - platform_secret_store::get_platform_vault_password_for (line 160) - compile ... ok
+test revault_vault_api/src/lib.rs - (line 31) - compile ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+EXIT=0

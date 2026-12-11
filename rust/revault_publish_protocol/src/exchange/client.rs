@@ -36,6 +36,15 @@ impl ExchangeClient {
         let origin = url.origin().ascii_serialization();
         url.set_path("/v2/exchange");
         let agent = ureq::Agent::config_builder()
+            .tls_config(
+                ureq::tls::TlsConfig::builder()
+                    .unversioned_rustls_crypto_provider(std::sync::Arc::new({
+                        revault_lockbox_api::check_crypto_support()
+                            .map_err(|_| invalid("unsupported cryptographic CPU"))?;
+                        rind_rustls::default_provider()
+                    }))
+                    .build(),
+            )
             .max_redirects(0)
             .timeout_global(Some(Duration::from_secs(15)))
             .build()

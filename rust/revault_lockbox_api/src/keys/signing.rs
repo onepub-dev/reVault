@@ -1,11 +1,11 @@
-use ed25519_dalek::{
-    Signature as Ed25519Signature, Signer as Ed25519Signer, SigningKey as Ed25519SigningKey,
-    Verifier as Ed25519Verifier, VerifyingKey as Ed25519VerifyingKey,
-};
+use ml_dsa::signature::{Signer, Verifier};
 use ml_dsa::{
     Keypair, MlDsa87, Signature as MlDsaSignature, SignatureEncoding,
     SigningKey as MlDsaSigningKey, VerifyingKey as MlDsaVerifyingKey,
 };
+use rind::ed25519::KeyPair as Ed25519KeyPair;
+// Keep format 6's strict verification of both the public key and signature point.
+use ed25519_dalek::{Signature as Ed25519Signature, VerifyingKey as Ed25519VerifyingKey};
 use std::fmt;
 use zeroize::Zeroizing;
 
@@ -29,7 +29,7 @@ const ML_DSA_SEED_LEN: usize = 32;
 pub struct OwnerSigningKeyPair {
     private_key_bytes: SecretVec,
     public_key: OwnerSigningPublicKey,
-    ed25519: Ed25519SigningKey,
+    ed25519: Ed25519KeyPair,
     ml_dsa87: MlDsaSigningKey<MlDsa87>,
 }
 
@@ -92,11 +92,17 @@ impl OwnerSigningKeyPair {
         ed25519_seed: Zeroizing<[u8; ED25519_SEED_LEN]>,
         ml_dsa87_seed: Zeroizing<[u8; ML_DSA_SEED_LEN]>,
     ) -> Result<Self> {
-        let ed25519 = Ed25519SigningKey::from_bytes(&ed25519_seed);
+        crate::native_crypto::check_cpu()?;
+        let ed25519 = Ed25519KeyPair::from_seed(ed25519_seed.as_ref())
+            .map_err(|_| Error::InvalidKeyMaterial("invalid Ed25519 seed".to_string()))?;
         let ml_dsa87_seed = Zeroizing::new(ml_dsa::Seed::from(*ml_dsa87_seed));
         let ml_dsa87 = MlDsaSigningKey::<MlDsa87>::from_seed(&ml_dsa87_seed);
         let public_key = OwnerSigningPublicKey {
-            ed25519_public_key: ed25519.verifying_key().to_bytes(),
+            ed25519_public_key: ed25519
+                .public_key()
+                .as_ref()
+                .try_into()
+                .expect("32-byte public key"),
             ml_dsa87_public_key: ml_dsa87.verifying_key().encode().to_vec(),
         };
         let private_key_bytes = encode_private_key_record(&ed25519_seed, ml_dsa87_seed.as_ref())?;
@@ -130,7 +136,7 @@ impl OwnerSigningKeyPair {
             CommitSignature {
                 algorithm: SIGNATURE_ALGORITHM_ED25519,
                 public_key: self.public_key.ed25519_public_key.to_vec(),
-                signature: ed25519_signature.to_bytes().to_vec(),
+                signature: ed25519_signature.as_ref().to_vec(),
             },
             CommitSignature {
                 algorithm: SIGNATURE_ALGORITHM_ML_DSA_87,
@@ -192,6 +198,7 @@ impl OwnerSigningPublicKey {
     }
     /// Decodes a versioned owner signing public-key record.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        crate::native_crypto::check_cpu()?;
         decode_public_key(bytes)
     }
 
@@ -216,6 +223,7 @@ pub(crate) fn verify_commit_signatures(
                 if saw_ed25519 {
                     return Err(Error::CorruptRecord);
                 }
+                crate::native_crypto::check_cpu()?;
                 let public_key = Ed25519VerifyingKey::from_bytes(
                     signature
                         .public_key

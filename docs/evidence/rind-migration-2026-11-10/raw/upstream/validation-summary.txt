@@ -1,0 +1,119 @@
+Validation summary
+==================
+
+Tested tree: eb78013f16aefc1f3c6511144c33356f41dfd015
+Branch: fix/wasm-md5-portability
+Source fix commit: b6728d08289a78b8afc72afc657d66299b88fb62
+Follow-up CI/docs commit: eb78013f16aefc1f3c6511144c33356f41dfd015
+
+The successful validation ran against the exact content now committed at the
+tested tree. Full stdout/stderr was shown in the agent tool session but was not
+saved as standalone raw log files. This file records the commands and observed
+exit statuses; it does not reconstruct full logs.
+
+Tooling and state
+-----------------
+
+- Quest: `.tmp/tools/quest-current`
+- nix-portable: `.tmp/nix-portable`
+- nix-portable state: `.tmp/nix-portable-state`
+- Nix runtime: `NP_RUNTIME=bwrap`
+- Nix executable mounted in the devshell: `/nix/store/j823gnvpxh1fjibycmldrspkk3pgivwp-nix-2.20.6/bin/nix`
+- Isolated rustup executable: `.tmp/cargo-home/bin/rustup`
+- Isolated Rustup home: `.tmp/rustup-home`
+- Isolated Cargo home: `.tmp/cargo-home`
+- Build outputs: `.tmp/target-wasm-1981`, `.tmp/target-rust195`, and
+  `.tmp/target-native-1981`
+- The required CAVP, CCTV, and Wycheproof submodules were initialized at the
+  gitlink revisions recorded by the tested tree.
+
+The stock Quest gate failed under the sandbox before executing its command with
+`gate cannot look up the account's home: EPERM`. Running it through the normal
+escalated validation path resolved that Quest-only sandbox restriction.
+
+Baseline reproduction
+--------------------
+
+Tree: `a4df40898c586021f697f3fbb40d7d5b16e2d041`, before source edits.
+
+Command:
+
+    .tmp/tools/quest-current gate cargo +1.95.0 check -p rind --lib --target wasm32-wasip2 --features wipe --locked
+
+Exit status: 101. It reproduced the failure in `rind/src/low/generic/md5.rs:22`:
+E0658, inline assembly is unstable on this architecture, plus an invalid `reg`
+register class (only `local` is supported).
+
+Focused MD5 tests
+-----------------
+
+Each command ran through `.tmp/tools/quest-current gate` and the pinned Nix
+devshell, with `CARGO_TARGET_DIR="$PWD/.tmp/target-native-1981"`:
+
+    env PATH="$PWD/.tmp/bin:$PATH" NP_LOCATION="$PWD/.tmp/nix-portable-state" NP_RUNTIME=bwrap .tmp/tools/quest-current gate .tmp/bin/nix develop --command env CARGO_TARGET_DIR="$PWD/.tmp/target-native-1981" cargo test ...
+
+Replace `...` with each test command below:
+
+    cargo test -p rind --lib rfc1321 --locked
+    cargo test -p rind --test crosschecks hashes_every_length --locked
+    cargo test -p rind --test crosschecks hashes_match_aws_lc_rs --locked
+
+All passed under Rust 1.98.1. The RFC 1321 filter ran 2 tests; each differential
+filter ran 1 test.
+
+Rust 1.98.1 Wasm release builds
+-------------------------------
+
+Each command ran through Quest with `RUSTUP_HOME="$PWD/.tmp/rustup-home"`,
+`CARGO_HOME="$PWD/.tmp/cargo-home"`, and
+`CARGO_TARGET_DIR="$PWD/.tmp/target-wasm-1981"`:
+
+    env PATH="$PWD/.tmp/bin:$PATH" NP_LOCATION="$PWD/.tmp/nix-portable-state" NP_RUNTIME=bwrap .tmp/tools/quest-current gate env RUSTUP_HOME="$PWD/.tmp/rustup-home" CARGO_HOME="$PWD/.tmp/cargo-home" CARGO_TARGET_DIR="$PWD/.tmp/target-wasm-1981" .tmp/cargo-home/bin/rustup run 1.98.1 cargo build ...
+
+Replace `...` with each build command below:
+
+    .tmp/cargo-home/bin/rustup run 1.98.1 cargo build --release --lib -p rind --locked --target wasm32-wasip2
+    .tmp/cargo-home/bin/rustup run 1.98.1 cargo build --release --lib -p rind --locked --target wasm32-wasip2 --features wipe
+    .tmp/cargo-home/bin/rustup run 1.98.1 cargo build --release --lib -p rind --locked --target wasm32-unknown-unknown --features getrandom/wasm_js
+    .tmp/cargo-home/bin/rustup run 1.98.1 cargo build --release --lib -p rind --locked --target wasm32-unknown-unknown --features wipe,getrandom/wasm_js
+
+All passed. Browser targets were rerun after the workflow stopped setting
+`RUSTFLAGS`; both default and wipe builds passed without `RUSTFLAGS`.
+
+Rust 1.95.0 qualification
+-------------------------
+
+Each command ran through Quest with isolated Rustup/Cargo homes as above and
+`CARGO_TARGET_DIR="$PWD/.tmp/target-rust195"`:
+
+    env PATH="$PWD/.tmp/bin:$PATH" NP_LOCATION="$PWD/.tmp/nix-portable-state" NP_RUNTIME=bwrap .tmp/tools/quest-current gate env RUSTUP_HOME="$PWD/.tmp/rustup-home" CARGO_HOME="$PWD/.tmp/cargo-home" CARGO_TARGET_DIR="$PWD/.tmp/target-rust195" .tmp/cargo-home/bin/rustup run 1.95.0 cargo build ...
+
+Replace `...` with each build command below:
+
+    .tmp/cargo-home/bin/rustup run 1.95.0 cargo build --release --lib -p rind --locked
+    .tmp/cargo-home/bin/rustup run 1.95.0 cargo build --release --lib -p rind --locked --target wasm32-wasip2 --features wipe
+    .tmp/cargo-home/bin/rustup run 1.95.0 cargo build --release --lib -p rind --locked --target wasm32-unknown-unknown --features getrandom/wasm_js
+    .tmp/cargo-home/bin/rustup run 1.95.0 cargo build --release --lib -p rind --locked --target wasm32-unknown-unknown --features wipe,getrandom/wasm_js
+
+All passed. The browser builds used no `RUSTFLAGS`.
+
+Required `just ci` gate
+-----------------------
+
+The first gate attempt stopped because the three required vector submodules
+were uninitialized; they were then initialized at the tested tree's pinned
+gitlinks. An initial rerun failed at `ci msrv` because nested nix-portable
+wrappers attempted to create another namespace. The successful rerun reused
+the actual Nix binary in the active portable store namespace:
+
+    env PATH="$PWD/.tmp/bin:$PATH" NP_LOCATION="$PWD/.tmp/nix-portable-state" NP_RUNTIME=bwrap CARGO_TARGET_DIR="$PWD/.tmp/target-native-1981" .tmp/tools/quest-current gate .tmp/bin/nix develop --command bash -c 'PATH="/nix/store/j823gnvpxh1fjibycmldrspkk3pgivwp-nix-2.20.6/bin:$PATH" just ci'
+
+Exit status: 0. The gate completed the selected `rs`, `msrv`, `cross`,
+`vartime`, `license`, `inplace`, `testing`, `bench`, `fixtures`, `quest`, `gh`,
+`shell`, and `nix` checks. The Rust nextest run reported 718 passed, 10
+skipped; wipe tests reported 18 passed. Doctests, fixtures, Quest validation,
+workflow alert/action pin checks, shell checks, and Nix formatting checks also
+passed.
+
+No Wasm runtime execution was performed; no runtime engine was installed, and
+runtime execution was optional for this validation request.

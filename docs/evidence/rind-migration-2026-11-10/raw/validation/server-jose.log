@@ -1,0 +1,13 @@
+2026-11-10T08:58:49+11:00
+warning: revault_key_server@0.0.53: reVault key/topology server production operation requires a separate commercial license from OnePub IP Pty Ltd; see revault_key_server/LICENSE
+   Compiling revault_key_server v0.0.53 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_key_server)
+    Finished `test` profile [optimized + debuginfo] target(s) in 1.17s
+     Running unittests src/lib.rs (target/debug/deps/revault_key_server-ca52556744773c68)
+
+running 2 tests
+test acme_native::jose::tests::native_es256_accepts_historical_account_keys_and_signs_valid_jws ... ok
+test acme_native::jose::tests::native_csr_and_certificate_signatures_verify_with_ring ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.00s
+
+EXIT=0

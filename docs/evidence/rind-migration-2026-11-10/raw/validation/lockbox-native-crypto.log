@@ -1,0 +1,33 @@
+2026-11-10T08:54:29+11:00
+   Compiling block-buffer v0.12.1
+   Compiling rind v0.3.2
+   Compiling digest v0.11.3
+   Compiling cipher v0.5.2
+   Compiling signature v3.0.0
+   Compiling curve25519-dalek v5.0.0
+   Compiling sha3 v0.11.0
+   Compiling shake v0.1.0
+   Compiling sha2 v0.11.0
+   Compiling hmac v0.13.0
+   Compiling blake2 v0.11.0
+   Compiling chacha20 v0.10.2
+   Compiling ed25519 v3.0.0
+   Compiling ml-dsa v0.1.1
+   Compiling hkdf v0.13.0
+   Compiling chacha20poly1305 v0.11.0
+   Compiling argon2 v0.6.0
+   Compiling ml-kem v0.3.2
+   Compiling x25519-dalek v3.0.0
+   Compiling ed25519-dalek v3.0.0
+   Compiling revault_lockbox_api v0.0.66 (/home/bsutton/git/revault/.worktrees/rind/rust/revault_lockbox_api)
+    Finished `test` profile [optimized + debuginfo] target(s) in 1m 27s
+     Running unittests src/lib.rs (target/debug/deps/revault_lockbox_api-57383a5784d59ba9)
+
+running 3 tests
+test native_crypto::tests::domain_separated_hashes_and_mac_preserve_bytes ... ok
+test native_crypto::tests::native_aead_matches_rustcrypto_bytes_and_rejects_tampering ... ok
+test native_crypto::tests::native_ed25519_seed_signatures_and_x25519_scalars_preserve_bytes ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 393 filtered out; finished in 0.00s
+
+EXIT=0
