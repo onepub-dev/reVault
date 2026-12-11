@@ -333,6 +333,7 @@ fn help_is_grouped_and_commands_have_specific_help() {
     assert!(!vault_profile_help.contains("on this machine"));
     assert!(vault_profile_help.contains("list"));
     assert!(vault_profile_help.contains("create"));
+    assert!(vault_profile_help.contains("rename"));
     assert!(vault_profile_help.contains("backup"));
     let backup = run_output(bin, &["vault", "profiles", "backup", "--help"]);
     assert_success(&backup);

@@ -73,7 +73,7 @@ fn profile_backup_all_preserves_history_passwords_and_preflights_mappings() {
     let output = f.ok(&["vault", "profiles", "backup", "--to", path]);
     assert!(String::from_utf8_lossy(&output.stdout).contains("all keys"));
     f.fails(&["vault", "profiles", "backup", "--to", path]);
-    f.ok(&["vault", "profiles", "mv", "default", "renamed"]);
+    f.ok(&["vault", "profiles", "rename", "default", "renamed"]);
     let refused = f.run(&["vault", "profiles", "restore", path]);
     assert!(!refused.status.success());
     assert!(String::from_utf8_lossy(&refused.stderr).contains("renamed"));

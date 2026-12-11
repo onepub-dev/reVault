@@ -48,7 +48,7 @@ Restore a backup with:
 lbx vault profiles restore ./personal.profile-backup
 ```
 
-Choose an unused name with `--map personal=recovered`. Repeat `--map` for each name clash. To free an existing name, run `lbx vault profiles rename personal previous` first. The aliases `move` and `mv` also work.
+Choose an unused name with `--map personal=recovered`. Repeat `--map` for each name clash. To free an existing name, run `lbx vault profiles rename personal previous` first.
 
 Restore accepts older single-Profile recovery files. You can use `--name recovered` for a single Profile.
 

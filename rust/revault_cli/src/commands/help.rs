@@ -2112,7 +2112,6 @@ fn vault_profile_command(verbose: bool) -> Command {
                     .help("Create a password profile with a generated secret stored in the Vault."))
         )
         .subcommand(Command::new("rename")
-            .visible_aliases(["move", "mv"])
             .about("Rename a local profile, preserving its credentials, history and access labels.")
             .arg(required("old", "Existing profile name.").add(ArgValueCompleter::new(completion::profile_candidates)))
             .arg(required("new", "New unused profile name.")))
