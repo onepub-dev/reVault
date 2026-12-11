@@ -165,7 +165,7 @@ pub(crate) fn run() -> CliResult<()> {
         "session" => session::run_matches(command_matches),
         "completion" => completion::run_matches(command_matches),
         "access" => keys::access_matches(command_matches, &access),
-        "vault" => vault::run_matches(command_matches),
+        "vault" => vault::run_matches(command_matches, &access),
         "add" => files::add_matches(
             command_matches,
             &access,

@@ -143,6 +143,19 @@ fn export_fixture(dir: &Path, manifest: &Manifest, output: &Path) {
             )
             .unwrap();
         }
+        ("archive", 5) => {
+            use revault_migrate_v5::archive_reader as old;
+            let password = old::SecretString::try_from_slice(PASSWORD).unwrap();
+            let archive =
+                old::Lockbox::open_bytes(bytes, old::LockboxOpen::Password(&password)).unwrap();
+            revault_migrate_v5::export_archive::export_archive(
+                &archive,
+                output,
+                ARTIFACT_PASSWORD,
+                [1; 16],
+            )
+            .unwrap();
+        }
         ("archive", version) if version == u32::from(LOCKBOX_FORMAT_VERSION) => {
             let archive = Lockbox::open_bytes(bytes, LockboxOpen::Password(&password())).unwrap();
             assert_eq!(u32::from(archive.format_version()), manifest.native_version);
@@ -197,6 +210,18 @@ fn export_fixture(dir: &Path, manifest: &Manifest, output: &Path) {
                     let password = old::SecretString::try_from_slice(PASSWORD).unwrap();
                     let vault = old::VaultDirectory::open_or_create(&source, &password).unwrap();
                     revault_migrate_v4::export_archive::export_vault(
+                        &vault,
+                        output,
+                        ARTIFACT_PASSWORD,
+                        [1; 16],
+                    )
+                    .unwrap();
+                }
+                3 if manifest.container_version == 5 => {
+                    use revault_migrate_v5::vault_reader as old;
+                    let password = old::SecretString::try_from_slice(PASSWORD).unwrap();
+                    let vault = old::VaultDirectory::open_or_create(&source, &password).unwrap();
+                    revault_migrate_v5::export_archive::export_vault(
                         &vault,
                         output,
                         ARTIFACT_PASSWORD,
@@ -319,7 +344,7 @@ fn assert_imported_archive_snapshot(
     for bytes in [&mut source_keys, &mut imported_keys] {
         assert!(bytes.len() >= 64);
         assert_eq!(&bytes[..8], b"LBX1KEY\0");
-        assert_eq!(u16::from_le_bytes(bytes[8..10].try_into().unwrap()), 1);
+        assert_eq!(u16::from_le_bytes(bytes[8..10].try_into().unwrap()), 2);
         assert_eq!(u32::from_le_bytes(bytes[12..16].try_into().unwrap()), 64);
         bytes[24..32].fill(0);
     }
@@ -486,7 +511,10 @@ fn historical_fixtures_export_with_frozen_readers() {
         require_content_inventory(&manifest, &snapshot(&artifact));
         count += 1;
     }
-    assert_eq!(count, 9, "update the explicit historical fixture inventory");
+    assert_eq!(
+        count, 11,
+        "update the explicit historical fixture inventory"
+    );
 }
 
 #[test]
@@ -558,47 +586,103 @@ fn retained_versions_cover_migration_or_established_owner_refusal() {
             assert_snapshot(&upgraded, &expected, &dir);
             let destination = temp.path().join("current.lbox");
             let established = archive_owner_fingerprint(&upgraded, ARTIFACT_PASSWORD).unwrap();
-            if established.is_some() && !dir.join("PUBLIC-TEST-owner-private.bin").exists() {
-                // These immutable historical fixtures have no retained owner
-                // private key. Verify refusal, not a fictitious successful import.
-                assert!(matches!(manifest.native_version, 2 | 3));
+            let retained = dir.join("PUBLIC-TEST-owner-private.bin");
+            let legacy = manifest.container_version < LOCKBOX_FORMAT_VERSION;
+            if legacy && !retained.exists() {
+                // No owner private record was retained for these immutable fixtures.
                 let before = fs::read(&upgraded).unwrap();
-                let wrong_owner = OwnerSigningKeyPair::generate().unwrap();
-                assert_ne!(Some(wrong_owner.fingerprint().unwrap()), established);
-                let error =
-                    import_archive(&upgraded, ARTIFACT_PASSWORD, &destination, &wrong_owner)
-                        .unwrap_err();
-                assert!(matches!(error, MigrationError::InvalidHeader(ref message)
-                    if message == "the established owner's signing key is required"));
+                let wrong = OwnerSigningKeyPair::generate().unwrap();
+                assert!(
+                    matches!(import_archive(&upgraded, ARTIFACT_PASSWORD, &destination, &wrong),
+                    Err(MigrationError::InvalidHeader(message)) if message.contains("must be rekeyed"))
+                );
                 assert!(!destination.exists());
                 assert_eq!(fs::read(&upgraded).unwrap(), before);
-                assert_eq!(
-                    digest(&fs::read(dir.join("native.bin")).unwrap()),
-                    manifest.sha256
-                );
                 assert!(unavailable_owners.insert(manifest.native_version));
-                eprintln!("verified retained archive v{} export and owner refusal; positive migration requires original owner key", manifest.native_version);
                 continue;
             }
-            let signer = if let Some(owner) = established.as_deref() {
-                // Deliberately PUBLIC TEST-ONLY signing identity, retained only
-                // for this synthetic immutable fixture. Never a production key.
-                let record = fs::read(dir.join("PUBLIC-TEST-owner-private.bin")).unwrap();
-                let expected_hash =
-                    fs::read_to_string(dir.join("PUBLIC-TEST-owner-private.sha256")).unwrap();
-                assert_eq!(digest(&record), expected_hash.trim());
+            let record = fs::read(retained).unwrap();
+            assert_eq!(
+                digest(&record),
+                fs::read_to_string(dir.join("PUBLIC-TEST-owner-private.sha256"))
+                    .unwrap()
+                    .trim()
+            );
+            let (upgraded, signer) = if legacy {
+                let old_owner = match manifest.container_version {
+                    4 => {
+                        use revault_migrate_v4::archive_reader as old;
+                        old::OwnerSigningKeyPair::from_private_key_record(
+                            old::SecretVec::try_from_slice(&record).unwrap(),
+                        )
+                        .unwrap()
+                        .fingerprint()
+                        .unwrap()
+                    }
+                    5 => {
+                        use revault_migrate_v5::archive_reader as old;
+                        old::OwnerSigningKeyPair::from_private_key_record(
+                            old::SecretVec::try_from_slice(&record).unwrap(),
+                        )
+                        .unwrap()
+                        .fingerprint()
+                        .unwrap()
+                    }
+                    other => panic!("missing historical signer reader for {other}"),
+                };
+                assert_eq!(established.as_deref(), Some(old_owner.as_str()));
+                let mut reader =
+                    ArtifactReader::new(fs::File::open(&upgraded).unwrap(), ARTIFACT_PASSWORD)
+                        .unwrap();
+                let Some(MigrationRecord::Archive(ArchiveRecord::Start {
+                    archive_id,
+                    format_mode,
+                    ..
+                })) = reader.next_json().unwrap()
+                else {
+                    panic!("missing archive identity")
+                };
+                let signer = OwnerSigningKeyPair::generate().unwrap();
+                let mut key = [0; 32];
+                getrandom::fill(&mut key).unwrap();
+                let mut template = Lockbox::create_with_lockbox_id(
+                    key,
+                    revault_lockbox_api::LockboxId::from_bytes(archive_id),
+                );
+                template.set_owner_signing_key(signer.try_clone().unwrap());
+                template
+                    .import_migration_format_mode(format_mode.unwrap_or(0))
+                    .unwrap();
+                template.add_password(&password()).unwrap();
+                template.commit().unwrap();
+                let rotated = temp.path().join("rotated.migration");
+                rekey_archive_artifact(&upgraded, &rotated, ARTIFACT_PASSWORD, &template).unwrap();
+                // Compare every logical record against the immutable source snapshot.
+                let actual = snapshot(&rotated);
+                let old_start = expected
+                    .iter_mut()
+                    .find(|r| r["record"]["type"] == "start")
+                    .unwrap();
+                let new_start = actual
+                    .iter()
+                    .find(|r| r["record"]["type"] == "start")
+                    .unwrap();
+                for key in ["content_key", "key_directory", "owner_fingerprint"] {
+                    assert_ne!(
+                        old_start["record"]["value"][key],
+                        new_start["record"]["value"][key]
+                    );
+                    old_start["record"]["value"][key] = new_start["record"]["value"][key].clone();
+                }
+                assert_snapshot(&rotated, &expected, &dir);
+                (rotated, signer)
+            } else {
                 let signer = OwnerSigningKeyPair::from_private_key_record(
                     revault_lockbox_api::SecretVec::try_from_slice(&record).unwrap(),
                 )
                 .unwrap();
-                assert_eq!(
-                    signer.fingerprint().unwrap(),
-                    owner,
-                    "retain the established signing owner"
-                );
-                signer
-            } else {
-                OwnerSigningKeyPair::generate().unwrap()
+                assert_eq!(established, Some(signer.fingerprint().unwrap()));
+                (upgraded, signer)
             };
             import_archive(&upgraded, ARTIFACT_PASSWORD, &destination, &signer).unwrap();
             let archive = Lockbox::open(&destination, LockboxOpen::Password(&password())).unwrap();
@@ -648,13 +732,63 @@ fn retained_versions_cover_migration_or_established_owner_refusal() {
             verify_vault_artifact(&upgraded, ARTIFACT_PASSWORD).unwrap();
             assert_snapshot(&upgraded, &expected, &dir);
             let destination = temp.path().join("vault");
-            import_vault(&upgraded, ARTIFACT_PASSWORD, &destination, &password()).unwrap();
+            let legacy = manifest.container_version < LOCKBOX_FORMAT_VERSION;
+            if legacy {
+                import_rekeyed_logical_vault(
+                    &upgraded,
+                    ARTIFACT_PASSWORD,
+                    &destination,
+                    &password(),
+                )
+                .unwrap();
+            } else {
+                import_vault(&upgraded, ARTIFACT_PASSWORD, &destination, &password()).unwrap();
+            }
             let vault = VaultDirectory::open_or_create(&destination, &password()).unwrap();
             assert_eq!(
                 vault.structure_version().unwrap(),
                 CURRENT_VAULT_STRUCTURE_VERSION
             );
             export_vault(&vault, &reexport, ARTIFACT_PASSWORD, [2; 16]).unwrap();
+            if legacy {
+                let new = snapshot(&reexport);
+                expected.retain(|r| {
+                    !matches!(
+                        r["record"]["type"].as_str(),
+                        Some("contact" | "key_directory" | "access_label")
+                    )
+                });
+                for profile in expected
+                    .iter_mut()
+                    .filter(|r| r["record"]["type"] == "profile")
+                {
+                    let original = &mut profile["record"]["value"];
+                    let replacement = new
+                        .iter()
+                        .find(|r| {
+                            r["record"]["type"] == "profile"
+                                && r["record"]["value"]["name"] == original["name"]
+                        })
+                        .unwrap();
+                    for (i, generation) in original["generations"]
+                        .as_array_mut()
+                        .unwrap()
+                        .iter_mut()
+                        .enumerate()
+                    {
+                        let renewed = &replacement["record"]["value"]["generations"][i];
+                        for field in [
+                            "contact_fingerprint",
+                            "owner_signing_key",
+                            "private_open_key",
+                        ] {
+                            assert_ne!(generation[field], renewed[field]);
+                            generation[field] = renewed[field].clone();
+                        }
+                    }
+                }
+                expected.sort_by_cached_key(|r| r.to_string());
+            }
             assert_snapshot(&reexport, &expected, &dir);
             vault.create_password_profile("post-migration").unwrap();
             let credential = vault.load_profile_password("post-migration").unwrap();
@@ -670,7 +804,7 @@ fn retained_versions_cover_migration_or_established_owner_refusal() {
             manifest.kind, manifest.native_version
         );
     }
-    assert_eq!(unavailable_owners, [2, 3].into_iter().collect());
+    assert_eq!(unavailable_owners, [1, 2, 3].into_iter().collect());
     // Positive known-owner v2/v3 migration is exercised separately by ordinary
     // ephemeral fixtures; these retained originals are not counted as imports.
     // Pin known historical combinations as well as the current versions.

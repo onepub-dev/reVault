@@ -1,4 +1,4 @@
-use revault_migration::{import_vault_v2, upgrade_vault_artifact};
+use revault_migration::{import_rekeyed_logical_vault, upgrade_vault_artifact};
 use revault_vault_api::{SecretString, VaultDirectory};
 
 #[test]
@@ -23,7 +23,7 @@ fn historical_v2_upgrades_and_old_writer_refuses_v3_without_changes() {
     let current_artifact = temp.path().join("current.migration");
     upgrade_vault_artifact(&artifact, &current_artifact, b"artifact password").unwrap();
     let password = SecretString::try_from_slice(b"vault password").unwrap();
-    import_vault_v2(
+    import_rekeyed_logical_vault(
         &current_artifact,
         b"artifact password",
         &upgraded,
@@ -32,7 +32,7 @@ fn historical_v2_upgrades_and_old_writer_refuses_v3_without_changes() {
     .unwrap();
     let vault = VaultDirectory::open_or_create(&upgraded, &password).unwrap();
     assert_eq!(vault.structure_version().unwrap(), 3);
-    assert_eq!(
+    assert_ne!(
         vault
             .load_private_key("default")
             .unwrap()

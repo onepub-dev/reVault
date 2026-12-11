@@ -22,7 +22,8 @@ secrets.lbox
 |   |   |-- Argon2id salt and parameters
 |   |   `-- encrypted content key
 |   `-- recipient slot
-|       |-- ML-KEM encapsulation ciphertext
+|       |-- ephemeral X25519 public key
+|       |-- ML-KEM-1024 encapsulation ciphertext
 |       `-- encrypted content key
 |
 `-- encrypted page area

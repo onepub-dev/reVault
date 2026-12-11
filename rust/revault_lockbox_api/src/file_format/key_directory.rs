@@ -12,7 +12,7 @@ use crate::{CacheLimit, Error, Result};
 
 const KEY_DIR_MAGIC: &[u8; 8] = b"LBX1KEY\0";
 const KEY_DIR_HEADER_LEN: usize = 64;
-const KEY_DIR_VERSION: u16 = 1;
+const KEY_DIR_VERSION: u16 = 2;
 const MAX_KEY_DIRECTORY_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone)]
@@ -56,7 +56,7 @@ pub(crate) fn key_directory_digest(
     lockbox_id: LockboxId,
     generation: u64,
 ) -> Result<[u8; 32]> {
-    let mut message = b"revault-v4-access-directory-v1\0".to_vec();
+    let mut message = b"revault-v6-access-directory-v1\0".to_vec();
     message.extend_from_slice(&encode_key_directory(slots, lockbox_id, generation, 0)?);
     Ok(crate::crypto::strong_checksum(&message))
 }
@@ -247,7 +247,7 @@ fn encode_key_slots(slots: &[KeySlot]) -> Vec<u8> {
                 write_bytes(&mut out, encrypted_key);
             }
             KeySlot::HybridContact { id, wrapped } => {
-                out.push(2);
+                out.push(3);
                 out.extend_from_slice(&id.to_le_bytes());
                 write_bytes(&mut out, wrapped.x25519_ephemeral_public_key());
                 write_bytes(&mut out, wrapped.ciphertext_bytes());
@@ -286,7 +286,7 @@ fn decode_key_slots(payload: &[u8]) -> Result<Vec<KeySlot>> {
                     encrypted_key,
                 });
             }
-            2 => {
+            3 => {
                 let x25519_ephemeral_public_key = read_bytes(payload, &mut offset)?;
                 let mlkem_ciphertext = read_bytes(payload, &mut offset)?;
                 let encrypted_key = read_bytes(payload, &mut offset)?;
@@ -339,7 +339,7 @@ mod tests {
             encode_key_directory(&[], lockbox_id, 0x0102_0304_0506_0708, 0x1112_1314).unwrap();
 
         assert_eq!(&encoded[0..8], KEY_DIR_MAGIC);
-        assert_eq!(&encoded[8..10], &[0x01, 0x00]);
+        assert_eq!(&encoded[8..10], &[0x02, 0x00]);
         assert_eq!(&encoded[12..16], &[0x40, 0x00, 0x00, 0x00]);
         assert_eq!(
             &encoded[16..24],

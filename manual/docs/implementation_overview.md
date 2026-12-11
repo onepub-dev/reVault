@@ -134,7 +134,8 @@ The current Rust implementation includes:
 
 * ChaCha20-Poly1305 with 256-bit content keys for page-body encryption.
 * Argon2id password key derivation for password slots.
-* ML-KEM-1024 recipient wrapping for public-key sharing.
+* Hybrid X25519 and ML-KEM-1024 Contact wrapping with SHA-512/256 in format 6.
+* Ed25519 and ML-DSA-87 owner signatures, both required for signed commits.
 * Zstandard page compression through a pure-Rust backend.
 * Independent compressed chunks for large files so random access and recovery remain practical.
 

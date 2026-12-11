@@ -325,7 +325,7 @@ fn published_previous_line_migrates(
             .args(args)
             .env("LOCKBOX_VAULT_DIR", &vault)
             .env("LOCKBOX_VAULT_PASSWORD", "migration fixture vault password")
-            .env("LOCKBOX_KEY", "migration fixture archive content key")
+            .env_remove("LOCKBOX_KEY")
             .env_remove("LOCKBOX_PASSWORD")
             .env("LOCKBOX_PLATFORM_SECRET_STORE", "disabled")
             .env("LOCKBOX_SESSION_AGENT_DIR", &agent)
@@ -364,7 +364,8 @@ fn published_previous_line_migrates(
             "raw",
         ],
     );
-    success(baseline, &["shared.lbox", "create", "--signing", "none"]);
+    success(baseline, &["shared.lbox", "create"]);
+    success(baseline, &["shared.lbox", "open"]);
     let payload = b"migration payload\0\xff".repeat(4097);
     std::fs::write(root.path().join("input"), &payload).unwrap();
     success(
@@ -384,16 +385,16 @@ fn published_previous_line_migrates(
         .success());
     let exporters = candidate.parent().unwrap();
     let vault_exporter = exporters.join(format!(
-        "revault-migrate-vault-v4{}",
+        "revault-migrate-vault-v5{}",
         std::env::consts::EXE_SUFFIX
     ));
     let archive_exporter = exporters.join(format!(
-        "revault-migrate-archive-v4{}",
+        "revault-migrate-archive-v5{}",
         std::env::consts::EXE_SUFFIX
     ));
     assert!(
         vault_exporter.is_file() && archive_exporter.is_file(),
-        "build revault_migrate_v4 binaries beside the candidate before this test"
+        "build revault_migrate_v5 binaries beside the candidate before this test"
     );
     success(
         candidate,
@@ -410,7 +411,7 @@ fn published_previous_line_migrates(
         candidate,
         &["vault", "profile", "export", "after.pub", "--format", "raw"],
     );
-    assert_eq!(
+    assert_ne!(
         std::fs::read(root.path().join("before.pub")).unwrap(),
         std::fs::read(root.path().join("after.pub")).unwrap()
     );
@@ -430,6 +431,7 @@ fn published_previous_line_migrates(
             archive_exporter.to_str().unwrap(),
         ],
     );
+    success(candidate, &["shared.lbox", "open"]);
     assert_eq!(
         success(candidate, &["shared.lbox", "cat", "/payload"]),
         payload
@@ -464,7 +466,7 @@ fn published_previous_line_migrates(
         .status
         .success());
     assert_eq!(
-        std::fs::read(root.path().join("shared.lbox.v4-v5.pre-migration")).unwrap(),
+        std::fs::read(root.path().join("shared.lbox.v5-v6.pre-migration")).unwrap(),
         old_archive
     );
     assert_eq!(
@@ -484,6 +486,7 @@ fn published_previous_line_migrates(
         candidate,
         &["doctor", "migrate", "lockbox", "shared.lbox", "--replace"],
     );
+    success(candidate, &["shared.lbox", "open"]);
     assert_eq!(
         success(candidate, &["shared.lbox", "cat", "/payload"]),
         payload

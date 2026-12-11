@@ -386,13 +386,13 @@ mod tests {
         let path = root.join("future.lbox");
         // A synthetic discriminator is necessary: no public future writer exists.
         let mut archive = vec![0; 384];
-        archive[..10].copy_from_slice(b"LBX6HDR\0\x06\0");
+        archive[..10].copy_from_slice(b"LBX7HDR\0\x07\0");
         std::fs::write(&path, &archive).unwrap();
         for mode in ["read", "write"] {
             assert!(file(&path, mode, ptr::null()).is_null());
             let error = diagnostic();
             assert!(
-                error.contains("unsupported lockbox format version 6"),
+                error.contains("unsupported lockbox format version 7"),
                 "{error}"
             );
             assert!(

@@ -1065,6 +1065,38 @@ impl Lockbox {
 }
 
 impl<State> Lockbox<State> {
+    /// Lists historical access for classification.
+    pub fn migration_list_key_slots(&self) -> Vec<LockboxKeySlot> {
+        self.key_slots.iter().map(KeySlot::info).collect()
+    }
+
+    /// Classifies historical password access without modifying the source.
+    pub fn migration_password_opens_slot(&self, id: u64, password: &SecretString) -> Result<bool> {
+        let Some(slot) = self.key_slots.iter().find(|slot| slot.id() == id) else {
+            return Ok(false);
+        };
+        let Ok(key) = slot.try_password(password) else {
+            return Ok(false);
+        };
+        let key = zeroize::Zeroizing::new(key);
+        self.key
+            .with_bytes(|current| current == key.as_slice())
+            .map_err(Into::into)
+    }
+    /// Classifies historical local access without modifying the source archive.
+    pub fn migration_contact_opens_slot(&self, id: u64, contact: &ContactKeyPair) -> Result<bool> {
+        let Some(slot) = self.key_slots.iter().find(|slot| slot.id() == id) else {
+            return Ok(false);
+        };
+        let Ok(key) = slot.try_contact(contact) else {
+            return Ok(false);
+        };
+        let key = zeroize::Zeroizing::new(key);
+        self.key
+            .with_bytes(|current| current == key.as_slice())
+            .map_err(Into::into)
+    }
+
     /// Exports the content key and encoded access directory for a migration
     /// artifact. Both values must remain inside zeroizing/encrypted migration
     /// handling and must never be displayed.

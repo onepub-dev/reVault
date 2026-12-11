@@ -2372,8 +2372,8 @@ fn doctor_lockbox_reports_closed_metadata_and_open_guidance() {
     let doctor = String::from_utf8_lossy(&doctor.stdout);
     assert!(doctor.contains("Lockbox"));
     assert!(doctor.contains(lockbox.to_str().unwrap()));
-    assert!(doctor.starts_with("Lockbox\n  format version: 5\n"));
-    assert!(doctor.contains("Local vault\n  container format version: 5\n"));
+    assert!(doctor.starts_with("Lockbox\n  format version: 6\n"));
+    assert!(doctor.contains("Local vault\n  container format version: 6\n"));
     assert!(doctor.contains("structure version: 3"));
     assert!(doctor.contains(vault_root.join("local-vault.lbox").to_str().unwrap()));
     assert!(doctor.contains("Configured access\n"));
@@ -2661,7 +2661,7 @@ fn cli_env_rename_and_visualize_flow() {
         ],
     );
     let public_jwk_text = String::from_utf8_lossy(&fs::read(&public_jwk).unwrap()).to_string();
-    assert!(public_jwk_text.contains("\"alg\": \"X25519-ML-KEM-768\""));
+    assert!(public_jwk_text.contains("\"alg\": \"X25519-ML-KEM-1024\""));
 
     run(bin, &["vault", "contact", "remove", "default"]);
     run(bin, &["vault", "profile", "remove", "--force", "default"]);
@@ -6155,11 +6155,11 @@ fn session_default_sets_default_lockbox_for_commands() {
     assert_success(&doctor);
     let doctor = String::from_utf8_lossy(&doctor.stdout);
     assert!(
-        doctor.starts_with("Lockbox\n  format version: 5\n"),
+        doctor.starts_with("Lockbox\n  format version: 6\n"),
         "{doctor}"
     );
     assert!(
-        doctor.contains("Local vault\n  container format version: 5\n"),
+        doctor.contains("Local vault\n  container format version: 6\n"),
         "{doctor}"
     );
     assert!(doctor.contains("structure version: 3"), "{doctor}");
@@ -7662,7 +7662,7 @@ fn vault_profile_public_export_and_backup_restore_are_accepted_by_cli() {
 
     let public_exports = [
         ("pem", None, "BEGIN LOCKBOX PUBLIC KEY"),
-        ("jwk", Some("jwk"), "\"alg\": \"X25519-ML-KEM-768\""),
+        ("jwk", Some("jwk"), "\"alg\": \"X25519-ML-KEM-1024\""),
         ("jwks", Some("jwks"), "\"keys\""),
         ("raw", Some("raw-hex"), ""),
     ];

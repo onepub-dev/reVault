@@ -243,7 +243,7 @@ fn public_api_password_and_contact_key_management_flow() {
     assert!(slots.iter().any(|slot| {
         slot.id == contact_slot
             && slot.protection == LockboxKeySlotProtection::Contact
-            && slot.algorithm == LockboxKeySlotAlgorithm::X25519MlKem768ChaCha20Poly1305
+            && slot.algorithm == LockboxKeySlotAlgorithm::X25519MlKem1024ChaCha20Poly1305
     }));
 
     lb.add_file(&p("/secret.txt"), b"shared", false).unwrap();
@@ -324,7 +324,7 @@ fn public_api_recovery_scanner_reports_and_salvages_intact_files() {
             .count(),
         3
     );
-    assert_eq!(&damaged[192..200], b"LBX5HDR\0");
+    assert_eq!(&damaged[192..200], b"LBX6HDR\0");
     damaged[192] ^= 0xff;
 
     let report = RecoveryScanner::scan_bytes(damaged.clone(), KEY);
@@ -734,4 +734,27 @@ fn public_api_mirror_projects_enforce_exclusive_subtree_ownership() {
     lockbox
         .add_file(&p("/projects/docs/manual.md"), b"unmanaged", false)
         .unwrap();
+}
+
+#[test]
+fn released_format_five_requires_external_migration() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../revault_migration/tests/retained/archive-v5/native.bin");
+    let bytes = std::fs::read(path).unwrap();
+    assert_eq!(
+        revault_lockbox_api::probe_lockbox_format_version(&bytes).unwrap(),
+        5
+    );
+    let error = Lockbox::open_bytes(bytes, LockboxOpen::Unencrypted)
+        .err()
+        .unwrap();
+    assert!(matches!(
+        error,
+        revault_lockbox_api::Error::UnsupportedFormatVersion {
+            found: 5,
+            supported: 6,
+            ..
+        }
+    ));
+    assert!(error.guidance().contains("migrate"));
 }

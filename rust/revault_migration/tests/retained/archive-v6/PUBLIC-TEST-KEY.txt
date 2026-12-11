@@ -1,0 +1,1 @@
+Public test-only signing key for this synthetic format-6 fixture.

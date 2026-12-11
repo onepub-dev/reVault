@@ -1577,6 +1577,7 @@ pub(crate) const CLI_PUBLISH_PACKAGES: &[&str] = &[
     "revault_migrate_v2",
     "revault_migrate_v3",
     "revault_migrate_v4",
+    "revault_migrate_v5",
     "revault_migration",
     "revault_key_server",
     "revault_cli",
@@ -2150,10 +2151,13 @@ mod tests {
                 "native_version": release.native_version, "migration_schema": release.migration_schema,
                 "container_version": release.native_version,
                 "raw_container_export": true,
+                "classify_access": true,
+                "verified_container_owner": true,
+                "probe_structure_version": true,
                 "recovery": true,
                 "recovery_directory_protocol": 1,
-                "structure_versions": if release.native_version == 1 { vec![1, 2] } else if release.native_version == 4 { vec![3] } else { vec![release.native_version] },
-                "migration_schemas": if release.native_version == 1 { vec![1, 2] } else { vec![release.migration_schema] },
+                "structure_versions": match release.native_version { 1 => vec![1, 2], 2 => vec![2, 3], _ => vec![3] },
+                "migration_schemas": match release.native_version { 1 => vec![1, 2], 2 => vec![2, 3], _ => vec![release.migration_schema] },
             }),
         }).collect();
         let mut report = ExporterVerification {

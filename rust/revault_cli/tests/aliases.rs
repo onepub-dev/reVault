@@ -1297,6 +1297,11 @@ fn format_four_reader_refuses_unicode_format_five_vault_without_mutation() {
 #[test]
 fn completion_exposes_names_only_and_retains_assignment_destination() {
     let f = Fixture::with_raw_key(false);
+    let elsewhere = tempfile::tempdir().unwrap();
+    let remembered = elsewhere.path().join("remembered archive.lbox");
+    let remembered = remembered.to_str().unwrap();
+    f.ok(&[remembered, "create"]);
+    f.ok(&["vault", "lockbox", "remember", remembered]);
     f.form();
     f.ok(&["a@dev", "open"]);
     f.ok(&["session", "default", "a@dev"]);
@@ -1339,6 +1344,8 @@ fn completion_exposes_names_only_and_retains_assignment_destination() {
             "a@dev",
         ),
         (LBX, vec!["lockbox", "session", "default", "a@d"], "a@dev"),
+        (LBX, vec!["lockbox", "session", "default", ""], remembered),
+        (LBX, vec!["lockbox", "rememb"], remembered),
         (
             LBX,
             vec!["lockbox", "doctor", "migrate", "lockbox", "export", "a@d"],

@@ -38,7 +38,9 @@ replacement; automatic trust in a new generation is not implied.
 The inviter signs an offer containing wire version 1, a random 256-bit exchange
 identifier, its complete bundle, the intended recipient email, creation time
 and expiry. The recipient signs the exact offer and its own complete bundle.
-Signatures require both existing Ed25519 and ML-DSA-65 algorithms.
+Format-6 participants verify both Ed25519 and ML-DSA-87 signatures.
+After migration, exchange and verify each Contact's replacement keys before
+restoring access to shared Lockboxes.
 
 The shared verification value is the full SHA-256 digest of the versioned,
 role-ordered transcript, including both signatures. It is displayed as 16 groups

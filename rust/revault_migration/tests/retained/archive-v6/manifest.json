@@ -1,0 +1,30 @@
+{
+  "kind": "archive",
+  "native_version": 6,
+  "container_version": 6,
+  "writer": "revault_lockbox_api 0.0.66; revault_vault_api 0.0.67 (workspace); source-manifest SHA-256 6bc477ea4dc71400ca4439e16233569363067f8459dcc0f712c4f5fdad1169d7",
+  "migrated_archive_mode": 24,
+  "sha256": "9536a4c7c317c02bf5358e8c5bf8746b74fa36f52438785a34a2745be1a1a2e1",
+  "password": "PUBLIC fixture password - never use outside tests",
+  "coverage": [
+    "description",
+    "directories",
+    "permissions",
+    "empty-files",
+    "unicode",
+    "multi-frame-binary",
+    "symlinks",
+    "normal-variables",
+    "secret-variables",
+    "empty-variables",
+    "form-definitions",
+    "form-revisions",
+    "all-eight-field-kinds",
+    "empty-form",
+    "mirror-remove",
+    "mirror-retain",
+    "mirror-rules-and-identity",
+    "password-and-contact-access",
+    "committed-replacement-and-deletion"
+  ]
+}

@@ -115,3 +115,18 @@ plan_file_fragments_and_progress	CLI directory-recovery planning with progress a
 recover_file_ranges	CLI authenticated partial-file extraction with streamed sidecar callback; no foreign partial-file ownership contract.
 add_file_from_open_file	Rust-owned std::fs::File transfer; foreign callers read their already-open file and pass bytes using lockbox_add_file
 rename_profile	CLI mixed key/password-profile lifecycle operation preserving key generations and local access labels; like delete_profile, mixed-profile management is not exposed by the foreign API in this release.
+mark_migration_rekey_complete	CLI historical Vault rekey and recovery operation.
+migration_contact_fingerprint	CLI historical Vault rekey and recovery operation.
+migration_profile_records	CLI historical Vault rekey and recovery operation.
+migration_rekey_complete	CLI historical Vault rekey and recovery operation.
+open_migration_vault	CLI historical Vault rekey and recovery operation.
+open_rekeyed_for_migration	CLI historical Vault rekey and recovery operation.
+rekey_profiles_for_migration	CLI historical Vault rekey and recovery operation.
+restore_opaque_migration_profile	CLI historical Vault rekey and recovery operation.
+store_migration_vault_password	CLI historical Vault rekey and recovery operation.
+store_opaque_migration_contact	CLI historical Vault rekey and recovery operation.
+verify_migration_profile_rotation	CLI historical Vault rekey and recovery operation.
+pending_contact_restorations	CLI migration reminder and interrupted access-grant reconciliation.
+save_contact_restoration	CLI migration reminder and interrupted access-grant reconciliation.
+update_contact_restoration	CLI migration reminder and interrupted access-grant reconciliation.
+wrapped_grant_digest	CLI migration reminder and interrupted access-grant reconciliation.

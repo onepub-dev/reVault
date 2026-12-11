@@ -3,14 +3,14 @@ use ed25519_dalek::{
     Verifier as Ed25519Verifier, VerifyingKey as Ed25519VerifyingKey,
 };
 use ml_dsa::{
-    Keypair, MlDsa65, Signature as MlDsaSignature, SignatureEncoding,
+    Keypair, MlDsa87, Signature as MlDsaSignature, SignatureEncoding,
     SigningKey as MlDsaSigningKey, VerifyingKey as MlDsaVerifyingKey,
 };
 use std::fmt;
 use zeroize::Zeroizing;
 
 use crate::commit_auth::{
-    CommitSignature, SIGNATURE_ALGORITHM_ED25519, SIGNATURE_ALGORITHM_ML_DSA_65,
+    CommitSignature, SIGNATURE_ALGORITHM_ED25519, SIGNATURE_ALGORITHM_ML_DSA_87,
 };
 use crate::secret_vec::SecretVec;
 use crate::{Error, Result};
@@ -18,7 +18,7 @@ use crate::{Error, Result};
 const SIGNING_PUBLIC_MAGIC: &[u8; 8] = b"LBX1SPUB";
 const SIGNING_PRIVATE_MAGIC: &[u8; 8] = b"LBX1SPRV";
 const SIGNING_KEY_VERSION: u16 = 1;
-const SIGNING_ALGORITHM_ED25519_MLDSA65: u16 = 1;
+const SIGNING_ALGORITHM_ED25519_MLDSA87: u16 = 2;
 const ED25519_SEED_LEN: usize = 32;
 const ML_DSA_SEED_LEN: usize = 32;
 
@@ -30,14 +30,14 @@ pub struct OwnerSigningKeyPair {
     private_key_bytes: SecretVec,
     public_key: OwnerSigningPublicKey,
     ed25519: Ed25519SigningKey,
-    ml_dsa65: MlDsaSigningKey<MlDsa65>,
+    ml_dsa87: MlDsaSigningKey<MlDsa87>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 /// Public verification key for owner-signed lockbox commits.
 pub struct OwnerSigningPublicKey {
     ed25519_public_key: [u8; 32],
-    ml_dsa65_public_key: Vec<u8>,
+    ml_dsa87_public_key: Vec<u8>,
 }
 
 impl OwnerSigningKeyPair {
@@ -55,20 +55,20 @@ impl OwnerSigningKeyPair {
     pub fn fingerprint(&self) -> Result<String> {
         crate::lockbox::owner_signature_fingerprint(&self.empty_signatures())
     }
-    /// Generates a fresh Ed25519 and ML-DSA-65 hybrid signing keypair.
+    /// Generates a fresh Ed25519 and ML-DSA-87 hybrid signing keypair.
     pub fn generate() -> Result<Self> {
         let mut ed25519_seed = Zeroizing::new([0_u8; ED25519_SEED_LEN]);
-        let mut ml_dsa65_seed = Zeroizing::new([0_u8; ML_DSA_SEED_LEN]);
+        let mut ml_dsa87_seed = Zeroizing::new([0_u8; ML_DSA_SEED_LEN]);
         getrandom::fill(&mut *ed25519_seed).map_err(|err| Error::Io(err.to_string()))?;
-        getrandom::fill(&mut *ml_dsa65_seed).map_err(|err| Error::Io(err.to_string()))?;
-        Self::from_seeds(ed25519_seed, ml_dsa65_seed)
+        getrandom::fill(&mut *ml_dsa87_seed).map_err(|err| Error::Io(err.to_string()))?;
+        Self::from_seeds(ed25519_seed, ml_dsa87_seed)
     }
 
     /// Restores a keypair from its secure private-key record.
     pub fn from_private_key_record(private_key_bytes: SecretVec) -> Result<Self> {
-        let (ed25519_seed, ml_dsa65_seed) =
+        let (ed25519_seed, ml_dsa87_seed) =
             private_key_bytes.with_bytes(decode_private_key_record)??;
-        let mut keypair = Self::from_seeds(ed25519_seed, ml_dsa65_seed)?;
+        let mut keypair = Self::from_seeds(ed25519_seed, ml_dsa87_seed)?;
         keypair.private_key_bytes = private_key_bytes;
         Ok(keypair)
     }
@@ -90,21 +90,21 @@ impl OwnerSigningKeyPair {
 
     fn from_seeds(
         ed25519_seed: Zeroizing<[u8; ED25519_SEED_LEN]>,
-        ml_dsa65_seed: Zeroizing<[u8; ML_DSA_SEED_LEN]>,
+        ml_dsa87_seed: Zeroizing<[u8; ML_DSA_SEED_LEN]>,
     ) -> Result<Self> {
         let ed25519 = Ed25519SigningKey::from_bytes(&ed25519_seed);
-        let ml_dsa65_seed = Zeroizing::new(ml_dsa::Seed::from(*ml_dsa65_seed));
-        let ml_dsa65 = MlDsaSigningKey::<MlDsa65>::from_seed(&ml_dsa65_seed);
+        let ml_dsa87_seed = Zeroizing::new(ml_dsa::Seed::from(*ml_dsa87_seed));
+        let ml_dsa87 = MlDsaSigningKey::<MlDsa87>::from_seed(&ml_dsa87_seed);
         let public_key = OwnerSigningPublicKey {
             ed25519_public_key: ed25519.verifying_key().to_bytes(),
-            ml_dsa65_public_key: ml_dsa65.verifying_key().encode().to_vec(),
+            ml_dsa87_public_key: ml_dsa87.verifying_key().encode().to_vec(),
         };
-        let private_key_bytes = encode_private_key_record(&ed25519_seed, ml_dsa65_seed.as_ref())?;
+        let private_key_bytes = encode_private_key_record(&ed25519_seed, ml_dsa87_seed.as_ref())?;
         Ok(Self {
             private_key_bytes,
             public_key,
             ed25519,
-            ml_dsa65,
+            ml_dsa87,
         })
     }
 
@@ -116,8 +116,8 @@ impl OwnerSigningKeyPair {
                 signature: Vec::new(),
             },
             CommitSignature {
-                algorithm: SIGNATURE_ALGORITHM_ML_DSA_65,
-                public_key: self.public_key.ml_dsa65_public_key.clone(),
+                algorithm: SIGNATURE_ALGORITHM_ML_DSA_87,
+                public_key: self.public_key.ml_dsa87_public_key.clone(),
                 signature: Vec::new(),
             },
         ]
@@ -125,7 +125,7 @@ impl OwnerSigningKeyPair {
 
     pub(crate) fn sign(&self, message: &[u8]) -> Vec<CommitSignature> {
         let ed25519_signature = self.ed25519.sign(message);
-        let ml_dsa65_signature = self.ml_dsa65.sign(message);
+        let ml_dsa87_signature = self.ml_dsa87.sign(message);
         vec![
             CommitSignature {
                 algorithm: SIGNATURE_ALGORITHM_ED25519,
@@ -133,9 +133,9 @@ impl OwnerSigningKeyPair {
                 signature: ed25519_signature.to_bytes().to_vec(),
             },
             CommitSignature {
-                algorithm: SIGNATURE_ALGORITHM_ML_DSA_65,
-                public_key: self.public_key.ml_dsa65_public_key.clone(),
-                signature: ml_dsa65_signature.to_bytes().to_vec(),
+                algorithm: SIGNATURE_ALGORITHM_ML_DSA_87,
+                public_key: self.public_key.ml_dsa87_public_key.clone(),
+                signature: ml_dsa87_signature.to_bytes().to_vec(),
             },
         ]
     }
@@ -157,8 +157,8 @@ impl OwnerSigningPublicKey {
                     && s.public_key == self.ed25519_public_key
             })
             && signatures.iter().any(|s| {
-                s.algorithm == SIGNATURE_ALGORITHM_ML_DSA_65
-                    && s.public_key == self.ml_dsa65_public_key
+                s.algorithm == SIGNATURE_ALGORITHM_ML_DSA_87
+                    && s.public_key == self.ml_dsa87_public_key
             })
     }
 
@@ -172,7 +172,7 @@ impl OwnerSigningPublicKey {
         }
         let mut reader = Reader::new(signature);
         let ed25519 = reader.bytes()?;
-        let ml_dsa65 = reader.bytes()?;
+        let ml_dsa87 = reader.bytes()?;
         reader.done()?;
         verify_commit_signatures(
             message,
@@ -183,9 +183,9 @@ impl OwnerSigningPublicKey {
                     signature: ed25519,
                 },
                 CommitSignature {
-                    algorithm: SIGNATURE_ALGORITHM_ML_DSA_65,
-                    public_key: self.ml_dsa65_public_key.clone(),
-                    signature: ml_dsa65,
+                    algorithm: SIGNATURE_ALGORITHM_ML_DSA_87,
+                    public_key: self.ml_dsa87_public_key.clone(),
+                    signature: ml_dsa87,
                 },
             ],
         )
@@ -209,7 +209,7 @@ pub(crate) fn verify_commit_signatures(
         return Err(Error::CorruptRecord);
     }
     let mut saw_ed25519 = false;
-    let mut saw_ml_dsa65 = false;
+    let mut saw_ml_dsa87 = false;
     for signature in signatures {
         match signature.algorithm {
             SIGNATURE_ALGORITHM_ED25519 => {
@@ -227,32 +227,32 @@ pub(crate) fn verify_commit_signatures(
                 let signature = Ed25519Signature::from_slice(&signature.signature)
                     .map_err(|_| Error::CorruptRecord)?;
                 public_key
-                    .verify(message, &signature)
+                    .verify_strict(message, &signature)
                     .map_err(|_| Error::CorruptRecord)?;
                 saw_ed25519 = true;
             }
-            SIGNATURE_ALGORITHM_ML_DSA_65 => {
-                if saw_ml_dsa65 {
+            SIGNATURE_ALGORITHM_ML_DSA_87 => {
+                if saw_ml_dsa87 {
                     return Err(Error::CorruptRecord);
                 }
-                let public_key = MlDsaVerifyingKey::<MlDsa65>::decode(
+                let public_key = MlDsaVerifyingKey::<MlDsa87>::decode(
                     &signature
                         .public_key
                         .as_slice()
                         .try_into()
                         .map_err(|_| Error::CorruptRecord)?,
                 );
-                let signature = MlDsaSignature::<MlDsa65>::try_from(signature.signature.as_slice())
+                let signature = MlDsaSignature::<MlDsa87>::try_from(signature.signature.as_slice())
                     .map_err(|_| Error::CorruptRecord)?;
                 public_key
                     .verify(message, &signature)
                     .map_err(|_| Error::CorruptRecord)?;
-                saw_ml_dsa65 = true;
+                saw_ml_dsa87 = true;
             }
             _ => return Err(Error::CorruptRecord),
         }
     }
-    if saw_ed25519 && saw_ml_dsa65 {
+    if saw_ed25519 && saw_ml_dsa87 {
         Ok(())
     } else {
         Err(Error::CorruptRecord)
@@ -284,9 +284,9 @@ fn encode_public_key(key: &OwnerSigningPublicKey) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(SIGNING_PUBLIC_MAGIC);
     put_u16(&mut out, SIGNING_KEY_VERSION);
-    put_u16(&mut out, SIGNING_ALGORITHM_ED25519_MLDSA65);
+    put_u16(&mut out, SIGNING_ALGORITHM_ED25519_MLDSA87);
     out.extend_from_slice(&key.ed25519_public_key);
-    put_bytes(&mut out, &key.ml_dsa65_public_key);
+    put_bytes(&mut out, &key.ml_dsa87_public_key);
     out
 }
 
@@ -296,25 +296,32 @@ fn decode_public_key(bytes: &[u8]) -> Result<OwnerSigningPublicKey> {
     reader.version()?;
     reader.algorithm()?;
     let ed25519_public_key = reader.array32()?;
-    let ml_dsa65_public_key = reader.bytes()?;
+    let ml_dsa87_public_key = reader.bytes()?;
+    if ml_dsa87_public_key.len() != 2592
+        || Ed25519VerifyingKey::from_bytes(&ed25519_public_key)
+            .map_err(|_| Error::InvalidKeyMaterial("invalid Ed25519 public key".into()))?
+            .is_weak()
+    {
+        return Err(Error::InvalidKeyMaterial("invalid owner public key".into()));
+    }
     reader.done()?;
     Ok(OwnerSigningPublicKey {
         ed25519_public_key,
-        ml_dsa65_public_key,
+        ml_dsa87_public_key,
     })
 }
 
 fn encode_private_key_record(
     ed25519_seed: &[u8; ED25519_SEED_LEN],
-    ml_dsa65_seed: &[u8],
+    ml_dsa87_seed: &[u8],
 ) -> Result<SecretVec> {
     let mut out = SecretVec::new();
     out.try_extend_from_slice(SIGNING_PRIVATE_MAGIC)?;
     out.try_extend_from_slice(&SIGNING_KEY_VERSION.to_le_bytes())?;
-    out.try_extend_from_slice(&SIGNING_ALGORITHM_ED25519_MLDSA65.to_le_bytes())?;
+    out.try_extend_from_slice(&SIGNING_ALGORITHM_ED25519_MLDSA87.to_le_bytes())?;
     out.try_extend_from_slice(ed25519_seed)?;
-    out.try_extend_from_slice(&(ml_dsa65_seed.len() as u32).to_le_bytes())?;
-    out.try_extend_from_slice(ml_dsa65_seed)?;
+    out.try_extend_from_slice(&(ml_dsa87_seed.len() as u32).to_le_bytes())?;
+    out.try_extend_from_slice(ml_dsa87_seed)?;
     Ok(out)
 }
 
@@ -329,9 +336,9 @@ fn decode_private_key_record(bytes: &[u8]) -> Result<SigningSeeds> {
     reader.version()?;
     reader.algorithm()?;
     let ed25519_seed = Zeroizing::new(reader.array32()?);
-    let ml_dsa65_seed = Zeroizing::new(reader.array32_bytes()?);
+    let ml_dsa87_seed = Zeroizing::new(reader.array32_bytes()?);
     reader.done()?;
-    Ok((ed25519_seed, ml_dsa65_seed))
+    Ok((ed25519_seed, ml_dsa87_seed))
 }
 
 fn put_u16(out: &mut Vec<u8>, value: u16) {
@@ -375,7 +382,7 @@ impl<'a> Reader<'a> {
 
     fn algorithm(&mut self) -> Result<()> {
         let algorithm = self.u16()?;
-        if algorithm != SIGNING_ALGORITHM_ED25519_MLDSA65 {
+        if algorithm != SIGNING_ALGORITHM_ED25519_MLDSA87 {
             return Err(Error::InvalidKeyMaterial(format!(
                 "owner signing key algorithm {algorithm} is not supported"
             )));

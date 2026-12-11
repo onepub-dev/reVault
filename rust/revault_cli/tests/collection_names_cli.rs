@@ -12,7 +12,10 @@ impl Fixture {
             .args(args)
             .current_dir(self.0.path())
             .env("LOCKBOX_VAULT_DIR", self.0.path().join("vault"))
-            .env("LOCKBOX_SESSION_AGENT_DIR", self.0.path().join("agent"))
+            .env(
+                "LOCKBOX_SESSION_AGENT_DIR",
+                common::agent_socket_dir(&self.0.path().join("agent")),
+            )
             .env("LOCKBOX_PLATFORM_SECRET_STORE", "disabled")
             .env("LOCKBOX_VAULT_PASSWORD", "collection test vault password")
             .env("LOCKBOX_PASSWORD", "collection test archive password")
@@ -40,6 +43,10 @@ impl Fixture {
 #[test]
 fn canonical_collections_and_hidden_aliases_share_persisted_state() {
     let fixture = Fixture(TestTempDir::new("collection-names"));
+    let _guard = common::TestAgentGuard::new(
+        &common::agent_socket_dir(&fixture.0.path().join("agent")),
+        Some(&fixture.0.path().join("vault")),
+    );
     fixture.run(&["vault", "init"]);
     fixture.run(&["vault", "profiles", "create", "collection-owner"]);
     assert!(fixture

@@ -4,7 +4,7 @@ use crate::{
 };
 use revault_lockbox_api::SecretVec;
 use serde::{Deserialize, Serialize};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
@@ -39,6 +39,8 @@ pub struct MigrationJournal {
     pub source_format_version: u32,
     /// Represents the source fingerprint carried by this record case.
     pub source_fingerprint: [u8; 32],
+    /// Digest of the independently reopened container before replacement.
+    pub verified_output_fingerprint: Option<[u8; 32]>,
     /// Represents the target format version carried by this record case.
     pub target_format_version: u32,
     /// Represents the current stage carried by this record case.
@@ -60,6 +62,8 @@ struct MigrationJournalWire {
     source_path: PathBuf,
     source_format_version: u32,
     source_fingerprint: [u8; 32],
+    #[serde(default)]
+    verified_output_fingerprint: Option<[u8; 32]>,
     target_format_version: u32,
     current_stage: MigrationStage,
     temporary_paths: Vec<PathBuf>,
@@ -73,6 +77,7 @@ impl PartialEq for MigrationJournal {
             && self.source_path == other.source_path
             && self.source_format_version == other.source_format_version
             && self.source_fingerprint == other.source_fingerprint
+            && self.verified_output_fingerprint == other.verified_output_fingerprint
             && self.target_format_version == other.target_format_version
             && self.current_stage == other.current_stage
             && self.temporary_paths == other.temporary_paths
@@ -91,12 +96,7 @@ impl MigrationJournal {
             MigrationError::Io("journal path has no parent directory".to_string())
         })?;
         fs::create_dir_all(parent).map_err(|err| MigrationError::Io(err.to_string()))?;
-        let temporary = path.with_extension("migration-state.tmp");
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .open(&temporary)
+        let temporary = tempfile::NamedTempFile::new_in(parent)
             .map_err(|err| MigrationError::Io(err.to_string()))?;
         let header = MigrationHeader {
             artifact_kind: ArtifactKind::Journal,
@@ -105,23 +105,29 @@ impl MigrationJournal {
             target_native_version: Some(self.target_format_version),
             operation_id: self.operation_id,
         };
-        let mut writer = ArtifactWriter::new_with_passphrase(file, header, passphrase)?;
+        let mut writer = ArtifactWriter::new_with_passphrase(temporary, header, passphrase)?;
         writer.write_json(&MigrationJournalWire {
             operation_id: self.operation_id,
             artifact_kind: self.artifact_kind,
             source_path: self.source_path.clone(),
             source_format_version: self.source_format_version,
             source_fingerprint: self.source_fingerprint,
+            verified_output_fingerprint: self.verified_output_fingerprint,
             target_format_version: self.target_format_version,
             current_stage: self.current_stage,
             temporary_paths: self.temporary_paths.clone(),
             exporter_version: self.exporter_version.clone(),
         })?;
         writer.write_secure_raw(&self.artifact_key)?;
-        let file = writer.finish()?;
-        file.sync_all()
+        let temporary = writer.finish()?;
+        temporary
+            .as_file()
+            .sync_all()
             .map_err(|err| MigrationError::Io(err.to_string()))?;
-        fs::rename(&temporary, path).map_err(|err| MigrationError::Io(err.to_string()))
+        temporary
+            .persist(path)
+            .map(|_| ())
+            .map_err(|err| MigrationError::Io(err.to_string()))
     }
 
     /// Loads load.
@@ -153,6 +159,7 @@ impl MigrationJournal {
             source_path: wire.source_path,
             source_format_version: wire.source_format_version,
             source_fingerprint: wire.source_fingerprint,
+            verified_output_fingerprint: wire.verified_output_fingerprint,
             target_format_version: wire.target_format_version,
             current_stage: wire.current_stage,
             temporary_paths: wire.temporary_paths,
@@ -176,6 +183,7 @@ mod tests {
             source_path: PathBuf::from("secrets.lbox"),
             source_format_version: 1,
             source_fingerprint: [4; 32],
+            verified_output_fingerprint: None,
             target_format_version: 2,
             current_stage: MigrationStage::Export,
             temporary_paths: vec![PathBuf::from("temporary")],
@@ -201,6 +209,7 @@ mod tests {
             source_path: PathBuf::from("vault"),
             source_format_version: 1,
             source_fingerprint: [9; 32],
+            verified_output_fingerprint: Some([7; 32]),
             target_format_version: 2,
             current_stage: MigrationStage::Export,
             temporary_paths: vec![PathBuf::from("temporary")],

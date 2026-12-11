@@ -1191,6 +1191,21 @@ impl<State> Lockbox<State> {
         self.key_slots.iter().map(KeySlot::info).collect()
     }
 
+    /// Digest of a single wrapped grant, stable across unrelated access edits.
+    #[cfg(feature = "vault-integration")]
+    pub fn wrapped_grant_digest(&self, id: u64) -> Result<Option<[u8; 32]>> {
+        use sha2::{Digest, Sha256};
+        self.key_slots
+            .iter()
+            .find(|slot| slot.id() == id)
+            .map(|slot| {
+                let bytes =
+                    encode_key_directory(std::slice::from_ref(slot), self.lockbox_id, 0, 0)?;
+                Ok(Sha256::digest(bytes).into())
+            })
+            .transpose()
+    }
+
     /// Export a backup copy of the key directory without changing the archive.
     #[cfg(feature = "vault-integration")]
     pub(crate) fn export_key_directory_backup(&self) -> Result<Vec<u8>> {

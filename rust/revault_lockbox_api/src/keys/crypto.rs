@@ -3,7 +3,7 @@ use chacha20poly1305::Tag;
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 use getrandom::fill as getrandom;
 use hmac::{Hmac, Mac};
-use sha2::{Digest, Sha256};
+use sha2::{Digest, Sha256, Sha512, Sha512_256};
 use zeroize::Zeroize;
 
 use crate::secret_vec::SecureVec;
@@ -156,8 +156,8 @@ pub(crate) fn strong_checksum_hasher(length: u64) -> Sha256 {
 }
 
 pub(crate) fn metadata_auth_tag(key: &[u8], message: &[u8]) -> [u8; 24] {
-    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC accepts arbitrary key lengths");
-    mac.update(b"lockbox-v2-header-metadata-auth/hmac-sha256");
+    let mut mac = Hmac::<Sha512>::new_from_slice(key).expect("HMAC accepts arbitrary key lengths");
+    mac.update(b"revault-v6-header-metadata-auth/hmac-sha512");
     mac.update(&(message.len() as u64).to_le_bytes());
     mac.update(message);
     let digest = mac.finalize().into_bytes();
@@ -167,8 +167,8 @@ pub(crate) fn metadata_auth_tag(key: &[u8], message: &[u8]) -> [u8; 24] {
 }
 
 fn derive_content_key(key: &[u8]) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    hasher.update(b"lockbox-v1-content-key/chacha20poly1305");
+    let mut hasher = Sha512_256::new();
+    hasher.update(b"revault-v6-content-key/chacha20poly1305");
     hasher.update((key.len() as u64).to_le_bytes());
     hasher.update(key);
     hasher.finalize().into()

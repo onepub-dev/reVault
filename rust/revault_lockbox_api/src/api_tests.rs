@@ -812,7 +812,7 @@ fn contact_slot_labels_are_not_persisted() {
 
     assert_eq!(
         contact_slot.algorithm,
-        LockboxKeySlotAlgorithm::X25519MlKem768ChaCha20Poly1305
+        LockboxKeySlotAlgorithm::X25519MlKem1024ChaCha20Poly1305
     );
 }
 

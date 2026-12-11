@@ -10,7 +10,7 @@ This is a design/code audit snapshot for the current pre-1.0 implementation. It 
 * Symlink paths and targets use the same logical-path rules.
 * Fixed-size private pages are encrypted and authenticated with ChaCha20-Poly1305. Each encrypted page stores a unique nonce in the page header and authenticates page identity through AEAD AAD. Clear-text pages, currently used for key directories, are page-cache managed and protected by page-format checksums.
 * Password slots use Argon2id with per-slot salts.
-* Recipient slots use ML-KEM-1024 wrapping.
+* Format 6 recipient slots combine ephemeral X25519 and ML-KEM-1024. Signed commits require Ed25519 and ML-DSA-87.
 * Recipient aliases, email addresses, public keys, and stable public-key fingerprints are not serialized into shared lockbox key directories. Local vault recipient names remain local vault metadata, and ML-KEM encapsulation is generated per slot so recipient slots do not intentionally correlate membership across lockboxes.
 * Key directories are capped at 1 MiB.
 * Unlock caching stores unwrapped content keys only in a per-user agent process, not on disk.
