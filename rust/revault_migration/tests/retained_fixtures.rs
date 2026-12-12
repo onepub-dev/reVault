@@ -232,7 +232,39 @@ fn export_fixture(dir: &Path, manifest: &Manifest, output: &Path) {
                 _ if version == CURRENT_VAULT_STRUCTURE_VERSION
                     && manifest.container_version == LOCKBOX_FORMAT_VERSION =>
                 {
-                    let vault = VaultDirectory::open_or_create(&source, &password()).unwrap();
+                    // A writable Vault cannot open an original-suite container.
+                    // Rewrap only the temporary copy, following the CLI's raw
+                    // container migration path before comparing logical records.
+                    let mut current = source.clone();
+                    if revault_lockbox_api::probe_suite_migration(&bytes).unwrap() {
+                        let mut archive = Lockbox::open(
+                            &current.join("local-vault.lbox"),
+                            LockboxOpen::Password(&password()),
+                        )
+                        .unwrap();
+                        archive.prepare_suite_migration(&[&password()]).unwrap();
+                        let artifact = temp.path().join("container.migration");
+                        export_archive(&archive, &artifact, ARTIFACT_PASSWORD, [1; 16]).unwrap();
+                        let signer =
+                            vault_container_signing_key_from_artifact(&artifact, ARTIFACT_PASSWORD)
+                                .unwrap();
+                        current = temp.path().join("current");
+                        fs::create_dir(&current).unwrap();
+                        import_archive(
+                            &artifact,
+                            ARTIFACT_PASSWORD,
+                            &current.join("local-vault.lbox"),
+                            &signer,
+                        )
+                        .unwrap();
+                        verify_imported_archive(
+                            &artifact,
+                            ARTIFACT_PASSWORD,
+                            &current.join("local-vault.lbox"),
+                        )
+                        .unwrap();
+                    }
+                    let vault = VaultDirectory::open_or_create(&current, &password()).unwrap();
                     assert_eq!(vault.structure_version().unwrap(), version);
                     export_vault(&vault, output, ARTIFACT_PASSWORD, [1; 16]).unwrap();
                 }
@@ -682,7 +714,33 @@ fn retained_versions_cover_migration_or_established_owner_refusal() {
                 )
                 .unwrap();
                 assert_eq!(established, Some(signer.fingerprint().unwrap()));
-                (upgraded, signer)
+                let bytes = fs::read(dir.join("native.bin")).unwrap();
+                if revault_lockbox_api::probe_suite_migration(&bytes).unwrap() {
+                    // Verify the original snapshot above, then rewrap the grant
+                    // before import, as doctor migrate does for the original suite.
+                    let mut source =
+                        Lockbox::open_bytes(bytes, LockboxOpen::Password(&password())).unwrap();
+                    source.prepare_suite_migration(&[&password()]).unwrap();
+                    let rebound = temp.path().join("rebound.migration");
+                    export_archive(&source, &rebound, ARTIFACT_PASSWORD, [1; 16]).unwrap();
+                    let actual = snapshot(&rebound);
+                    let start = expected
+                        .iter_mut()
+                        .find(|r| r["record"]["type"] == "start")
+                        .unwrap();
+                    let new_start = actual
+                        .iter()
+                        .find(|r| r["record"]["type"] == "start")
+                        .unwrap();
+                    let directory = &mut start["record"]["value"]["key_directory"];
+                    let replacement = &new_start["record"]["value"]["key_directory"];
+                    assert_ne!(directory, replacement);
+                    *directory = replacement.clone();
+                    assert_snapshot(&rebound, &expected, &dir);
+                    (rebound, signer)
+                } else {
+                    (upgraded, signer)
+                }
             };
             import_archive(&upgraded, ARTIFACT_PASSWORD, &destination, &signer).unwrap();
             let archive = Lockbox::open(&destination, LockboxOpen::Password(&password())).unwrap();

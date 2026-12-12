@@ -6,16 +6,20 @@ import 'package:dcli/dcli.dart';
 // Run from rust/. Metadata and the public compatibility line share one authority.
 void main(List<String> args) {
   if (args.length == 1 && args.single == '--help') {
-    print('compatibility_baseline.dart [--migration]\n'
+    print('compatibility_baseline.dart [--migration|--format4]\n'
         'Run from rust/ in CI to verify and select the published CLI baseline.');
     return;
   }
   final migration = args.length == 1 && args.single == '--migration';
-  if (args.isNotEmpty && !migration) throw ArgumentError('Unexpected arguments');
+  final format4 = args.length == 1 && args.single == '--format4';
+  if (args.isNotEmpty && !migration && !format4) {
+    throw ArgumentError('Unexpected arguments');
+  }
   final declaration = jsonDecode(File('release-compatibility.json').readAsStringSync())
       as Map<String, dynamic>;
-  final policy = migration
-      ? declaration['migration_baseline'] as Map<String, dynamic>
+  final policy = migration || format4
+      ? declaration[format4 ? 'format4_baseline' : 'migration_baseline']
+          as Map<String, dynamic>
       : declaration;
   String value(String key) => policy[key] as String;
   final version = value('baseline_cli_version');
@@ -51,7 +55,11 @@ void main(List<String> args) {
   }
   final environment = Platform.environment['GITHUB_ENV'];
   if (environment == null) throw StateError('This acquisition step requires GITHUB_ENV');
-  final variable = migration ? 'REVAULT_MIGRATION_BASELINE_BIN' : 'REVAULT_COMPAT_BASELINE_BIN';
+  final variable = format4
+      ? 'REVAULT_FORMAT4_BASELINE_BIN'
+      : migration
+          ? 'REVAULT_MIGRATION_BASELINE_BIN'
+          : 'REVAULT_COMPAT_BASELINE_BIN';
   File(environment).writeAsStringSync('$variable=$binary\n', mode: FileMode.append);
-  print(green('Verified published ${migration ? 'migration' : 'compatibility'} baseline $tag ($checksum)'));
+  print(green('Verified published baseline $tag ($checksum)'));
 }

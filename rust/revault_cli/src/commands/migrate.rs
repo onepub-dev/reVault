@@ -979,15 +979,18 @@ fn archive_rotation_template(
     }
     #[derive(serde::Deserialize)]
     struct Classification {
-        owner_profile: usize,
+        owner_profile: Option<usize>,
         local_profiles: Vec<usize>,
         local_passwords: Vec<usize>,
         removed_slots: Vec<u64>,
         removed_passwords: u64,
     }
     let classified: Classification = serde_json::from_slice(&result.stdout)?;
+    let owner_index = classified.owner_profile.ok_or_else(|| {
+        cli_error("verified archive owner is not a locally owned Profile; source was not replaced")
+    })?;
     let owner = profiles
-        .get(classified.owner_profile)
+        .get(owner_index)
         .ok_or_else(|| cli_error("invalid historical owner classification"))?;
     let vault = open_default_vault_with_password(vault_password)?;
     let signer = vault.load_owner_signing_key(&owner.name)?;

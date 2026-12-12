@@ -70,13 +70,31 @@ jobs:
         run: >-
           cargo test --locked -p revault_cli --test migration_cli -- --exact
           vault_v1_replace_uses_the_explicit_historical_exporter
-          vault_v2_replace_preserves_profile_keys_and_supports_password_profiles
+          vault_v2_replace_rotates_profile_keys_and_preserves_password_profiles
           vault_structure_v2_in_container_v1_migrates_end_to_end
           archive_v1_migrates_end_to_end_with_the_historical_exporter
           closed_format_two_archive_migrates_without_normal_open_or_auto_open
           older_archive_is_refused_normally_then_explicitly_migrated
           vault_v3_container_upgrade_preserves_profiles_and_enables_compaction
           damaged_format_two_recovers_with_current_cli_and_original_credentials
+      - uses: dart-lang/setup-dart@v1
+        if: inputs.mode == 'prepare' && inputs.scope != 'bindings'
+      - name: Verify published format 4 and 5 migration sources
+        if: inputs.mode == 'prepare' && inputs.scope != 'bindings'
+        working-directory: rust
+        run: |
+          dart pub global activate dcli_sdk 10.3.0 --overwrite
+          dart pub get --enforce-lockfile --directory ../.github/scripts
+          ../.github/scripts/compatibility_baseline.dart --format4
+          ../.github/scripts/compatibility_baseline.dart --migration
+      - name: Migrate published archives and Vaults with installed registry exporters
+        if: inputs.mode == 'prepare' && inputs.scope != 'bindings'
+        working-directory: rust
+        env:
+          REVAULT_TEST_INSTALLED_EXPORTERS: ${{ runner.temp }}/migration-exporters/bin
+        run: |
+          cargo test --locked -p revault_cli --test vault_container_migration_cli
+          cargo test --locked -p revault_cli --test line_compatibility -- --ignored --exact published_previous_line_migrates_without_losing_persisted_content
       - uses: actions/upload-artifact@v7
         if: inputs.mode == 'prepare' && inputs.scope != 'bindings'
         with:

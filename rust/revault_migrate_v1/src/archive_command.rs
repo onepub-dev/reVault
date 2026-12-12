@@ -144,9 +144,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 local_profiles.push(index);
             }
         }
-        let owner_profile = owner_profile.ok_or(
-            "verified archive owner is not a locally owned Profile; source was not replaced",
-        )?;
+        // Report a missing match as null. The coordinator authorizes rotation.
         for (index, password) in passwords.into_iter().enumerate() {
             let password = SecretString::from_secure_vec(password);
             let mut opens = false;

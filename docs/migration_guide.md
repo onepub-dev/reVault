@@ -11,15 +11,15 @@ format supported by the installed CLI.
 
 ## Before you start
 
-Make sure that:
-
-- no other reVault process is writing to the vault or archive;
-- you know the Vault passphrase, unless the platform credential store or
-  Session Agent can provide it;
-- the migrated vault contains a Profile key or remembered Lockbox password
-  that can open the archive; if it does not, and the archive has password
-  access, you know that password; and
-- you have enough free disk space for a complete new copy.
+- Stop other processes writing to the Vault or archive.
+- Have the Vault passphrase ready unless the platform credential store or
+  Session Agent can provide it.
+- Check that a Profile key or remembered password can open the archive.
+  Otherwise, have the archive password ready if it supports password access.
+- Confirm that the Vault contains the historical owner's signing key for each
+  Lockbox you intend to rotate. A password or shared contact key alone allows
+  reading but cannot establish ownership for replacement.
+- Allow space for the encrypted migration files, replacement and backup.
 
 Migration does not delete the source when an output path is supplied. It
 creates and validates the new artifact first, so the source can be kept until
@@ -146,7 +146,7 @@ For example, replacing `secrets.lbox` from archive format version 1 retains a
 backup similar to:
 
 ```text
-secrets.lbox.v1-v2.pre-migration
+secrets.lbox.v1-v6.pre-migration
 ```
 
 Do not delete the backup until the replacement has been opened and checked.
@@ -169,12 +169,15 @@ command automatically:
 4. upgrades the migration schema one step at a time; and
 5. imports and validates a new current-format vault or archive.
 
-The first supported migration is from native format v1 to the current format.
-Migration schema records are upgraded one step at a time, so the historical
-exporters are installed automatically as needed:
+Only the reader for the original container is needed. For example, a format 4
+Lockbox uses the archive command from `revault_migrate_v4`. That command exports
+encrypted schema 3 records. The CLI upgrades the records to schema 4 and
+writes a format 6 Lockbox. It never creates a format 5 Lockbox along the way.
 
-- vault v1: `revault_migrate_vault_v1`;
-- archive v1: `revault_migrate_archive_v1`.
+Each package also includes a Vault command for that container version.
+Vault structure versions are independent of container versions. The CLI
+checks the source credentials and ownership before rotating keys. Review
+the migration report for access that needs to be restored.
 
 The first migration may therefore require network access and a working Cargo
 installation. The exporter is cached under the user cache directory and is

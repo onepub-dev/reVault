@@ -2250,6 +2250,27 @@ mod tests {
         ));
         assert!(prepare[lifecycle..evidence]
             .contains("cargo test --locked -p revault_cli --test migration_cli -- --exact"));
+        // Cargo succeeds when an exact filter matches zero tests. Catch stale
+        // names before an exporter can be qualified without its lifecycle.
+        let checks = &prepare[lifecycle..evidence];
+        let selected = checks
+            .split_once("--test migration_cli -- --exact")
+            .unwrap()
+            .1
+            .split_once("\n      - ")
+            .unwrap()
+            .0;
+        let tests = include_str!("../../revault_cli/tests/migration_cli.rs");
+        for name in selected.split_whitespace() {
+            assert!(
+                tests.contains(&format!("fn {name}()")),
+                "missing migration test {name}"
+            );
+        }
+        assert!(checks.contains("compatibility_baseline.dart --format4"));
+        assert!(checks.contains("compatibility_baseline.dart --migration"));
+        assert!(checks.contains("--test vault_container_migration_cli"));
+        assert!(checks.contains("--test line_compatibility -- --ignored --exact published_previous_line_migrates_without_losing_persisted_content"));
         // Evidence must not upload after a failed lifecycle step.
         assert!(!prepare[lifecycle..evidence].contains("always()"));
         assert!(!prepare[lifecycle..evidence].contains("continue-on-error"));

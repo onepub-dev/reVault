@@ -365,7 +365,7 @@ pub fn export_vault<P: MigrationPassphrase + ?Sized>(
     let header = MigrationHeader {
         artifact_kind: ArtifactKind::Vault,
         source_native_version: vault.structure_version().map_err(core_error)?,
-        migration_schema_version: 4,
+        migration_schema_version: crate::schema::CURRENT,
         target_native_version: Some(CURRENT_VAULT_STRUCTURE_VERSION),
         operation_id,
     };
@@ -514,6 +514,7 @@ pub fn import_vault<P: MigrationPassphrase + ?Sized>(
     let mut reader =
         ArtifactReader::new_with_passphrase(BufReader::new(file), artifact_passphrase)?;
     require_vault_header(reader.header())?;
+    let upgrade = crate::schema::Upgrade::new(reader.header())?;
     let vault_owner_signing = migration_vault_owner_signing_key(artifact, artifact_passphrase)?;
     let expected_owner_public = vault_owner_signing.public_key().to_bytes();
     let vault =
@@ -523,7 +524,7 @@ pub fn import_vault<P: MigrationPassphrase + ?Sized>(
     let mut saw_start = false;
     let mut saw_end = false;
     while let Some(record) = reader.next_json::<MigrationRecord>()? {
-        let MigrationRecord::Vault(record) = record else {
+        let MigrationRecord::Vault(record) = upgrade.record(record)? else {
             return Err(MigrationError::CorruptFrame(
                 "archive record found in vault artifact".to_string(),
             ));
@@ -647,16 +648,11 @@ pub fn upgrade_vault_artifact<P: MigrationPassphrase + ?Sized>(
     let file = File::open(input).map_err(io_error)?;
     let mut reader = ArtifactReader::new_with_passphrase(BufReader::new(file), passphrase)?;
     require_vault_header(reader.header())?;
-    if reader.header().migration_schema_version > 4 {
-        return Err(MigrationError::InvalidHeader(format!(
-            "vault migration schema {} is newer than this build supports",
-            reader.header().migration_schema_version
-        )));
-    }
+    let upgrade = crate::schema::Upgrade::new(reader.header())?;
     let header = MigrationHeader {
         artifact_kind: ArtifactKind::Vault,
         source_native_version: reader.header().source_native_version,
-        migration_schema_version: 4,
+        migration_schema_version: crate::schema::CURRENT,
         target_native_version: Some(CURRENT_VAULT_STRUCTURE_VERSION),
         operation_id: reader.header().operation_id,
     };
@@ -667,7 +663,7 @@ pub fn upgrade_vault_artifact<P: MigrationPassphrase + ?Sized>(
     )?;
     let mut count = 0u64;
     while let Some(record) = reader.next_json::<MigrationRecord>()? {
-        writer.write_json(&upgrade_vault_record(record)?)?;
+        writer.write_json(&upgrade.record(record)?)?;
         count = count.saturating_add(1);
     }
     if !reader.is_complete() {
@@ -727,15 +723,6 @@ pub fn verify_vault_artifact<P: MigrationPassphrase + ?Sized>(
         return Err(MigrationError::Incomplete);
     }
     Ok(count)
-}
-
-fn upgrade_vault_record(record: MigrationRecord) -> Result<MigrationRecord> {
-    match record {
-        MigrationRecord::Vault(value) => Ok(MigrationRecord::Vault(value)),
-        MigrationRecord::Archive(_) => Err(MigrationError::CorruptFrame(
-            "archive record found in vault artifact".to_string(),
-        )),
-    }
 }
 
 fn import_profile(
@@ -832,7 +819,7 @@ fn migration_vault_owner_signing_key<P: MigrationPassphrase + ?Sized>(
 }
 
 fn require_vault_header(header: &MigrationHeader) -> Result<()> {
-    if !(1..=4).contains(&header.migration_schema_version) {
+    if !(1..=crate::schema::CURRENT).contains(&header.migration_schema_version) {
         return Err(MigrationError::InvalidHeader(format!(
             "unsupported vault migration schema {}",
             header.migration_schema_version

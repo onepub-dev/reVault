@@ -32,7 +32,8 @@ pub fn rekey_archive_artifact<P: MigrationPassphrase + ?Sized>(
         passphrase,
     )?;
     let mut header = reader.header().clone();
-    header.migration_schema_version = 4;
+    let upgrade = crate::schema::Upgrade::new(&header)?;
+    header.migration_schema_version = crate::schema::CURRENT;
     header.target_native_version = Some(u32::from(LOCKBOX_FORMAT_VERSION));
     let mut writer = ArtifactWriter::new_with_passphrase(
         BufWriter::new(create_new(output)?),
@@ -49,7 +50,7 @@ pub fn rekey_archive_artifact<P: MigrationPassphrase + ?Sized>(
                 archive_id,
                 description,
                 ..
-            }) = record
+            }) = upgrade.record(record)?
             else {
                 return Err(MigrationError::CorruptFrame(
                     "missing archive identity".into(),
@@ -77,7 +78,7 @@ pub fn rekey_archive_artifact<P: MigrationPassphrase + ?Sized>(
         } else {
             let record: MigrationRecord = serde_json::from_slice(&payload)
                 .map_err(|error| MigrationError::Serialization(error.to_string()))?;
-            writer.write_json(&record)?;
+            writer.write_json(&upgrade.record(record)?)?;
         }
         count += 1;
     }
@@ -95,7 +96,7 @@ pub fn export_archive<State, P: MigrationPassphrase + ?Sized>(
     let header = MigrationHeader {
         artifact_kind: ArtifactKind::Archive,
         source_native_version: u32::from(lockbox.format_version()),
-        migration_schema_version: 4,
+        migration_schema_version: crate::schema::CURRENT,
         target_native_version: Some(u32::from(LOCKBOX_FORMAT_VERSION)),
         operation_id,
     };
@@ -301,11 +302,7 @@ pub fn import_archive<P: MigrationPassphrase + ?Sized>(
         ));
     }
     let mut lockbox: Option<Lockbox> = None;
-    if reader.header().migration_schema_version > 4 {
-        return Err(MigrationError::InvalidHeader(
-            "unsupported archive migration schema".into(),
-        ));
-    }
+    let upgrade = crate::schema::Upgrade::new(reader.header())?;
     let mut count = 0u64;
     let mut saw_end = false;
     while let Some((frame_type, payload)) = reader.next_frame()? {
@@ -318,7 +315,7 @@ pub fn import_archive<P: MigrationPassphrase + ?Sized>(
         let record: MigrationRecord = serde_json::from_slice(&payload)
             .map_err(|err| MigrationError::Serialization(err.to_string()))?;
         payload.zeroize();
-        let MigrationRecord::Archive(record) = record else {
+        let MigrationRecord::Archive(record) = upgrade.record(record)? else {
             return Err(MigrationError::CorruptFrame(
                 "vault record found in archive artifact".to_string(),
             ));
@@ -756,16 +753,11 @@ pub fn upgrade_archive_artifact<P: MigrationPassphrase + ?Sized>(
             "artifact is not an archive migration".to_string(),
         ));
     }
-    if reader.header().migration_schema_version > 4 {
-        return Err(MigrationError::InvalidHeader(format!(
-            "archive migration schema {} is newer than this build supports",
-            reader.header().migration_schema_version
-        )));
-    }
+    let upgrade = crate::schema::Upgrade::new(reader.header())?;
     let header = MigrationHeader {
         artifact_kind: ArtifactKind::Archive,
         source_native_version: reader.header().source_native_version,
-        migration_schema_version: 4,
+        migration_schema_version: crate::schema::CURRENT,
         target_native_version: Some(u32::from(LOCKBOX_FORMAT_VERSION)),
         operation_id: reader.header().operation_id,
     };
@@ -781,12 +773,7 @@ pub fn upgrade_archive_artifact<P: MigrationPassphrase + ?Sized>(
             JSON_FRAME_TYPE => {
                 let record: MigrationRecord = serde_json::from_slice(&payload)
                     .map_err(|err| MigrationError::Serialization(err.to_string()))?;
-                if !matches!(record, MigrationRecord::Archive(_)) {
-                    return Err(MigrationError::CorruptFrame(
-                        "vault record found in archive artifact".to_string(),
-                    ));
-                }
-                writer.write_json(&record)?;
+                writer.write_json(&upgrade.record(record)?)?;
                 payload.zeroize();
             }
             RAW_FRAME_TYPE => {

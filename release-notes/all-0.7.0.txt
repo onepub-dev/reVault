@@ -1,0 +1,35 @@
+reVault CLI and bindings 0.7.0
+
+Upgrade the CLI and every application that shares your Vault or Lockboxes
+together. This release writes Lockbox format 6. Vault structure 3 stays the
+same, but its encrypted container changes. Older clients cannot open migrated
+files.
+
+Before migration, stop other writers, make a separate backup and confirm
+you have the credentials for each file. Run the following command to upgrade
+the configured Vault and the Lockboxes it remembers.
+
+    lockbox doctor migrate all --replace
+
+Review any failures and rerun after correcting them. For files outside the
+Vault's list, use the following command for each file.
+
+    lockbox doctor migrate lockbox path/to/archive.lbox --replace
+
+Reopen migrated files and check their contents and access before removing
+versioned backups. Protect older copies because they retain their original
+credentials and encryption. Migration from format 5 rotates Profile keys.
+Check shared access with your contacts after upgrading.
+
+Format 6 binds the cryptographic suite to the authenticated archive. Signed
+commits require both Ed25519 and ML-DSA-87. Contact encryption combines X25519
+and ML-KEM-1024. The CLI selects the suite automatically.
+
+New password slots use Argon2id with 128 MiB of memory and three passes.
+Use a unique, randomly generated password or passphrase. New CLI passwords
+require at least 15 characters.
+
+Key server operators should verify TLS support before clients upgrade.
+Publishing, exchange and replication require TLS 1.3 with X25519MLKEM768
+and AES-256-GCM or ChaCha20-Poly1305, including at reverse proxies.
+Server certificate authentication still uses conventional signatures.

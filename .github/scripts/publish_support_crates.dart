@@ -103,7 +103,23 @@ Future<void> main(List<String> args) async {
   String version(String name) => packages[name]!['version'] as String;
   if (args.first == 'bootstrap') {
     for (final name in bootstrap) {
-      await publish(name, version(name), packages[name]!['manifest_path'] as String, apply, locked: true);
+      final manifest = packages[name]!['manifest_path'] as String;
+      if (name != 'revault_migrate_v5' || version(name) != '0.1.0') {
+        await publish(name, version(name), manifest, apply, locked: true);
+        continue;
+      }
+      if (await published(name, version(name))) continue;
+      // Cargo replaces the local secure-memory path with the registry source
+      // when packaging. Only v5 pins 0.1.1. Preserve the older exporters'
+      // locked 0.1.0 graph and restore it even if the v5 dry run fails.
+      final lock = File('$root/rust/Cargo.lock');
+      final original = lock.readAsBytesSync();
+      try {
+        git(['apply', '.github/scripts/migrate-v5-lock.patch']);
+        await publish(name, version(name), manifest, apply, locked: true);
+      } finally {
+        lock.writeAsBytesSync(original);
+      }
     }
   } else {
     // Terminal metadata releases follow the new CLI release and every replacement.

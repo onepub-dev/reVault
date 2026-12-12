@@ -6,6 +6,7 @@
 
 mod archive;
 mod journal;
+mod schema;
 mod vault;
 
 pub use archive::{

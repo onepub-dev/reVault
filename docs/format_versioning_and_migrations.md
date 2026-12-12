@@ -43,6 +43,32 @@ restoration entry identifies the archive and destination path. Restoring
 access records the replacement key fingerprint and a digest of the wrapped
 grant before committing, so a retry can verify the exact persisted grant.
 
+### Maintaining the migration chain
+
+Keep one frozen reader package per native container. Each package contains
+both archive and Vault commands. Select it by the source container even
+when the Vault structure version differs. Change a historical package only
+for a demonstrated defect or a required fact that the reader cannot report.
+Record the reason and publish a separate patch version.
+
+The reader authenticates the source, reports matching credentials and
+exports encrypted records. The current CLI decides whether to authorize
+replacement and which grants to issue. It retains the original on failure.
+A missing owner match prevents rotation even when a recipient can read.
+
+The migration schema describes logical records independently of storage
+and cryptographic suites. Add one adjacent adapter in
+`rust/revault_migration/src/schema.rs` for each new schema. Adapters run in
+order on each decoded record, including during key rotation. Existing steps
+preserve absent optional fields. Schema 2 added directory and permission
+metadata, schema 3 added password Profiles, and schema 4 added descriptions
+for individual items. Binary file frames retain their layout through all
+four schemas. No intermediate native archives are required.
+
+When adding a native writer, retain a reader and immutable fixtures for
+the preceding format. Change the migration schema only when logical
+records require it. Verify old and new sources through the same importer.
+
 ### Release qualification
 
 Keep historical readers/exporters versioned and preserve native fixtures with

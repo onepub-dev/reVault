@@ -1876,7 +1876,16 @@ fn prepare_versions(
         .next()
         .map(|t| format!("{t}..HEAD"))
         .unwrap_or_else(|| "HEAD".into());
-    let notes = output(root, "git", &["log", &range, "--format=- %s"])?;
+    let reviewed = root.join(format!("release-notes/all-{cli}.txt"));
+    let notes = if scope == Scope::All && cli == bindings && reviewed.try_exists()? {
+        let text = fs::read_to_string(reviewed)?;
+        if text.trim().is_empty() {
+            return Err("The reviewed release notes are empty".into());
+        }
+        text.trim_end().to_owned()
+    } else {
+        output(root, "git", &["log", &range, "--format=- %s"])?
+    };
     if !bindings.is_empty() {
         let changelog = root.join("bindings/dart/CHANGELOG.md");
         let previous = match fs::read_to_string(&changelog) {
@@ -2504,6 +2513,12 @@ version = "1.0.0"
             "name: revault_api\nversion: 0.5.0\n",
         )
         .unwrap();
+        fs::create_dir_all(root.join("release-notes")).unwrap();
+        fs::write(
+            root.join("release-notes/all-0.7.0.txt"),
+            "Reviewed migration instructions\n",
+        )
+        .unwrap();
         for args in [
             vec!["init"],
             vec!["config", "user.email", "release@example.invalid"],
@@ -2573,7 +2588,10 @@ version = "1.0.0"
         );
         assert!(fs::read_to_string(root.join("release-notes/candidate.txt"))
             .unwrap()
-            .contains("Implement feature"));
+            .contains("Reviewed migration instructions"));
+        assert!(fs::read_to_string(root.join("bindings/dart/CHANGELOG.md"))
+            .unwrap()
+            .contains("Reviewed migration instructions"));
         assert!(output(root, "git", &["status", "--porcelain"])
             .unwrap()
             .is_empty());

@@ -333,13 +333,25 @@ fn published_previous_line_migrates_without_losing_persisted_content() {
         Path::new(&baseline),
         Path::new(env!("CARGO_BIN_EXE_lockbox")),
         &declaration["migration_baseline"],
+        5,
     );
+    if std::env::var_os("REVAULT_TEST_INSTALLED_EXPORTERS").is_some() {
+        let historical = std::env::var_os("REVAULT_FORMAT4_BASELINE_BIN")
+            .expect("registry qualification requires the published format-4 CLI");
+        published_previous_line_migrates(
+            Path::new(&historical),
+            Path::new(env!("CARGO_BIN_EXE_lockbox")),
+            &declaration["format4_baseline"],
+            4,
+        );
+    }
 }
 
 fn published_previous_line_migrates(
     baseline: &Path,
     candidate: &Path,
     declaration: &serde_json::Value,
+    format: u32,
 ) {
     let root = TestTempDir::new("previous-line-migration");
     let vault = root.path().join("vault");
@@ -409,18 +421,21 @@ fn published_previous_line_migrates(
     assert!(!run(candidate, &["shared.lbox", "cat", "/payload"])
         .status
         .success());
-    let exporters = candidate.parent().unwrap();
+    let exporters = std::env::var_os("REVAULT_TEST_INSTALLED_EXPORTERS")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| candidate.parent().unwrap().to_owned());
     let vault_exporter = exporters.join(format!(
-        "revault-migrate-vault-v5{}",
+        "revault-migrate-vault-v{format}{}",
         std::env::consts::EXE_SUFFIX
     ));
     let archive_exporter = exporters.join(format!(
-        "revault-migrate-archive-v5{}",
+        "revault-migrate-archive-v{format}{}",
         std::env::consts::EXE_SUFFIX
     ));
     assert!(
         vault_exporter.is_file() && archive_exporter.is_file(),
-        "build revault_migrate_v5 binaries beside the candidate before this test"
+        "missing format-{format} exporters in {}",
+        exporters.display()
     );
     success(
         candidate,
@@ -492,7 +507,11 @@ fn published_previous_line_migrates(
         .status
         .success());
     assert_eq!(
-        std::fs::read(root.path().join("shared.lbox.v5-v6.pre-migration")).unwrap(),
+        std::fs::read(
+            root.path()
+                .join(format!("shared.lbox.v{format}-v6.pre-migration"))
+        )
+        .unwrap(),
         old_archive
     );
     assert_eq!(
