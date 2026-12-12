@@ -8,7 +8,7 @@ on:
     inputs:
       target:
         type: choice
-        options: [cli, bindings, bootstrap, retirement]
+        options: [cli, bindings, bootstrap, retirement, migration-0057]
         required: true
       candidate:
         description: Successful sealed release-candidate run (required for CLI/bindings)
@@ -110,6 +110,51 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates.outputs.token }}
         run: driver/revault-tool internal publish-package --version "$BINDINGS_VERSION" --packages packages --ecosystem rust --publish
+
+  # One-time dependency recovery for the sealed 0.7.0 candidate. The older
+  # exporter lock selects secure_memory 0.1.0 when Cargo strips path sources.
+  # Use the candidate's own registry-only lock patch, as for migrate_v5.
+  migration-0057:
+    if: github.ref == 'refs/heads/main' && inputs.target == 'migration-0057' && inputs.candidate == '48939372864'
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: 483ba49f779e67438410dec77923cb0eff4edcb7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 483ba49f779e67438410dec77923cb0eff4edcb7
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.95.0
+      - name: Install package verification dependencies
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+      - name: Verify sealed candidate, retained artifacts and main ancestry
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(gh api repos/onepub-dev/reVault/git/ref/tags/revault_cli-v0.7.0 --jq .object.sha)" = "$SOURCE"
+          cargo run --locked --manifest-path rust/Cargo.toml -p revault_tooling -- release status --candidate 48939372864 > "$RUNNER_TEMP/verified"
+          grep -Fx "Commit: $SOURCE" "$RUNNER_TEMP/verified"
+          grep -Fx 'Scope: all' "$RUNNER_TEMP/verified"
+          grep -Fx 'CLI: 0.7.0' "$RUNNER_TEMP/verified"
+          grep -Fx 'Bindings: 0.7.0' "$RUNNER_TEMP/verified"
+      - name: Verify registry resolution without changing package source
+        run: |
+          git apply .github/scripts/migrate-v5-lock.patch
+          test "$(git diff --name-only)" = rust/Cargo.lock
+          cargo publish --dry-run --locked --registry crates-io --manifest-path rust/revault_migration/Cargo.toml -p revault_migration@0.0.57
+      - id: crates
+        if: inputs.publish
+        uses: rust-lang/crates-io-auth-action@v1
+      - name: Publish only the missing migration library
+        if: inputs.publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates.outputs.token }}
+        run: cargo publish --locked --registry crates-io --manifest-path rust/revault_migration/Cargo.toml -p revault_migration@0.0.57
 
   support-crates:
     if: github.ref == 'refs/heads/main' && (inputs.target == 'bootstrap' || inputs.target == 'retirement')
