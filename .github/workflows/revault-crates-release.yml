@@ -8,7 +8,7 @@ on:
     inputs:
       target:
         type: choice
-        options: [cli, bindings, bootstrap, retirement, migration-0057]
+        options: [cli, bindings, bootstrap, retirement, cli-070]
         required: true
       candidate:
         description: Successful sealed release-candidate run (required for CLI/bindings)
@@ -111,11 +111,11 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates.outputs.token }}
         run: driver/revault-tool internal publish-package --version "$BINDINGS_VERSION" --packages packages --ecosystem rust --publish
 
-  # One-time dependency recovery for the sealed 0.7.0 candidate. The older
+  # One-time CLI packaging recovery for the sealed 0.7.0 candidate. The older
   # exporter lock selects secure_memory 0.1.0 when Cargo strips path sources.
   # Use the candidate's own registry-only lock patch, as for migrate_v5.
-  migration-0057:
-    if: github.ref == 'refs/heads/main' && inputs.target == 'migration-0057' && inputs.candidate == '48939372864'
+  cli-070:
+    if: github.ref == 'refs/heads/main' && inputs.target == 'cli-070' && inputs.candidate == '48939372864'
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -142,19 +142,28 @@ jobs:
           grep -Fx 'Scope: all' "$RUNNER_TEMP/verified"
           grep -Fx 'CLI: 0.7.0' "$RUNNER_TEMP/verified"
           grep -Fx 'Bindings: 0.7.0' "$RUNNER_TEMP/verified"
+      - name: Check sealed migration evidence against exact current registry packages
+        run: |
+          gh run download 48939372864 --name migration-exporter-verification --dir "$RUNNER_TEMP/sealed"
+          gh run download 48939372864 --name candidate-driver --dir "$RUNNER_TEMP/driver"
+          chmod +x "$RUNNER_TEMP/driver/revault-tool"
+          "$RUNNER_TEMP/driver/revault-tool" internal verify-migration-exporters --report "$RUNNER_TEMP/current.json"
+          jq -S . "$RUNNER_TEMP/sealed/migration-exporters.json" > "$RUNNER_TEMP/sealed.json"
+          jq -S . "$RUNNER_TEMP/current.json" > "$RUNNER_TEMP/checked.json"
+          cmp "$RUNNER_TEMP/sealed.json" "$RUNNER_TEMP/checked.json"
       - name: Verify registry resolution without changing package source
         run: |
           git apply .github/scripts/migrate-v5-lock.patch
           test "$(git diff --name-only)" = rust/Cargo.lock
-          cargo publish --dry-run --locked --registry crates-io --manifest-path rust/revault_migration/Cargo.toml -p revault_migration@0.0.57
+          cargo publish --dry-run --locked --registry crates-io --manifest-path rust/revault_cli/Cargo.toml -p revault_cli@0.7.0
       - id: crates
         if: inputs.publish
         uses: rust-lang/crates-io-auth-action@v1
-      - name: Publish only the missing migration library
+      - name: Publish only the missing CLI crate
         if: inputs.publish
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates.outputs.token }}
-        run: cargo publish --locked --registry crates-io --manifest-path rust/revault_migration/Cargo.toml -p revault_migration@0.0.57
+        run: cargo publish --locked --registry crates-io --manifest-path rust/revault_cli/Cargo.toml -p revault_cli@0.7.0
 
   support-crates:
     if: github.ref == 'refs/heads/main' && (inputs.target == 'bootstrap' || inputs.target == 'retirement')
