@@ -253,6 +253,7 @@ fn create_configured(
             let vault = vault.unwrap();
             password = resolve_profile_password(contact_name, vault)?;
             if let Some(password) = password.as_ref() {
+                super::context::validate_new_password(password, "Lockbox password")?;
                 LockboxProtection::Password(password)
             } else {
                 let contact = load_contact_from_vault(contact_name, vault)?;
@@ -363,6 +364,7 @@ fn create_with_description(
         ensure_new_lockbox_path(&lockbox_path)?;
         let signing_key = vault.load_owner_signing_key(VaultDirectory::DEFAULT_KEY_NAME)?;
         if let Some(password) = resolve_profile_password(contact_name, vault)? {
+            super::context::validate_new_password(&password, "Lockbox password")?;
             let mut lb = local_vault().create_lockbox_with_signing_key(
                 &lockbox_path,
                 LockboxProtection::Password(&password),
@@ -727,6 +729,7 @@ pub(crate) fn grant_access(args: &[String], access: &Access) -> CliResult<()> {
                     return Err(cli_error("profile credential differs from its existing access entry; revoke that entry before granting the replacement"));
                 }
             }
+            super::context::validate_new_password(&password, "Lockbox password")?;
             let slot_id = lb.add_password(&password)?;
             lb.commit()?;
             mirror_key_directory_with_vault(&lb, lockbox_path, &vault)?;

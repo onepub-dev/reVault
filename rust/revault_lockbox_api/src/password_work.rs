@@ -1,3 +1,4 @@
+use crate::key_derivation::PasswordKdf;
 use crate::key_slot::KeySlot;
 use crate::{Error, Result, SecretString};
 use std::collections::BTreeSet;
@@ -16,7 +17,7 @@ pub const DEFAULT_PASSWORD_SLOT_BUDGET: u32 = 32;
 pub struct PasswordWorkBudget<'a> {
     password: &'a SecretString,
     remaining: u32,
-    seen: BTreeSet<(Vec<u8>, Vec<u8>)>,
+    seen: BTreeSet<(PasswordKdf, Vec<u8>, Vec<u8>)>,
 }
 
 impl<'a> PasswordWorkBudget<'a> {
@@ -36,6 +37,7 @@ impl<'a> PasswordWorkBudget<'a> {
 
     fn admit(&mut self, slot: &KeySlot) -> Result<bool> {
         let KeySlot::Password {
+            kdf,
             salt,
             encrypted_key,
             ..
@@ -47,7 +49,7 @@ impl<'a> PasswordWorkBudget<'a> {
             return Ok(false);
         }
         // These are public salt/ciphertext bytes, not password-derived secrets.
-        let identity = (salt.clone(), encrypted_key.clone());
+        let identity = (*kdf, salt.clone(), encrypted_key.clone());
         if self.seen.contains(&identity) {
             return Ok(false);
         }
@@ -71,12 +73,14 @@ impl<'a> PasswordWorkBudget<'a> {
                 // unwrap must remain available to authenticate each candidate;
                 // another successful derivation consumes another work unit.
                 if let KeySlot::Password {
+                    kdf,
                     salt,
                     encrypted_key,
                     ..
                 } = slot
                 {
-                    self.seen.insert((salt.clone(), encrypted_key.clone()));
+                    self.seen
+                        .insert((*kdf, salt.clone(), encrypted_key.clone()));
                 }
                 Ok(None)
             }
@@ -91,6 +95,7 @@ mod tests {
     fn slot(id: u64, marker: u8) -> KeySlot {
         KeySlot::Password {
             id,
+            kdf: PasswordKdf::CURRENT,
             salt: vec![marker; 16],
             encrypted_key: vec![marker; 48],
         }
@@ -119,6 +124,7 @@ mod tests {
     fn malformed_inputs_do_not_consume_work_and_override_is_explicit() {
         let malformed = KeySlot::Password {
             id: 1,
+            kdf: PasswordKdf::CURRENT,
             salt: vec![0; 3],
             encrypted_key: vec![0; 48],
         };

@@ -43,12 +43,22 @@ fn native_https_validates_certificate_and_reuses_it_after_restart() {
     std::fs::write(cache.join(format!("cached_cert_{name}")), cached).unwrap();
     let mut roots = rustls::RootCertStore::empty();
     roots.add(cert.der().clone()).unwrap();
-    let client =
-        rustls::ClientConfig::builder_with_provider(Arc::new(rind_rustls::default_provider()))
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_root_certificates(roots)
-            .with_no_client_auth();
+    // A classical-only peer must fail even with a trusted certificate.
+    let mut classical = rind_rustls::default_provider();
+    classical.kx_groups = vec![rind_rustls::kx_group::X25519];
+    let legacy = rustls::ClientConfig::builder_with_provider(Arc::new(classical))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots.clone())
+        .with_no_client_auth();
+    let legacy = tokio_rustls::TlsConnector::from(Arc::new(legacy));
+    let client = rustls::ClientConfig::builder_with_provider(Arc::new(
+        revault_publish_protocol::transport_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_root_certificates(roots)
+    .with_no_client_auth();
     let connector = tokio_rustls::TlsConnector::from(Arc::new(client));
     for _ in 0..2 {
         // Reserve separate ports, then release them immediately before startup.
@@ -84,7 +94,12 @@ fn native_https_validates_certificate_and_reuses_it_after_restart() {
                     if let Ok(socket) = tokio::net::TcpStream::connect(addr).await {
                         let name = rustls::pki_types::ServerName::try_from("keyshare.test").unwrap();
                         if let Ok(mut tls) = connector.connect(name, socket).await {
-                            assert_eq!(tls.get_ref().1.peer_certificates().unwrap()[0], *cert.der());
+                            let connection = tls.get_ref().1;
+                            assert_eq!(connection.peer_certificates().unwrap()[0], *cert.der());
+                            assert_eq!(connection.protocol_version(), Some(rustls::ProtocolVersion::TLSv1_3));
+                            assert_eq!(connection.negotiated_key_exchange_group().unwrap().name(), rustls::NamedGroup::X25519MLKEM768);
+                            assert!(matches!(connection.negotiated_cipher_suite().unwrap().suite(),
+                                rustls::CipherSuite::TLS13_AES_256_GCM_SHA384 | rustls::CipherSuite::TLS13_CHACHA20_POLY1305_SHA256));
                             tls.write_all(b"GET /v1/status HTTP/1.1\r\nHost: keyshare.test\r\nConnection: close\r\n\r\n").await.unwrap();
                             let mut bytes = Vec::new();
                             match tls.read_to_end(&mut bytes).await {
@@ -109,6 +124,14 @@ fn native_https_validates_certificate_and_reuses_it_after_restart() {
             response[body..].starts_with(b"LBSS"),
             "expected binary key-server status over TLS"
         );
+        runtime.block_on(async {
+            let socket = tokio::net::TcpStream::connect(addr).await.unwrap();
+            let name = rustls::pki_types::ServerName::try_from("keyshare.test").unwrap();
+            let result = tokio::time::timeout(Duration::from_secs(5), legacy.connect(name, socket))
+                .await
+                .expect("classical handshake stalled");
+            assert!(result.is_err(), "classical-only key exchange was accepted");
+        });
         drop(server);
     }
 }

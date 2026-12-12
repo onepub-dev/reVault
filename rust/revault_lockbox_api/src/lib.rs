@@ -42,6 +42,7 @@ mod checked;
 mod compression;
 mod constants;
 mod creation_options;
+mod crypto_suite;
 mod error;
 #[cfg(feature = "external-source")]
 pub mod external_source;
@@ -96,6 +97,8 @@ pub use creation_options::{
 pub use entry::{LockboxEntry, LockboxEntryKind};
 pub use error::{ArtifactKind, Error, Result};
 pub use extract_policy::ExtractPolicy;
+#[cfg(feature = "migration")]
+pub use file_format::current_header::probe_suite_migration;
 pub use file_format::current_header::{probe_lockbox_format_version, LOCKBOX_FORMAT_VERSION};
 #[doc(hidden)]
 pub use file_lock::{lock_path_for, FileLockScope, ScopedFileLock};

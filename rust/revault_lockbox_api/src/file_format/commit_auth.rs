@@ -8,6 +8,9 @@ const COMMIT_AUTH_MAGIC: &[u8; 8] = b"LBX1AUTH";
 const SIGNED_CONTEXT: &[u8] = b"revault-v6-authenticated-graph-commit-v1";
 const MAX_COMMIT_SIGNATURES: usize = 64;
 const MAX_COMMIT_AUTH_FIELD_BYTES: usize = 16 * 1024;
+// Reserve wire capacity for both category-5 SLH-DSA sizes. Decoding a
+// length-delimited record does not authorize its algorithms or signatures.
+const MAX_SIGNATURE_BYTES: usize = 64 * 1024;
 
 pub(crate) const SIGNATURE_ALGORITHM_ED25519: u16 = 1;
 pub(crate) const SIGNATURE_ALGORITHM_ML_DSA_87: u16 = 3;
@@ -52,7 +55,7 @@ pub(crate) fn encode_commit_auth(auth: &CommitAuth) -> Result<Vec<u8>> {
     for signature in &auth.signatures {
         put_u16(&mut out, signature.algorithm);
         put_bytes(&mut out, &signature.public_key)?;
-        put_bytes(&mut out, &signature.signature)?;
+        put_bounded_bytes(&mut out, &signature.signature, MAX_SIGNATURE_BYTES)?;
     }
     Ok(out)
 }
@@ -93,7 +96,7 @@ pub(crate) fn decode_commit_auth(payload: &[u8]) -> Result<CommitAuth> {
         if signature_public_key != public_key {
             return Err(Error::CorruptRecord);
         }
-        let signature = reader.bytes(MAX_COMMIT_AUTH_FIELD_BYTES)?;
+        let signature = reader.bytes(MAX_SIGNATURE_BYTES)?;
         signatures.push(CommitSignature {
             algorithm,
             public_key,
@@ -146,7 +149,11 @@ fn put_u32(out: &mut Vec<u8>, value: usize) -> Result<()> {
 }
 
 fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) -> Result<()> {
-    if bytes.len() > MAX_COMMIT_AUTH_FIELD_BYTES {
+    put_bounded_bytes(out, bytes, MAX_COMMIT_AUTH_FIELD_BYTES)
+}
+
+fn put_bounded_bytes(out: &mut Vec<u8>, bytes: &[u8], limit: usize) -> Result<()> {
+    if bytes.len() > limit {
         return Err(Error::SecurityLimitExceeded(
             "commit auth field is too large".to_string(),
         ));
@@ -271,6 +278,19 @@ mod tests {
         let decoded = decode_commit_auth(&encode_commit_auth(&auth).unwrap()).unwrap();
 
         assert_eq!(decoded, auth);
+
+        let mut future = auth;
+        future.signatures[1].algorithm = u16::MAX;
+        for size in [29_792, 49_856] {
+            future.signatures[1].signature = vec![0; size];
+            let record = decode_commit_auth(&encode_commit_auth(&future).unwrap()).unwrap();
+            assert_eq!(record, future);
+            assert!(crate::signing::verify_commit_signatures(b"test", &record.signatures).is_err());
+        }
+        future.signatures[1]
+            .signature
+            .resize(MAX_SIGNATURE_BYTES + 1, 0);
+        assert!(encode_commit_auth(&future).is_err());
     }
 
     #[test]

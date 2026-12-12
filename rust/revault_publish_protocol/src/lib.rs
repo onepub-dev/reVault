@@ -2,6 +2,21 @@
 
 //! Client and wire primitives for publishing encrypted reVault payloads.
 
+/// TLS policy shared by the reVault API server, publishers and exchange clients.
+/// Only TLS 1.3 suites are selectable, even when another dependency enables
+/// TLS 1.2 in rustls. ACME issuance and external mail services use separate configs.
+#[cfg(feature = "http")]
+pub fn transport_provider() -> rustls::crypto::CryptoProvider {
+    use rind_rustls::{cipher_suite, kx_group};
+    let mut provider = rind_rustls::default_provider();
+    provider.kx_groups = vec![kx_group::X25519MLKEM768];
+    provider.cipher_suites = vec![
+        cipher_suite::TLS13_AES_256_GCM_SHA384,
+        cipher_suite::TLS13_CHACHA20_POLY1305_SHA256,
+    ];
+    provider
+}
+
 /// Publish-client transports and retry behavior.
 #[cfg(feature = "http")]
 pub mod client;

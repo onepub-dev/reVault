@@ -31,6 +31,12 @@ pub fn run_server(bind: &str, store: Arc<PublishStore>) -> std::io::Result<()> {
 /// Returns the run listener.
 pub fn run_listener(listener: TcpListener, store: Arc<PublishStore>) -> std::io::Result<()> {
     let local_addr = listener.local_addr()?;
+    if !local_addr.ip().is_loopback() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "remote key server listeners require HTTPS, bind plaintext HTTP only to loopback",
+        ));
+    }
     log_server_event(format!("revault_key_server listening on {local_addr}"));
     start_background_maintenance(&store);
     listener.set_nonblocking(true)?;

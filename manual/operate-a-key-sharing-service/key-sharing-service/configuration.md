@@ -95,8 +95,15 @@ acme_http_port = 80
 ```
 
 Replace the documentation address with the server's allocated, persistent IPv6 address.
-A nonempty `acme_domain` enables native HTTPS on `bind_addr`; an empty domain
-retains plain HTTP for local development or an existing reverse proxy.
+A nonempty `acme_domain` enables native HTTPS on `bind_addr`. With an empty
+domain, bind plain HTTP to loopback only.
+
+The reVault clients and native HTTPS listener require TLS 1.3 with
+`X25519MLKEM768` hybrid key exchange and AES-256-GCM or ChaCha20-Poly1305.
+Configure any TLS reverse proxy to support these settings before updating
+clients. Use the final HTTPS URL directly. Clients reject redirects and
+classical-only key exchange. Public certificate authentication still uses
+conventional signatures. ACME and SMTP have separate transport settings.
 The HTTPS bind must specify a single IP address, not a wildcard.
 
 The server obtains and renews certificates with HTTP-01 validation. Port 80 on the

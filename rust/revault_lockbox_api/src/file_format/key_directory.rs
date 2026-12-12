@@ -238,11 +238,16 @@ fn encode_key_slots(slots: &[KeySlot]) -> Vec<u8> {
         match slot {
             KeySlot::Password {
                 id,
+                kdf,
                 salt,
                 encrypted_key,
             } => {
-                out.push(1);
+                let versioned = *kdf != crate::key_derivation::PasswordKdf::Legacy;
+                out.push(if versioned { 4 } else { 1 });
                 out.extend_from_slice(&id.to_le_bytes());
+                if versioned {
+                    out.push(*kdf as u8);
+                }
                 write_bytes(&mut out, salt);
                 write_bytes(&mut out, encrypted_key);
             }
@@ -277,11 +282,21 @@ fn decode_key_slots(payload: &[u8]) -> Result<Vec<KeySlot>> {
         let id = read_u64_le(&payload[offset..offset + 8]).map_err(|_| Error::CorruptHeader)?;
         offset += 8;
         match kind {
-            1 => {
+            1 | 4 => {
+                use crate::key_derivation::PasswordKdf;
+                let kdf = if kind == 1 {
+                    PasswordKdf::Legacy
+                } else {
+                    let profile =
+                        PasswordKdf::decode(*payload.get(offset).ok_or(Error::CorruptHeader)?)?;
+                    offset += 1;
+                    profile
+                };
                 let salt = read_bytes(payload, &mut offset)?;
                 let encrypted_key = read_bytes(payload, &mut offset)?;
                 slots.push(KeySlot::Password {
                     id,
+                    kdf,
                     salt,
                     encrypted_key,
                 });
@@ -328,6 +343,41 @@ fn read_bytes(payload: &[u8], offset: &mut usize) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn password_profiles_are_bounded_and_cannot_be_downgraded() {
+        use crate::{crypto_suite::Suite, key_derivation::PasswordKdf, SecretString};
+        let password = SecretString::try_from_slice(b"synthetic compatibility password").unwrap();
+        let slot = KeySlot::password_bytes(
+            7,
+            b"synthetic compatibility password",
+            vec![9; 16],
+            &[8; 32],
+        )
+        .unwrap();
+        let mut wire = encode_key_slots(&[slot]);
+        assert_eq!((wire[4], wire[13]), (4, 1));
+        let decoded = decode_key_slots(&wire).unwrap().pop().unwrap();
+        assert_eq!(decoded.try_password(&password).unwrap(), [8; 32]);
+        assert!(decoded.validate_suite(Suite::Original).is_err());
+        for unknown in [0, 2, 255] {
+            wire[13] = unknown;
+            assert!(decode_key_slots(&wire).is_err());
+        }
+        assert!(decode_key_slots(&wire[..13]).is_err());
+        wire[4] = 1;
+        wire.remove(13);
+        let legacy = decode_key_slots(&wire).unwrap().pop().unwrap();
+        assert!(matches!(
+            legacy,
+            KeySlot::Password {
+                kdf: PasswordKdf::Legacy,
+                ..
+            }
+        ));
+        assert!(legacy.validate_suite(Suite::Bound).is_err());
+        assert!(legacy.try_password(&password).is_err());
+    }
 
     #[test]
     fn key_directory_header_numeric_fields_are_little_endian() {

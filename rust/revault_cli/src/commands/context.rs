@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use super::error_output::ExitCode;
 
 pub(crate) type CliResult<T> = Result<T, Box<dyn std::error::Error>>;
-const MIN_VAULT_PASS_PHRASE_CHARS: usize = 15;
+const MIN_PASSPHRASE_CHARS: usize = 15;
 
 #[derive(Debug)]
 pub(crate) struct CliMessage {
@@ -574,6 +574,9 @@ fn check_current_container(path: &Path) -> Result<(), Error> {
                 supported: u32::from(revault_lockbox_api::LOCKBOX_FORMAT_VERSION),
             })
         }
+        Ok(_) if revault_lockbox_api::probe_suite_migration(&header)? => Err(Error::InvalidOperation(
+            "This format 6 archive uses an older cryptographic suite. Run lockbox doctor migrate all --replace, or use doctor migrate lockbox for an unregistered archive.".into(),
+        )),
         Ok(_) | Err(Error::CorruptHeader | Error::CorruptRecord | Error::Truncated) => Ok(()),
         Err(error) => Err(error),
     }
@@ -606,9 +609,11 @@ pub(crate) fn read_password(prompt: &str) -> CliResult<SecretString> {
 
 pub(crate) fn read_new_password() -> CliResult<SecretString> {
     if let Some(password) = SecretString::try_from_env("LOCKBOX_PASSWORD")? {
+        validate_new_password(&password, "Lockbox password")?;
         return Ok(password);
     }
-    let password = prompt_secret("New password: ")?;
+    let password = prompt_secret("New password (minimum 15 characters): ")?;
+    validate_new_password(&password, "Lockbox password")?;
     let mut confirm = prompt_secret("Confirm password: ")?;
     if password != confirm {
         confirm.zeroize()?;
@@ -674,11 +679,11 @@ fn read_vault_passphrase_mode(cancel_action: &str) -> CliResult<String> {
 }
 
 fn read_generated_vault_pass_phrase() -> CliResult<SecretString> {
-    let phrase = generated_vault_pass_phrase()?;
+    let phrase = zeroize::Zeroizing::new(generated_vault_pass_phrase()?);
     println!();
     println!("Generated Vault passphrase:");
     println!();
-    println!("  {phrase}");
+    println!("  {}", phrase.as_str());
     println!();
     println!("Store this in your password manager before continuing.");
     println!();
@@ -715,8 +720,9 @@ fn read_manual_vault_pass_phrase() -> CliResult<SecretString> {
 
 fn generated_vault_pass_phrase() -> CliResult<String> {
     const ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
-    let mut out = String::with_capacity(24);
-    let mut bytes = [0u8; 20];
+    // 26 independent base-32 symbols provide 130 random bits.
+    let mut out = String::with_capacity(32);
+    let mut bytes = [0u8; 26];
     getrandom::fill(&mut bytes).map_err(|err| Error::Io(err.to_string()))?;
     for (index, byte) in bytes.iter().enumerate() {
         if index > 0 && index % 4 == 0 {
@@ -729,14 +735,42 @@ fn generated_vault_pass_phrase() -> CliResult<String> {
 }
 
 fn validate_new_vault_pass_phrase(password: &SecretString) -> CliResult<()> {
-    let chars = password.with_str(|text| text.chars().count())?;
-    if chars < MIN_VAULT_PASS_PHRASE_CHARS {
-        return Err(Error::InvalidInput(format!(
-            "Vault passphrase must be at least {MIN_VAULT_PASS_PHRASE_CHARS} characters"
-        ))
-        .into());
-    }
-    Ok(())
+    validate_new_password(password, "Vault passphrase")
+}
+
+// Apply only when establishing a credential. Old credentials must still unlock
+// archives and backups, including during a migration.
+pub(super) fn validate_new_password(password: &SecretString, label: &str) -> CliResult<()> {
+    password.with_str(|text| {
+        if text.chars().count() < MIN_PASSPHRASE_CHARS {
+            return Err(cli_error(format!(
+                "{label} must be at least {MIN_PASSPHRASE_CHARS} characters"
+            )));
+        }
+        // Whole-value comparison, offline and without copying the password.
+        let value = text.trim();
+        let repeated = (1..=8).any(|n| {
+            let Some(prefix) = value.get(..n) else {
+                return false;
+            };
+            value.len().is_multiple_of(n)
+                && value
+                    .as_bytes()
+                    .chunks_exact(n)
+                    .all(|chunk| chunk.eq_ignore_ascii_case(prefix.as_bytes()))
+        });
+        if value.is_empty()
+            || repeated
+            || include_str!("common_passwords.txt")
+                .lines()
+                .any(|blocked| value.eq_ignore_ascii_case(blocked))
+        {
+            return Err(cli_error(format!(
+                "{label} is too predictable. Use a generated password or a unique passphrase."
+            )));
+        }
+        Ok(())
+    })?
 }
 
 pub(crate) fn remember_default_vault_password(password: &SecretString) -> Result<(), Error> {

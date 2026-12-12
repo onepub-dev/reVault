@@ -22,6 +22,8 @@ lbx vault init --verify
 
 `lbx vault init --overwrite` replaces the existing Vault. Use it only when you intend to discard records stored solely in that Vault; reVault makes a backup before replacing it.
 
+Accept the generated passphrase and save it in your password manager. It contains 26 random characters separated into groups for readability. If you supply a new Vault passphrase or Lockbox password, use at least 15 characters. The CLI rejects common and repetitive choices locally. Existing credentials still work for opening and migrating your data.
+
 ## Back up and restore
 
 Create a checked, consistent backup with:

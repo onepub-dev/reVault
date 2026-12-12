@@ -30,6 +30,8 @@ guidance	Error presentation helper; structured native errors already carry the s
 get_platform_vault_password_for	Privileged embedding helper for a selected vault path and Linux session bus; foreign facades retrieve credentials for the current process through vault_platform_get_password.
 import_migration_form_record	Hidden migration-only exact-revision import; foreign bindings operate on supported current-format archives.
 import_migration_key_directory	Hidden migration-only key-directory import; foreign bindings operate on supported current-format archives.
+prepare_suite_migration	Migration-only preparation of legacy password grants for the CLI exporter.
+probe_suite_migration	Migration-only discriminator used by the CLI to select a suite upgrade.
 import_form_definition	Exact-revision migration/import primitive; current-format foreign callers use define_form, which validates and assigns revisions.
 import_form_definition_with_descriptions	Exact-revision import including field guidance; foreign callers use itemDescription and define_form while Rust/CLI copy preserves identity and history.
 form_field_descriptions	Exact-revision guidance snapshot used by Rust/CLI definition import; foreign callers read individual fields through itemDescription.

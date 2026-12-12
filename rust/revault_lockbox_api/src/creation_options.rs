@@ -158,7 +158,7 @@ pub struct LockboxFormatOptions {
 
 /// Zero retains the historical v2 encoding and workload-dependent compression.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct FormatMode(pub(crate) u16);
+pub(crate) struct FormatMode(pub(crate) u16, pub(crate) crate::crypto_suite::Suite);
 
 impl FormatMode {
     pub(crate) fn new(options: LockboxFormatOptions) -> Self {
@@ -169,7 +169,17 @@ impl FormatMode {
                 Compression::None => 4,
                 Compression::Zstd { level } => u16::from(level.get()) << 3,
             };
-        Self(bits)
+        Self(bits, Default::default())
+    }
+    pub(crate) fn header_bits(self) -> u16 {
+        self.0 | self.1.header_bits()
+    }
+    pub(crate) fn signed_flags(self) -> u64 {
+        use crate::crypto_suite::Suite;
+        u64::from(match self.1 {
+            Suite::Original => self.0,
+            Suite::Bound => self.header_bits(),
+        })
     }
     pub(crate) fn parse(bits: u16) -> Result<Self> {
         let encoding = bits & 0xff;
@@ -184,7 +194,7 @@ impl FormatMode {
         {
             return Err(Error::CorruptHeader);
         }
-        Ok(Self(bits))
+        Ok(Self(bits, Default::default()))
     }
     pub(crate) fn plaintext(self) -> bool {
         self.0 & 1 != 0

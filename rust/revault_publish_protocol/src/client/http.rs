@@ -166,7 +166,16 @@ impl Endpoint {
                 "plain TCP connect is only valid for http:// endpoints".to_string(),
             ));
         }
-        let stream = TcpStream::connect((&*self.host, self.port))?;
+        let host = self.host.trim_matches(['[', ']']);
+        let ip = if host.eq_ignore_ascii_case("localhost") {
+            std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
+        } else {
+            host.parse::<std::net::IpAddr>()
+                .ok()
+                .filter(|ip| ip.is_loopback())
+                .ok_or_else(|| ClientError::Url("remote key servers require HTTPS".into()))?
+        };
+        let stream = TcpStream::connect((ip, self.port))?;
         stream.set_read_timeout(Some(timeout))?;
         stream.set_write_timeout(Some(timeout))?;
         Ok(stream)
@@ -273,10 +282,11 @@ fn tls_request(
                 .unversioned_rustls_crypto_provider(std::sync::Arc::new({
                     revault_lockbox_api::check_crypto_support()
                         .map_err(|err| ClientError::Http(err.to_string()))?;
-                    rind_rustls::default_provider()
+                    crate::transport_provider()
                 }))
                 .build(),
         )
+        .max_redirects(0)
         .timeout_global(Some(timeout))
         .build()
         .new_agent();
@@ -381,6 +391,21 @@ mod tests {
         drop(socket);
         writer.join().unwrap();
         result
+    }
+
+    #[test]
+    fn remote_plaintext_is_rejected_before_opening_a_socket() {
+        for url in [
+            "http://example.invalid",
+            "http://192.0.2.1",
+            "http://[2001:db8::1]",
+        ] {
+            let endpoint = super::Endpoint::parse(url).unwrap();
+            assert!(matches!(
+                endpoint.connect(std::time::Duration::from_millis(1)),
+                Err(super::ClientError::Url(_))
+            ));
+        }
     }
 
     #[test]

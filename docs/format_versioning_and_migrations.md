@@ -25,8 +25,12 @@ or release readiness.
 
 ### Format 6
 
-The current reader requires `LBX6HDR`, archive version 6, and suite 1 in
-the authenticated mode word. Key-directory version 2 identifies the
+The current writer uses `LBX6HDR`, archive version 6, and suite 2 in
+the authenticated mode word. The migration reader accepts the original
+development suite 1. The CLI upgrades the suite by rewriting the archive
+through the verified migration workflow. An unsupported suite requires a
+compatible build. Never assign a new meaning to an existing identifier.
+Key-directory version 2 identifies the
 hybrid Contact wrap as kind 3. Algorithm sizes, domains and signature
 requirements are specified in the [security model](security_model.md).
 

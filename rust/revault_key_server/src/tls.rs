@@ -144,7 +144,14 @@ pub fn run_https(bind: &str, settings: AcmeSettings, store: Arc<PublishStore>) -
             .directory_lets_encrypt(settings.production)
             .challenge_type(UseChallenge::Http01)
             .state();
-        let acceptor = state.axum_acceptor(state.default_rustls_config());
+        let config = futures_rustls::rustls::ServerConfig::builder_with_provider(
+            revault_publish_protocol::transport_provider().into(),
+        )
+        .with_protocol_versions(&[&futures_rustls::rustls::version::TLS13])
+        .map_err(io::Error::other)?
+        .with_no_client_auth()
+        .with_cert_resolver(state.resolver());
+        let acceptor = state.axum_acceptor(Arc::new(config));
         let challenges = challenge_app(state.http01_challenge_tower_service());
         let renewal = async move {
             while let Some(event) = state.next().await {

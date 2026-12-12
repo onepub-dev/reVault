@@ -1467,6 +1467,7 @@ dependencies = [
  "httparse",
  "revault_lockbox_api",
  "rind-rustls",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.11.0",

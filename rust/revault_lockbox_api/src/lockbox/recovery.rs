@@ -318,7 +318,7 @@ fn valid_commit_root_from_auth_chain(
             return None;
         }
         let message = commit_auth_message(&auth).ok()?;
-        if auth.flags != u64::from(scanner.format_mode.0) {
+        if auth.flags != scanner.format_mode.signed_flags() {
             return None;
         }
         if scanner.format_mode.signed() {
@@ -357,7 +357,7 @@ fn verified_commit_root_from_auth(
         return None;
     }
     let root = crate::commit_root::decode_commit_root(&root_payload).ok()?;
-    (root.sequence == auth.sequence && root.flags == u64::from(scanner.format_mode.0))
+    (root.sequence == auth.sequence && root.flags == scanner.format_mode.signed_flags())
         .then_some(root)
 }
 

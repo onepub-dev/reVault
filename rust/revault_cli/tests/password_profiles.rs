@@ -14,7 +14,19 @@ impl Fixture {
         }
     }
     fn command(&self, server: bool, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_lockbox"));
+        self.command_with_binary(
+            std::path::Path::new(env!("CARGO_BIN_EXE_lockbox")),
+            server,
+            args,
+        )
+    }
+    fn command_with_binary(
+        &self,
+        binary: &std::path::Path,
+        server: bool,
+        args: &[&str],
+    ) -> Command {
+        let mut command = Command::new(binary);
         command
             .current_dir(self.root.path())
             .args(args)
@@ -82,6 +94,113 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         for server in [false, true] {
             let _ = self.run(server, &["session", "stop"]);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the original format-6 development CLI (8d9fa146)"]
+fn original_suite_upgrades_vault_and_password_grants_once() {
+    let fixture = Fixture::new();
+    let old = std::path::PathBuf::from(std::env::var_os("REVAULT_SUITE1_CLI").unwrap());
+    let current = std::path::Path::new(env!("CARGO_BIN_EXE_lockbox"));
+    let run = |binary: &std::path::Path, args: &[&str]| {
+        let output = fixture
+            .command_with_binary(binary, false, args)
+            .env("LOCKBOX_PASSWORD", "legacy value")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        output.stdout
+    };
+    let payload = b"suite migration\0\xff";
+    let root = fixture.root.path();
+    std::fs::write(root.join("input"), payload).unwrap();
+    run(&old, &["vault", "init"]);
+    run(&old, &["shared.lbox", "create", "--password"]);
+    run(&old, &["shared.lbox", "open"]);
+    run(&old, &["shared.lbox", "add", "input", "--to", "/payload"]);
+    run(&old, &["vault", "lockbox", "remember", "shared.lbox"]);
+    run(&old, &["session", "stop"]);
+    let original = std::fs::read(root.join("shared.lbox")).unwrap();
+    let original_vault = std::fs::read(root.join("vault/local-vault.lbox")).unwrap();
+    let refused = fixture.run(false, &["vault", "profile", "list"]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("migrate"));
+    run(current, &["doctor", "migrate", "all", "--replace"]);
+    let migrated = std::fs::read(root.join("shared.lbox")).unwrap();
+    assert_ne!(original, migrated);
+    // Only the host filesystem can verify the preserved backups byte for byte.
+    for (prefix, expected) in [
+        ("shared.lbox.suite-", original),
+        ("vault.suite-", original_vault),
+    ] {
+        let path = std::fs::read_dir(root)
+            .unwrap()
+            .flatten()
+            .find(|entry| entry.file_name().to_string_lossy().starts_with(prefix))
+            .expect("retained suite backup")
+            .path();
+        let file = if path.is_dir() {
+            path.join("local-vault.lbox")
+        } else {
+            path
+        };
+        assert_eq!(std::fs::read(file).unwrap(), expected);
+    }
+    run(current, &["doctor", "migrate", "all", "--replace"]);
+    assert_eq!(std::fs::read(root.join("shared.lbox")).unwrap(), migrated);
+    run(current, &["session", "stop"]);
+    run(current, &["shared.lbox", "open"]);
+    assert_eq!(run(current, &["shared.lbox", "cat", "/payload"]), payload);
+}
+
+#[test]
+fn new_password_policy_is_consistent_without_changing_unlock_rules() {
+    let fixture = Fixture::new();
+    for password in ["short", "Password123456789", "aaaaaaaaaaaaaaaaaaaa"] {
+        for (args, variable) in [
+            (&["vault", "init"][..], "LOCKBOX_VAULT_PASSWORD"),
+            (
+                &["blocked.lbox", "create", "--password"][..],
+                "LOCKBOX_PASSWORD",
+            ),
+        ] {
+            let isolated = Fixture::new();
+            let result = isolated
+                .command(false, args)
+                .env(variable, password)
+                .output()
+                .unwrap();
+            assert!(
+                !result.status.success(),
+                "{args:?} unexpectedly accepted a weak credential"
+            );
+            let message = String::from_utf8_lossy(&result.stderr);
+            assert!(
+                message.contains("15 characters") || message.contains("too predictable"),
+                "{message}"
+            );
+            assert!(!message.contains(password));
+        }
+    }
+    let password = "a unique credential for this test";
+    for args in [
+        &["allowed.lbox", "create", "--password"][..],
+        &["allowed.lbox", "open"][..],
+        &["allowed.lbox", "variables", "set", "CHECK", "persisted"][..],
+        &["allowed.lbox", "close"][..],
+        &["allowed.lbox", "open"][..],
+        &["allowed.lbox", "variables", "get", "CHECK"][..],
+    ] {
+        let result = fixture
+            .command(false, args)
+            .env("LOCKBOX_PASSWORD", password)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{args:?}: {result:?}");
+        if args.contains(&"get") {
+            assert_eq!(result.stdout, b"persisted\n");
         }
     }
 }

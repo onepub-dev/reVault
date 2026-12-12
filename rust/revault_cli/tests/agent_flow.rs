@@ -170,7 +170,7 @@ fn open_and_open_key_complete_real_session_flows() {
     let vault_dir = dir.join("vault");
     fs::create_dir_all(&agent_dir).unwrap();
     fs::create_dir_all(&vault_dir).unwrap();
-    fs::write(&password_file, "test-password\n").unwrap();
+    fs::write(&password_file, "agent-flow-test-password\n").unwrap();
 
     let mut agent = command(bin, &agent_dir, &vault_dir, &["__agent"])
         .stdin(Stdio::null())
@@ -220,7 +220,7 @@ fn open_and_open_key_complete_real_session_flows() {
             "E2E_LOCKBOX_PASSWORD",
         ],
     )
-    .env("E2E_LOCKBOX_PASSWORD", "test-password")
+    .env("E2E_LOCKBOX_PASSWORD", "agent-flow-test-password")
     .output()
     .unwrap();
     if !env_open.status.success() {
@@ -281,7 +281,11 @@ fn open_and_open_key_complete_real_session_flows() {
     .stderr(Stdio::piped())
     .spawn()
     .unwrap();
-    std::io::Write::write_all(stdin_open.stdin.as_mut().unwrap(), b"test-password\n").unwrap();
+    std::io::Write::write_all(
+        stdin_open.stdin.as_mut().unwrap(),
+        b"agent-flow-test-password\n",
+    )
+    .unwrap();
     let stdin_open = stdin_open.wait_with_output().unwrap();
     assert_command_success(&stdin_open, "open --password-stdin");
     run(
@@ -409,7 +413,7 @@ fn command(bin: &str, agent_dir: &PathBuf, vault_dir: &PathBuf, args: &[&str]) -
         .args(args)
         .env("LOCKBOX_AGENT_TERMINATE_ON_SUSPEND", "false")
         .env("LOCKBOX_AGENT_PREVENT_SLEEP", "false")
-        .env("LOCKBOX_PASSWORD", "test-password")
+        .env("LOCKBOX_PASSWORD", "agent-flow-test-password")
         .env("LOCKBOX_VAULT_PASSWORD", "test-vault-password")
         .env("LOCKBOX_PLATFORM_SECRET_STORE", "disabled")
         .env("LOCKBOX_SESSION_AGENT_DIR", agent_dir)

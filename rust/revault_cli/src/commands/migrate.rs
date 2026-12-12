@@ -307,6 +307,8 @@ fn migrate_vault(
         return Ok(());
     }
     let source_container_version = probe_archive_path(&source.join("local-vault.lbox"))?;
+    let upgrade_suite = source_container_version == u32::from(LOCKBOX_FORMAT_VERSION)
+        && needs_suite_migration(&source.join("local-vault.lbox"))?;
     let source_version = if matches!(source_container_version, 4 | 5) {
         CURRENT_VAULT_STRUCTURE_VERSION
     } else {
@@ -320,6 +322,7 @@ fn migrate_vault(
     if replace
         && source_version == CURRENT_VAULT_STRUCTURE_VERSION
         && source_container_version == u32::from(LOCKBOX_FORMAT_VERSION)
+        && !upgrade_suite
     {
         remember_default_vault_password_with_warning(
             &source_password,
@@ -384,10 +387,11 @@ fn migrate_vault(
         if !complete {
             remove_partial(&artifact)?;
             if preserve_records && source_container_version == u32::from(LOCKBOX_FORMAT_VERSION) {
-                let lockbox = Lockbox::open(
+                let mut lockbox = Lockbox::open(
                     &source.join("local-vault.lbox"),
                     LockboxOpen::Password(&source_password),
                 )?;
+                lockbox.prepare_suite_migration(&[&source_password])?;
                 export_archive(&lockbox, &artifact, &migration_key, operation_id)?;
             } else {
                 let exporter =
@@ -429,6 +433,7 @@ fn migrate_vault(
         let complete = output.exists()
             && probe_archive_path(&output.join("local-vault.lbox"))
                 .is_ok_and(|version| version == u32::from(LOCKBOX_FORMAT_VERSION))
+            && !needs_suite_migration(&output.join("local-vault.lbox"))?
             && VaultDirectory::open_or_create(&output, &source_password)
                 .and_then(|vault| {
                     Ok(
@@ -480,6 +485,7 @@ fn migrate_vault(
     if journal.current_stage == MigrationStage::Validate {
         if probe_archive_path(&output.join("local-vault.lbox"))?
             != u32::from(LOCKBOX_FORMAT_VERSION)
+            || needs_suite_migration(&output.join("local-vault.lbox"))?
         {
             return Err(cli_error("migrated vault container validation failed"));
         }
@@ -542,8 +548,11 @@ fn migrate_vault(
                 "source vault changed during migration; source was not replaced",
             ));
         }
-        let backup =
-            versioned_backup_path(&source, source_version, CURRENT_VAULT_STRUCTURE_VERSION);
+        let backup = if upgrade_suite {
+            suite_backup_path(&source, operation_id)
+        } else {
+            versioned_backup_path(&source, source_version, CURRENT_VAULT_STRUCTURE_VERSION)
+        };
         if backup.exists() {
             return Err(cli_error(format!(
                 "migration backup already exists: {}",
@@ -613,7 +622,18 @@ fn migrate_archive(
         return Ok(());
     }
     let source_version = probe_archive_path(&source)?;
-    if replace && source_version == u32::from(LOCKBOX_FORMAT_VERSION) && exporter.is_none() {
+    let upgrade_suite =
+        source_version == u32::from(LOCKBOX_FORMAT_VERSION) && needs_suite_migration(&source)?;
+    if upgrade_suite && exporter.is_some() {
+        return Err(cli_error(
+            "A cryptographic suite upgrade uses the built-in reader. Omit --exporter.",
+        ));
+    }
+    if replace
+        && !upgrade_suite
+        && source_version == u32::from(LOCKBOX_FORMAT_VERSION)
+        && exporter.is_none()
+    {
         // A format number alone does not identify the current authenticated graph.
         // Migration explicitly authorizes credential lookup even when the
         // previous migration closed the Session Agent entry. Authenticate the
@@ -675,9 +695,12 @@ fn migrate_archive(
         if !complete {
             remove_partial(&artifact)?;
             if source_version == u32::from(LOCKBOX_FORMAT_VERSION) && exporter.is_none() {
-                let lockbox =
+                let mut lockbox =
                     super::context::open_existing_for_migration(&source.to_string_lossy(), access)
                         .map_err(|error| archive_source_error(&source, error))?;
+                if upgrade_suite {
+                    prepare_archive_suite_upgrade(&mut lockbox, &vault_password)?;
+                }
                 export_archive(&lockbox, &artifact, &migration_key, operation_id)
                     .map_err(|error| archive_source_error(&source, Box::new(error)))?;
             } else {
@@ -769,7 +792,23 @@ fn migrate_archive(
     }
     let verified_guard = revault_lockbox_api::ScopedFileLock::read_archive(&output)?;
     revault_migration::verify_imported_archive(&upgraded, &migration_key, &output)?;
+    if needs_suite_migration(&output)? {
+        return Err(cli_error(
+            "Migration output still uses an obsolete cryptographic suite. Source preserved.",
+        ));
+    }
     let output_id = Lockbox::inspect_file(&output)?.lockbox_id;
+    let upgraded_directory = if upgrade_suite && replace {
+        let verified =
+            super::context::open_existing_for_migration(&output.to_string_lossy(), access)?;
+        Some(
+            revault_lockbox_api::vault_integration::VaultOpen::export_key_directory_backup(
+                &verified,
+            )?,
+        )
+    } else {
+        None
+    };
     let verified_output = fingerprint_path(&output)?;
     drop(verified_guard);
     if replace {
@@ -812,8 +851,11 @@ fn migrate_archive(
         let _ = revault_vault_api::local_vault()
             .store()
             .forget_content_key(output_id);
-        let backup =
-            versioned_backup_path(&source, source_version, u32::from(LOCKBOX_FORMAT_VERSION));
+        let backup = if upgrade_suite {
+            suite_backup_path(&source, operation_id)
+        } else {
+            versioned_backup_path(&source, source_version, u32::from(LOCKBOX_FORMAT_VERSION))
+        };
         if backup.exists() {
             return Err(cli_error(format!(
                 "migration backup already exists: {}",
@@ -824,6 +866,10 @@ fn migrate_archive(
         if let Err(err) = fs::rename(&output, &source) {
             let _ = fs::rename(&backup, &source);
             return Err(err.into());
+        }
+        if let Some(directory) = upgraded_directory {
+            let vault = open_default_vault_with_password(&vault_password)?;
+            vault.store_key_directory_backup(output_id, &directory)?;
         }
         println!("Lockbox migrated to format version {LOCKBOX_FORMAT_VERSION}.");
         println!("Previous lockbox retained at {}", backup.display());
@@ -1736,6 +1782,42 @@ fn generated_migration_key() -> CliResult<SecretVec> {
     Ok(key)
 }
 
+fn prepare_archive_suite_upgrade(
+    archive: &mut Lockbox<revault_lockbox_api::ReadOnly>,
+    vault_password: &SecretString,
+) -> CliResult<()> {
+    if !archive
+        .list_key_slots()
+        .iter()
+        .any(|slot| slot.protection == revault_lockbox_api::LockboxKeySlotProtection::Password)
+    {
+        return Ok(());
+    }
+    let vault = open_default_vault_with_password(vault_password)?;
+    let mut credentials = Vec::new();
+    if let Some(password) = SecretString::try_from_env("LOCKBOX_PASSWORD")? {
+        credentials.push(password);
+    }
+    if let Some(password) = vault.remembered_lockbox_password(archive.lockbox_id())? {
+        credentials.push(password);
+    }
+    for profile in vault.list_password_profiles()? {
+        credentials.push(vault.load_profile_password(&profile)?);
+    }
+    drop(vault);
+    if credentials.is_empty() {
+        credentials.push(prompt_secret("Password to upgrade the Lockbox grant: ")?);
+    }
+    archive.prepare_suite_migration(&credentials.iter().collect::<Vec<_>>())?;
+    Ok(())
+}
+
+fn needs_suite_migration(path: &Path) -> CliResult<bool> {
+    let mut header = [0u8; 384];
+    File::open(path)?.read_exact(&mut header)?;
+    Ok(revault_lockbox_api::probe_suite_migration(&header)?)
+}
+
 fn probe_archive_path(path: &Path) -> CliResult<u32> {
     let mut header = Vec::new();
     File::open(path)?.take(384).read_to_end(&mut header)?;
@@ -1897,14 +1979,25 @@ fn restart_obsolete_migration(
     let output_version = if container.exists() {
         let mut header = Vec::new();
         File::open(&container)?.take(384).read_to_end(&mut header)?;
-        probe_lockbox_format_version(&header).ok()
+        match probe_lockbox_format_version(&header) {
+            Ok(version) => Some(version),
+            Err(
+                revault_lockbox_api::Error::CorruptHeader
+                | revault_lockbox_api::Error::Truncated
+                | revault_lockbox_api::Error::CorruptRecord,
+            ) => None,
+            Err(error) => return Err(error.into()),
+        }
     } else {
         None
     };
     if output_version.is_some_and(|version| version > LOCKBOX_FORMAT_VERSION) {
         return Ok(false);
     }
+    let obsolete_suite =
+        output_version == Some(LOCKBOX_FORMAT_VERSION) && needs_suite_migration(&container)?;
     if saved.target_format_version == initial.target_format_version
+        && !obsolete_suite
         && output_version.is_none_or(|version| version >= LOCKBOX_FORMAT_VERSION)
     {
         return Ok(false);
@@ -1961,7 +2054,16 @@ fn validate_resume(
             // remove_partial, including a structure-3 Vault in a newer container.
             let mut header = Vec::new();
             File::open(&container)?.take(384).read_to_end(&mut header)?;
-            if let Ok(version) = probe_lockbox_format_version(&header) {
+            let probe = probe_lockbox_format_version(&header);
+            if let Err(revault_lockbox_api::Error::InvalidOperation(reason)) = &probe {
+                return Err(cli_error(format!("Cannot resume migration. {reason}")));
+            }
+            if let Ok(version) = probe {
+                if version == LOCKBOX_FORMAT_VERSION
+                    && revault_lockbox_api::probe_suite_migration(&header)?
+                {
+                    return Err(cli_error("Saved migration output requires a cryptographic suite upgrade. Preserve it and restart migration."));
+                }
                 if version != LOCKBOX_FORMAT_VERSION {
                     let guidance = if version > LOCKBOX_FORMAT_VERSION {
                         "use a compatible newer build. Automatic downgrade is not supported"
@@ -2087,11 +2189,16 @@ fn recover_interrupted_replacement<P: MigrationPassphrase + ?Sized>(
         let Some(output) = journal.temporary_paths.last() else {
             continue;
         };
-        let backup = versioned_backup_path(
-            source,
-            journal.source_format_version,
-            journal.target_format_version,
-        );
+        let suite_backup = suite_backup_path(source, journal.operation_id);
+        let backup = if suite_backup.exists() {
+            suite_backup
+        } else {
+            versioned_backup_path(
+                source,
+                journal.source_format_version,
+                journal.target_format_version,
+            )
+        };
         if source.exists() || !backup.exists() || !output.exists() {
             continue;
         }
@@ -2102,6 +2209,14 @@ fn recover_interrupted_replacement<P: MigrationPassphrase + ?Sized>(
         };
         let output_version = probe_archive_path(&container)
             .map_err(|error| revault_migration::MigrationError::InvalidHeader(error.to_string()))?;
+        if output_version == u32::from(LOCKBOX_FORMAT_VERSION)
+            && needs_suite_migration(&container)
+                .map_err(|e| revault_migration::MigrationError::InvalidHeader(e.to_string()))?
+        {
+            return Err(revault_migration::MigrationError::InvalidHeader(
+                "saved migration output uses an obsolete cryptographic suite, keep the backup and restart migration".into()
+            ));
+        }
         if output_version != u32::from(LOCKBOX_FORMAT_VERSION) {
             return Err(revault_migration::MigrationError::InvalidHeader(format!(
                 "saved migration output uses older format {output_version}; explicitly migrate it before completing replacement"
@@ -2293,6 +2408,13 @@ fn temporary_vault_destination(source: &Path, id: [u8; 16]) -> PathBuf {
 
 fn temporary_archive_destination(source: &Path, id: [u8; 16]) -> PathBuf {
     source.with_file_name(format!(".archive-migrated-{}.lbox", hex_id(id)))
+}
+
+// Multiple suite upgrades can occur without changing either structure version.
+fn suite_backup_path(source: &Path, operation_id: [u8; 16]) -> PathBuf {
+    let mut name = source.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".suite-{}.pre-migration", hex_id(operation_id)));
+    source.with_file_name(name)
 }
 
 fn versioned_backup_path(source: &Path, source_version: u32, target_version: u32) -> PathBuf {

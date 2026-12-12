@@ -179,13 +179,33 @@ Implementation owner for this draft: Codex. Product/security reviewer: unassigne
 No cryptographic protocol change is activated by this document. The related
 [evaluation contract](archive_v4_evaluation.md) records the evidence still needed.
 
+## Key server transport
+
+Publishing, exchange and replication use a shared TLS provider. It allows
+TLS 1.3 with X25519MLKEM768 and either AES-256-GCM or ChaCha20-Poly1305.
+The native listener requires the same policy. Plaintext key API traffic is
+limited to loopback. ACME and SMTP retain separate policies. Conventional
+certificate signatures still authenticate the server, so hybrid key exchange
+alone does not provide post-quantum authentication. Deployments behind a
+reverse proxy must qualify the external TLS endpoint separately.
+
 ## Format 6 cryptographic boundary
 
 The format-6 reader identifies an archive by `LBX6HDR\0` and a little-endian
 version of 6. These fields are part of the authenticated header message.
 The high seven bits of the 16-bit little-endian mode field at offset 10
-select suite 1. Readers reject other suite identifiers. An older version requires a separate
-migration reader.
+select an immutable cryptographic suite. Suite 1 is the original development
+encoding. Suite 2 is the default for new archives. It binds the same mode and
+suite word into the commit root and signed commit flags. Readers check both
+header copies, reject conflicting or unknown suites, and verify the expected
+flags against the authenticated graph. Suite 1 retains its original mode-only
+commit flags for migration. A future suite needs an explicit implementation,
+interoperability tests and a compatible release line.
+
+Commit authentication records use version 3 with length-prefixed keys and
+signatures. The encoding permits 16 KiB per public key and 64 KiB per signature.
+The verifier still requires precisely the two supported algorithms. Larger
+signature capacity does not authorize any additional algorithm.
 
 Contact records use suite 2. Key-directory version 2 uses slot kind 3 for
 contact access. The sender generates an ephemeral X25519 key and performs a
@@ -224,8 +244,14 @@ format-6 suite. [FIPS 203](https://doi.org/10.6028/NIST.FIPS.203),
 [FIPS 205](https://doi.org/10.6028/NIST.FIPS.205),
 [NIST HQC selection](https://csrc.nist.gov/news/2025/hqc-announced-as-a-4th-round-selection)
 
-Argon2id uses a 128-bit random salt, 64 MiB, three iterations, one lane and
-a 256-bit output. The caller wipes the working arena on exit. Password entropy
+Suite 2 password slots use kind 4. A single profile byte follows the 64-bit
+slot ID before the length-prefixed salt and ciphertext. Profile 1 selects
+Argon2id v1.3 with 128 MiB, three iterations, one lane, a fresh 128-bit salt
+and a 256-bit result. The wrapping AEAD binds the domain
+`revault-v6/password-slot/` followed by bytes 4 and 1. Readers reject unknown
+profiles before requesting memory. Suite 1 retains kind 1 with 64 MiB and
+empty associated data. Upgrading a slot requires its original credential.
+The caller wipes the working arena on exit. Password entropy
 still limits resistance to offline guessing. The header MAC uses HMAC-SHA-512
 truncated to 192 bits. Public checksums serve corruption detection and remain
 usable by the discriminator when identifying a historical archive.

@@ -68,7 +68,7 @@ pub(crate) fn command(verbose: bool) -> Command {
                         .long("password")
                         .conflicts_with("for")
                         .action(ArgAction::SetTrue)
-                        .help("Create a password-protected lockbox."),
+                        .help("Create a password-protected lockbox. Use a unique password of at least 15 characters."),
                 )
                 .arg(
                     Arg::new("for")

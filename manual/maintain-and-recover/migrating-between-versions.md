@@ -317,7 +317,11 @@ The saved source fingerprint no longer matches. Remove or rename the partial des
 
 ## Preparing for format 6
 
-Migration generates a fresh 256-bit content key for each Lockbox. Format 6 wraps that key separately for each Contact using X25519 and ML-KEM-1024 together. SHA-512/256 derives the wrapping key. Signed Lockboxes require both an Ed25519 and an ML-DSA-87 signature. Encrypted payloads use ChaCha20-Poly1305. Password grants use Argon2id with a 128-bit salt, 64 MiB of memory and three iterations.
+If you used the original format 6 development build, run `lbx doctor migrate all --replace` to upgrade the Vault and its known Lockboxes. For other archives, run `lbx doctor migrate lockbox secrets.lbox --replace`. reVault selects the cryptography automatically.
+
+This upgrade preserves the content key and Contact grants. It wraps each password grant again with a fresh salt. Have the original credentials available. If a grant cannot be upgraded, reVault preserves the source. Keep the `.suite-<id>.pre-migration` backup secure because its original credentials still work.
+
+Migration from format 5 generates a fresh 256-bit content key for each Lockbox. Format 6 wraps that key separately for each Contact using X25519 and ML-KEM-1024 together. SHA-512/256 derives the wrapping key. Signed Lockboxes require both an Ed25519 and an ML-DSA-87 signature. Encrypted payloads use ChaCha20-Poly1305. New password grants use Argon2id with a 128-bit salt, 128 MiB of memory and three iterations.
 
 Keep the
 source Vault, archive and owner credentials together until you have reopened

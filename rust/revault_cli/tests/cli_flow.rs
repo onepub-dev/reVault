@@ -5189,7 +5189,14 @@ fn vault_init_generated_pass_phrase_accepts_stored_confirmation() {
         "synthetic Vault initialization failed; recovery output suppressed"
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("Generated Vault passphrase:"));
+    let generated = stdout
+        .split_once("Generated Vault passphrase:")
+        .unwrap()
+        .1
+        .split_whitespace()
+        .next()
+        .unwrap();
+    assert_eq!(generated.replace('-', "").len(), 26);
     assert!(stdout.contains("Continue after storing it? [y/N]:"));
     assert!(stdout.contains("Vault created successfully."));
     assert!(vault_root.join("local-vault.lbox").exists());

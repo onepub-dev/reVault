@@ -34,14 +34,23 @@ impl ExchangeClient {
             ));
         }
         let origin = url.origin().ascii_serialization();
+        if url.scheme() == "http" && url.host_str() == Some("localhost") {
+            url.set_host(Some("127.0.0.1"))
+                .map_err(|_| invalid("invalid loopback relay"))?;
+        }
         url.set_path("/v2/exchange");
-        let agent = ureq::Agent::config_builder()
+        let mut builder = ureq::Agent::config_builder();
+        if url.scheme() == "http" {
+            // Never send local development credentials to an environment proxy.
+            builder = builder.proxy(None);
+        }
+        let agent = builder
             .tls_config(
                 ureq::tls::TlsConfig::builder()
                     .unversioned_rustls_crypto_provider(std::sync::Arc::new({
                         revault_lockbox_api::check_crypto_support()
                             .map_err(|_| invalid("unsupported cryptographic CPU"))?;
-                        rind_rustls::default_provider()
+                        crate::transport_provider()
                     }))
                     .build(),
             )

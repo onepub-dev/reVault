@@ -1121,6 +1121,9 @@ impl Lockbox {
         if decoded.lockbox_id != self.lockbox_id {
             return Err(Error::CorruptHeader);
         }
+        for slot in &decoded.slots {
+            slot.validate_suite(self.format_mode.1)?;
+        }
         self.key_slots = decoded.slots;
         self.key_directory.generation = decoded.generation;
         self.mark_key_directory_dirty();
@@ -1185,6 +1188,56 @@ impl Lockbox {
         self.remove_key_slot(old_id)?;
         self.compact()?;
         Ok(new_id)
+    }
+}
+
+#[cfg(feature = "migration")]
+impl Lockbox<ReadOnly> {
+    /// Rewrap legacy grants for export only. No source writes, slot renumbering
+    /// or lost grants when one of several required credentials is unavailable.
+    #[doc(hidden)]
+    pub fn prepare_suite_migration(&mut self, credentials: &[&SecretString]) -> Result<()> {
+        if !self.format_mode.1.needs_migration() {
+            return Ok(());
+        }
+        let mut slots = self.key_slots.clone();
+        let mut remaining = crate::DEFAULT_PASSWORD_SLOT_BUDGET;
+        for slot in &mut slots {
+            let KeySlot::Password { id, .. } = slot else {
+                continue;
+            };
+            let id = *id;
+            let mut replacement = None;
+            for password in credentials {
+                remaining = remaining.checked_sub(1).ok_or_else(|| {
+                    Error::SecurityLimitExceeded(
+                        "password derivation budget exhausted during suite migration".into(),
+                    )
+                })?;
+                let clear = match slot.try_password(password) {
+                    Ok(bytes) => zeroize::Zeroizing::new(bytes),
+                    Err(Error::InvalidKey) => continue,
+                    Err(error) => return Err(error),
+                };
+                if !self.key.with_bytes(|key| key == clear.as_slice())? {
+                    return Err(Error::CorruptRecord);
+                }
+                let salt = random_salt()?;
+                let updated = password
+                    .with_bytes(|bytes| KeySlot::password_bytes(id, bytes, salt, &clear))??;
+                let check = zeroize::Zeroizing::new(updated.try_password(password)?);
+                if check.as_slice() != clear.as_slice() {
+                    return Err(Error::InvalidKey);
+                }
+                replacement = Some(updated);
+                break;
+            }
+            *slot = replacement.ok_or_else(|| Error::InvalidOperation(format!(
+                "Cannot migrate password slot {id} without its credential. Supply the password or restore its profile. Source preserved."
+            )))?;
+        }
+        self.key_slots = slots;
+        Ok(())
     }
 }
 

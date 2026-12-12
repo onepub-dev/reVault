@@ -5,6 +5,31 @@ dependency, or implementation changes. Keep each entry self-contained: include
 the change being measured, the command, environment, baseline source, and
 observed result table.
 
+## 2026-12-12 - Format 6 password derivation
+
+The original suite at `8d9fa146` uses Argon2id v1.3 with 64 MiB and one
+lane. For suite 2 we selected 128 MiB and one lane across targets. That
+doubles memory per derivation and keeps the observed median below 350 ms
+in all three environments. The 256 MiB setting took nearly a second in V8.
+
+Each cell gives the median milliseconds for five release-mode derivations
+with three passes, a fixed synthetic password, a 16-byte salt and 32-byte
+output. The timed operation included allocation and wiping of the Argon2
+arena. Separate temporary Rust harnesses used the workspace's Argon2 0.6
+implementation. We compared repeated outputs for each configuration and
+checked matching output prefixes across runtimes.
+
+| Environment | Lanes | 64 MiB | 128 MiB | 256 MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Linux x86_64, kernel 7.0.0-42 | 1 | 134 | 303 | 534 |
+| Linux x86_64, kernel 7.0.0-42 | 4 | 140 | 268 | 573 |
+| wasm32-unknown-unknown, Node 18.15.0 V8 | 1 | 217 | 337 | 965 |
+| Android 15 x86_64 software emulator | 1 | 160 | 313 | 661 |
+
+The harnesses measured the KDF in isolation. A Lockbox open may try several
+slots. Browser memory limits and physical phone performance still need
+device-specific qualification. These timings do not estimate cracking cost.
+
 ## 2026-11-10 - Native rind migration
 
 Compared baseline `f8e42595715593808290e02d294234d87c485b4b` with native

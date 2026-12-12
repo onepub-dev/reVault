@@ -167,7 +167,7 @@ impl Lockbox<crate::Writable> {
             redaction_manifest_commitment: self.redaction_manifest_commitment,
             redaction_range_count: u64::from(self.redaction_range_count),
             redaction_total_bytes: self.redaction_total_bytes,
-            flags: u64::from(self.format_mode.0),
+            flags: self.format_mode.signed_flags(),
         });
         let commit_root_digest = crate::crypto::strong_checksum(&commit_root_payload);
         self.commit_root_offset = self.append_commit_root_page(commit_root_payload)?;
@@ -186,7 +186,7 @@ impl Lockbox<crate::Writable> {
             commit_root_digest,
             previous_auth_offset: previous_commit_auth_offset,
             previous_auth_digest: previous_commit_auth_digest,
-            flags: u64::from(self.format_mode.0),
+            flags: self.format_mode.signed_flags(),
             signatures: signer
                 .map(|signer| signer.empty_signatures())
                 .unwrap_or_default(),

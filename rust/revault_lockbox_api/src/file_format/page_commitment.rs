@@ -104,7 +104,7 @@ mod tests {
             .verify(LockboxId::from_bytes([8; 16]), mode, len, &page)
             .is_err());
         assert!(expected
-            .verify(archive, FormatMode(mode.0 ^ 1), len, &page)
+            .verify(archive, FormatMode(mode.0 ^ 1, mode.1), len, &page)
             .is_err());
         assert!(expected.verify(archive, mode, len / 2, &page).is_err());
         let mut alternate = page.clone();

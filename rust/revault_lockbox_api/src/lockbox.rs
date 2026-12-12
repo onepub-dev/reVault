@@ -333,6 +333,9 @@ impl<State> Lockbox<State> {
         self.page_manager.borrow_mut().set_format(mode);
     }
     pub(crate) fn require_clean_transaction(&self) -> Result<()> {
+        if self.format_mode.1.needs_migration() {
+            return Err(Error::InvalidOperation("Cryptographic suite upgrade required before writing. Run lockbox doctor migrate all --replace.".into()));
+        }
         if let Some(reason) = &self.poisoned {
             return Err(Error::InvalidOperation(format!(
                 "lockbox has an unresolved failed write: {reason}"
@@ -1153,6 +1156,9 @@ impl Lockbox<Writable> {
                 PageObjectKind::KeyDirectory,
                 format_mode,
             )?;
+            for slot in &directory.slots {
+                slot.validate_suite(format_mode.1)?;
+            }
             lockbox.key_slots = directory.slots;
         }
         if format_mode.plaintext() && !lockbox.key_slots.is_empty() {
@@ -1552,7 +1558,7 @@ impl<State> Lockbox<State> {
             return Err(Error::CorruptRecord);
         }
         let message = commit_auth_message(&auth)?;
-        if auth.flags != u64::from(self.format_mode.0) {
+        if auth.flags != self.format_mode.signed_flags() {
             return Err(Error::CorruptRecord);
         }
         if self.format_mode.signed() {
@@ -1612,7 +1618,7 @@ impl<State> Lockbox<State> {
             return Err(Error::CorruptRecord);
         }
         let root = decode_commit_root(&payload)?;
-        if root.sequence != auth.sequence || root.flags != u64::from(self.format_mode.0) {
+        if root.sequence != auth.sequence || root.flags != self.format_mode.signed_flags() {
             return Err(Error::CorruptRecord);
         }
         Ok(root)

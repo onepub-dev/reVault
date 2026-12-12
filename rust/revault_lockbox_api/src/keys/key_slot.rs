@@ -1,4 +1,4 @@
-use crate::key_derivation::{derive_key_from_password, derive_key_from_password_bytes};
+use crate::key_derivation::PasswordKdf;
 use crate::key_wrap::{ContactKeyPair, ContactPublicKey, ContactWrappedKey};
 use crate::secret_vec::SecretString;
 use crate::{Error, Result};
@@ -62,6 +62,7 @@ pub struct LockboxKeySlot {
 pub(crate) enum KeySlot {
     Password {
         id: u64,
+        kdf: PasswordKdf,
         salt: Vec<u8>,
         encrypted_key: Vec<u8>,
     },
@@ -72,6 +73,19 @@ pub(crate) enum KeySlot {
 }
 
 impl KeySlot {
+    pub(crate) fn validate_suite(&self, suite: crate::crypto_suite::Suite) -> Result<()> {
+        if let Self::Password { kdf, .. } = self {
+            let required = match suite {
+                crate::crypto_suite::Suite::Original => PasswordKdf::Legacy,
+                crate::crypto_suite::Suite::Bound => PasswordKdf::CURRENT,
+            };
+            if *kdf != required {
+                return Err(Error::InvalidOperation("Password derivation profile conflicts with the archive suite. Refusing downgrade.".into()));
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn id(&self) -> u64 {
         match self {
             KeySlot::Password { id, .. } | KeySlot::HybridContact { id, .. } => *id,
@@ -99,11 +113,13 @@ impl KeySlot {
         salt: Vec<u8>,
         content_key: &[u8],
     ) -> Result<Self> {
-        let wrapping_key =
-            zeroize::Zeroizing::new(derive_key_from_password_bytes(password, &salt)?);
-        let encrypted_key = encrypt_wrapped_key(&wrapping_key, content_key)?;
+        let kdf = PasswordKdf::CURRENT;
+        let wrapping_key = zeroize::Zeroizing::new(kdf.derive(password, &salt)?);
+        let encrypted_key =
+            crate::native_crypto::seal(&wrapping_key, &[0; 12], kdf.aad(), content_key)?;
         Ok(Self::Password {
             id,
+            kdf,
             salt,
             encrypted_key,
         })
@@ -123,6 +139,7 @@ impl KeySlot {
     pub(crate) fn try_password(&self, password: &SecretString) -> Result<Vec<u8>> {
         match self {
             KeySlot::Password {
+                kdf,
                 salt,
                 encrypted_key,
                 ..
@@ -133,8 +150,8 @@ impl KeySlot {
                     return Err(Error::InvalidKey);
                 }
                 let wrapping_key =
-                    zeroize::Zeroizing::new(derive_key_from_password(password, salt)?);
-                decrypt_wrapped_key(&wrapping_key, encrypted_key)
+                    zeroize::Zeroizing::new(password.with_bytes(|bytes| kdf.derive(bytes, salt))??);
+                crate::native_crypto::open(&wrapping_key, &[0; 12], kdf.aad(), encrypted_key)
             }
             _ => Err(Error::InvalidKey),
         }
@@ -168,17 +185,6 @@ pub(crate) fn validate_key_slot_name(name: &str) -> Result<()> {
         ));
     }
     Ok(())
-}
-
-pub(crate) fn encrypt_wrapped_key(wrapping_key: &[u8; 32], content_key: &[u8]) -> Result<Vec<u8>> {
-    crate::native_crypto::seal(wrapping_key, &[0; 12], &[], content_key)
-}
-
-pub(crate) fn decrypt_wrapped_key(
-    wrapping_key: &[u8; 32],
-    encrypted_key: &[u8],
-) -> Result<Vec<u8>> {
-    crate::native_crypto::open(wrapping_key, &[0; 12], &[], encrypted_key)
 }
 
 pub(crate) fn next_key_slot_id(slots: &[KeySlot]) -> u64 {

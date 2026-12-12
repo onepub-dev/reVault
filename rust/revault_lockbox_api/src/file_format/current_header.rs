@@ -7,6 +7,17 @@ use crate::lockbox_id::LockboxId;
 use crate::storage::{Storage, StorageBackend};
 use crate::{ArtifactKind, Error, Result};
 
+/// Discriminate format-6 suite upgrades before selecting a migration path.
+/// This checks the header checksum only. Opening still authenticates the source.
+#[cfg(feature = "migration")]
+#[doc(hidden)]
+pub fn probe_suite_migration(bytes: &[u8]) -> Result<bool> {
+    Ok(header_v2::read_region(bytes)?
+        .format_mode
+        .1
+        .needs_migration())
+}
+
 /// Current native lockbox format written by the crash-recoverable protocol.
 pub const LOCKBOX_FORMAT_VERSION: u16 = 6;
 pub(crate) const HEADER_LEN: usize = header_v2::REGION_LEN;
@@ -300,12 +311,25 @@ mod tests {
         for start in [0, header_v2::SLOT_LEN] {
             let mut bytes = original.clone();
             bytes[header_v2::SLOT_LEN..].copy_from_slice(&original[..header_v2::SLOT_LEN]);
-            bytes[start + 10..start + 12].copy_from_slice(&0x0400u16.to_le_bytes());
+            bytes[start + 10..start + 12].copy_from_slice(&0xfe00u16.to_le_bytes());
             let checksum = strong_checksum(&bytes[start..start + 160]);
             bytes[start + 160..start + 192].copy_from_slice(&checksum);
             assert!(read_header(&bytes).is_err());
             assert!(read_header_for_scan(&bytes).is_err());
         }
+    }
+
+    #[test]
+    fn a_valid_old_slot_cannot_downgrade_a_newer_suite() {
+        let mut bytes = header_v2::initial_region(LockboxId::from_bytes([8; 16]));
+        let (first, second) = bytes.split_at_mut(header_v2::SLOT_LEN);
+        second.copy_from_slice(first);
+        second[10..12].copy_from_slice(&0x0200u16.to_le_bytes());
+        let checksum = strong_checksum(&second[..160]);
+        second[160..].copy_from_slice(&checksum);
+        assert!(read_header(&bytes).is_err());
+        assert!(read_header_for_scan(&bytes).is_err());
+        assert!(probe_lockbox_format_version(&bytes).is_err());
     }
 
     #[test]
