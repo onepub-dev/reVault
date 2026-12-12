@@ -12,7 +12,7 @@ name = "revault-tool"
 path = "src/main.rs"
 
 [dependencies]
-revault_lockbox_api = { path = "../revault_lockbox_api" , version = "0.0.67" }
+revault_lockbox_api = { path = "../revault_lockbox_api" , version = "0.0.68" }
 clap = { version = "4.6", features = ["derive"] }
 toml_edit = "0.25"
 flate2 = "1"

@@ -1439,7 +1439,7 @@ dependencies = [
 
 [[package]]
 name = "revault_lockbox_api"
-version = "0.0.67"
+version = "0.0.68"
 dependencies = [
  "argon2",
  "cap-fs-ext",
@@ -1461,7 +1461,7 @@ dependencies = [
 
 [[package]]
 name = "revault_publish_protocol"
-version = "0.0.61"
+version = "0.0.62"
 dependencies = [
  "getrandom 0.4.3",
  "httparse",
@@ -1487,7 +1487,7 @@ dependencies = [
 
 [[package]]
 name = "revault_vault_api"
-version = "0.0.68"
+version = "0.0.69"
 dependencies = [
  "async-io",
  "base64ct",
