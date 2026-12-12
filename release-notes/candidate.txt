@@ -1,76 +1,39 @@
-Release bindings
-CLI: 
-Bindings: 0.6.2
+Release all
+CLI: 0.7.0
+Bindings: 0.7.0
 
-- Record Android qualification evidence and remaining uncertainty
-- Merge corrected Android diagnostic toolchain for #350
-- Fix #350 diagnostic NDK selection and retain ELF evidence
-- Merge native Android crash diagnostics for #350
-- Diagnose #350: retain native Android crash reports
-- Merge Android launch diagnostics for #350
-- Diagnose #350: capture Android launch state after native acceptance
-- [release candidate] Prepare bindings release: CLI , bindings 0.6.2
-- Record Android acceptance release blocker
-- Merge Android acceptance diagnostics for #350
-- Diagnose #350: stream and bound Android Flutter acceptance
-- Complete remaining issue grouping and policy review
-- Record API review correction and active release candidate
-- [release candidate] Prepare bindings release: CLI , bindings 0.6.2
-- Classify mixed-profile rename in the CLI-only API review
-- Record corrected release candidate and prioritized backlog review
-- [release candidate] Prepare bindings release: CLI , bindings 0.6.2
-- Merge issue-349-release-qualification
-- Fix #349: repair native and CLI release qualification gates
-- Merge issue-347-security-triage
-- Merge issue-215-native-dependency-audit
-- Merge issue-348-symlink-extraction
-- Fix #348: restore symlinks relative to extracted parents
-- Document agreed scope for native dependency audit
-- Merge issue-331-extraction-limits
-- Merge issue-312-forget-resolution
-- Merge issue-277-profile-rename
-- Fix #331: expose extraction limits with short size units
-- Fix #312: resolve remembered lockboxes and reject missing or ambiguous forget targets
-- Fix #277: rename profiles while preserving keys and local references
-- Audit #215: document native dependency exceptions and scope
-- Fix #347: record individual security alert dispositions
-- Document consolidated publication and November 2 release checkpoint
-- [release candidate] Prepare bindings release: CLI , bindings 0.6.2
-- Fix HTTPS certificate test for rcgen 0.14
-- Fix #345: stamp only explicit release installation examples
-- Merge remote-tracking branch 'origin/main' into issue-346-crates-publisher
-- Fix #346: consolidate crates.io publication under one workflow identity
-- Bump rcgen from 0.13.2 to 0.14.10 in /rust (#337)
-- Bump clap_complete from 4.6.9 to 4.6.11 in /rust (#335)
-- Record release closeout evidence and remaining publication gates
-- [release candidate] Prepare bindings release: CLI , bindings 0.6.2
-- Merge branch 'issue-342-security-dependencies'
-- Clarify retrying an unpublished release candidate
-- Require patched zip and rustls dependencies for release tooling and clients
-- Fix #344: qualify patches against the published compatibility baseline
-- Merge remote-tracking branch 'origin/dependabot/cargo/rust/zip-9.0.5' into issue-342-security-dependencies
-- [release candidate] Prepare bindings release: CLI , bindings 0.6.2
-- Correct Unicode compatibility test for the pinned format-four reader
-- Document the corrected Ruby Linux runtime baseline
-- Merge branch 'issue-343-linux-glibc-baseline'
-- Fix #343: build Linux bindings on Debian 12 and gate frozen Ruby gems
-- Merge branch 'issue-209-language-docs'
-- Fix #209: add per-language installation and usage guides
-- Merge branch 'issue-217-publication-closeout'
-- Fix #217: document building the C++ facade from public SDKs
-- Bump zip from 8.6.0 to 9.0.5 in /rust
-- Merge branch 'issue-341-headless-consent'
-- Fix #341: configure independent suspend protections and test headless init
-- Merge branch 'issue-338-repeat-migration'
-- Fix #338: authenticate closed current archives during repeated migration
-- Merge branch 'issue-339-publish-output'
-- Fix #339: make profile publication output readable with explicit script formats
-- Fix #340: explain upgrading legacy clients after format migration
-- Remove completed CLI 0.6.1 trusted publication exception
-- Allow approved CLI 0.6.1 crate-only trusted publication
-- Remove completed CLI patch workflow and defer binary release
-- Merge commit '92302578'
-- Add explicit build-only CLI hostname patch release workflow
-- Prepare CLI 0.6.1 primary key-server hostname patch
-- Link legacy key-server settings to current exchange documentation
-- Add native HTTPS and automatic ACME renewal to key server
+reVault CLI and bindings 0.7.0
+
+Upgrade the CLI and every application that shares your Vault or Lockboxes
+together. This release writes Lockbox format 6. Vault structure 3 stays the
+same, but its encrypted container changes. Older clients cannot open migrated
+files.
+
+Before migration, stop other writers, make a separate backup and confirm
+you have the credentials for each file. Run the following command to upgrade
+the configured Vault and the Lockboxes it remembers.
+
+    lockbox doctor migrate all --replace
+
+Review any failures and rerun after correcting them. For files outside the
+Vault's list, use the following command for each file.
+
+    lockbox doctor migrate lockbox path/to/archive.lbox --replace
+
+Reopen migrated files and check their contents and access before removing
+versioned backups. Protect older copies because they retain their original
+credentials and encryption. Migration from format 5 rotates Profile keys.
+Check shared access with your contacts after upgrading.
+
+Format 6 binds the cryptographic suite to the authenticated archive. Signed
+commits require both Ed25519 and ML-DSA-87. Contact encryption combines X25519
+and ML-KEM-1024. The CLI selects the suite automatically.
+
+New password slots use Argon2id with 128 MiB of memory and three passes.
+Use a unique, randomly generated password or passphrase. New CLI passwords
+require at least 15 characters.
+
+Key server operators should verify TLS support before clients upgrade.
+Publishing, exchange and replication require TLS 1.3 with X25519MLKEM768
+and AES-256-GCM or ChaCha20-Poly1305, including at reverse proxies.
+Server certificate authentication still uses conventional signatures.
