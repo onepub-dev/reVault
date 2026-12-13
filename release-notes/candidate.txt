@@ -1,9 +1,7 @@
 Release cli
-CLI: 0.7.1
+CLI: 0.7.2
 Bindings: 
 
 - Migrate unsigned Lockboxes, preserve Vault backups and cache both historical exporters
 - Remember historical Lockbox identities before bulk migration
-- Pin the published 0.7.0 compatibility baseline and retire packaging recovery
-- Verify sealed exporter evidence and resolve the CLI 0.7.0 registry lock
-- Recover the sealed 0.7.0 migration dependency with its registry lock adjustment
+- Show the Lockbox name and explain why migration could not proceed
