@@ -43,6 +43,7 @@ is_direct_child_of	Language-native path relationship helper with no encrypted st
 is_secret	Language-native enum/value predicate; field and variable sensitivity is already present in facade models.
 key_directory_backup_with_contact	Vault-integration implementation hook used internally by the native local-vault operations.
 key_directory_backup_with_password	Vault-integration implementation hook used internally by the native local-vault operations.
+known_lockbox_id	Rust CLI migration helper for remembering historical Lockbox paths before conversion. It reads header identity only and cannot authorize access.
 lock_path_for	Hidden file-lock path implementation detail; lock filenames are not part of the stable binding contract.
 matches	Language-native validated variable-name pattern predicate.
 matches_pattern	Language-native validated variable-name pattern predicate.
