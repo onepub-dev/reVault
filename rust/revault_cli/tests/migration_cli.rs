@@ -1247,7 +1247,8 @@ fn damaged_format_two_recovers_with_current_cli_and_original_credentials() {
                 .unwrap()
         };
         let migrated = run(&["doctor", "migrate", "lockbox", path(&source), "--replace"]);
-        assert_failure_contains(&migrated, "damaged source Lockbox");
+        assert_failure_contains(&migrated, "damaged.lbox was not migrated");
+        assert_failure_contains(&migrated, "could not read damaged Lockbox data");
         assert_failure_contains(&migrated, "doctor recover --dry-run");
         assert_failure_contains(&migrated, "incomplete fragments separately");
         assert_failure_contains(
