@@ -661,16 +661,8 @@ fn archive_v1_contact_only_migration_uses_keys_from_the_current_vault() {
     let vault_password = SecretString::try_from_slice(VAULT_PASSWORD.as_bytes()).unwrap();
     let vault = VaultDirectory::open_or_create(&fixture.vault, &vault_password).unwrap();
     let current_contact = vault.load_private_key("legacy").unwrap();
-    // Current CLI cannot inspect a format-1 header to remember it. Preserve the
-    // historical known record here, as a migrated Vault would provide it.
-    vault
-        .remember_known_lockbox(
-            revault_lockbox_api::LockboxId::from_bytes(*legacy.lockbox_id().as_bytes()),
-            &source,
-        )
-        .unwrap();
-    // Release the fixture's vault lock before invoking the migration CLI.
     drop(vault);
+    fixture.success(&["vault", "lockboxes", "remember", path(&source)]);
 
     let output = fixture.root.join("migrated-contact.lbox");
     let exporter = build_historical_archive_exporter();
@@ -1619,6 +1611,33 @@ fn historical_recovery_restores_root_and_nested_mirrors_without_disabling_protec
 }
 
 #[test]
+fn remember_historical_lockboxes_and_forget_without_rewriting_them() {
+    let fixture = Fixture::new("remember-historical");
+    fixture.init_current_vault();
+    let source = fixture.root.join("admin.lbox");
+    let list = || {
+        let output = fixture.success(&["vault", "lockboxes", "list", "--format", "json"]);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    // The current CLI cannot create historical formats. Use the retained
+    // native archives from the migration compatibility suite.
+    for version in 1..LOCKBOX_FORMAT_VERSION {
+        let retained = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../revault_migration/tests/retained")
+            .join(format!("archive-v{version}/native.bin"));
+        let original = std::fs::read(retained).unwrap();
+        std::fs::write(&source, &original).unwrap();
+        for _ in 0..2 {
+            fixture.success(&["vault", "lockboxes", "remember", path(&source)]);
+            assert!(list().contains("admin.lbox"));
+        }
+        fixture.success(&["vault", "lockboxes", "forget", path(&source)]);
+        assert!(!list().contains("admin.lbox"));
+        assert_eq!(std::fs::read(&source).unwrap(), original);
+    }
+}
+
+#[test]
 fn all_migration_reports_partial_failures_and_can_be_repeated() {
     let fixture = Fixture::new("all-migration");
     fixture.init_historical_vault();
@@ -1650,17 +1669,7 @@ fn all_migration_reports_partial_failures_and_can_be_repeated() {
     let original = archive.try_to_bytes().unwrap();
     let source = fixture.root.join("historical.lbox");
     std::fs::write(&source, &original).unwrap();
-    // Current CLI cannot inspect an old-format header to remember its identity.
-    // Seed the record that a migrated historical Vault would already contain.
-    let password = SecretString::try_from_slice(VAULT_PASSWORD.as_bytes()).unwrap();
-    let vault = VaultDirectory::open_or_create(&fixture.vault, &password).unwrap();
-    vault
-        .remember_known_lockbox(
-            revault_lockbox_api::LockboxId::from_bytes(*archive.lockbox_id().as_bytes()),
-            &source,
-        )
-        .unwrap();
-    drop(vault);
+    fixture.success(&["vault", "lockboxes", "remember", path(&source)]);
     let current_bytes = std::fs::read(&current).unwrap();
     assert_failure_contains(&fixture.run(&["doctor", "migrate", "all"]), "--replace");
     let result = fixture.run(&["doctor", "migrate", "all", "--replace"]);

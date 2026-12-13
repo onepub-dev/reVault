@@ -1970,7 +1970,7 @@ fn remember_known_lockbox_path(path: &str) -> CliResult<()> {
             path.display()
         )));
     }
-    let lockbox_id = VaultOpen::read_lockbox_id(&path)?;
+    let lockbox_id = VaultOpen::known_lockbox_id(&path)?;
     default_vault()?.remember_known_lockbox(lockbox_id, &path)?;
     println!("Remembered lockbox: {}", path.display());
     Ok(())

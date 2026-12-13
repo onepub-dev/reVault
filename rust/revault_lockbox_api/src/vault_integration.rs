@@ -35,6 +35,26 @@ impl VaultOpen {
         Lockbox::read_lockbox_id(path)
     }
 
+    /// Identify a current or historical file for the Vault's known-path list.
+    /// This does not unlock the file or authorize use of cached credentials.
+    pub fn known_lockbox_id(path: &Path) -> Result<LockboxId> {
+        use crate::file_format::current_header::{
+            probe_header, HEADER_LEN, LOCKBOX_FORMAT_VERSION,
+        };
+        use std::io::Read;
+
+        let mut header = Vec::with_capacity(HEADER_LEN);
+        std::fs::File::open(path)
+            .and_then(|file| file.take(HEADER_LEN as u64).read_to_end(&mut header))
+            .map_err(|error| crate::Error::Io(error.to_string()))?;
+        let (version, id) = probe_header(&header)?;
+        id.ok_or(crate::Error::UnsupportedFormatVersion {
+            artifact: crate::ArtifactKind::Lockbox,
+            found: u32::from(version),
+            supported: u32::from(LOCKBOX_FORMAT_VERSION),
+        })
+    }
+
     /// Export key-directory backup bytes for vault-managed recovery.
     pub fn export_key_directory_backup<State>(lockbox: &Lockbox<State>) -> Result<Vec<u8>> {
         lockbox.export_key_directory_backup()

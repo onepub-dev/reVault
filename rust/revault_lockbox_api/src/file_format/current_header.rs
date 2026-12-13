@@ -249,41 +249,53 @@ fn future_format_version(bytes: &[u8]) -> Option<u16> {
 /// Known layouts require a valid checksum. A newer versioned magic is reported
 /// without validating its unknown layout; this does not establish integrity.
 pub fn probe_lockbox_format_version(bytes: &[u8]) -> Result<u16> {
+    Ok(probe_header(bytes)?.0)
+}
+
+// Only known layouts supply an identity. This is public header metadata,
+// never a substitute for authenticating the archive during migration.
+pub(crate) fn probe_header(bytes: &[u8]) -> Result<(u16, Option<LockboxId>)> {
     crate::native_crypto::check_cpu()?;
     if let Some(version) = future_format_version(bytes) {
-        return Ok(version);
+        return Ok((version, None));
     }
     if bytes.get(..8) == Some(V1_MAGIC.as_slice()) {
-        return probe_v1(bytes);
-    }
-    // A discriminator only: historical decoding lives in versioned exporters.
-    for slot in bytes.chunks_exact(192).take(2) {
-        let version = read_u16_le(&slot[8..10])?;
-        if ((version == 4 && &slot[..8] == b"LBX4HDR\0")
-            || (version == 5 && &slot[..8] == b"LBX5HDR\0"))
-            && slot[160..192] == strong_checksum(&slot[..160])
-        {
-            return Ok(version);
+        let version = probe_v1(bytes)?;
+        if version != 1 {
+            return Err(Error::CorruptHeader);
         }
+        let id = LockboxId::from_bytes(crate::checked::array_16(&bytes[40..56])?);
+        return Ok((1, Some(id)));
     }
-    let mut historical = None;
-    for slot in bytes.chunks_exact(160).take(2) {
-        let version = read_u16_le(&slot[8..10])?;
-        if ((version == 2 && &slot[..8] == b"LBX2HDR\0")
-            || (version == 3 && &slot[..8] == b"LBX3HDR\0"))
-            && slot[128..160] == strong_checksum(&slot[..128])
-        {
+    // Formats 2–5 share the generation and ID offsets. Read both from
+    // the same checksum-valid slot, including when the first copy is torn.
+    for length in [192, 160] {
+        let mut historical = None;
+        for slot in bytes.chunks_exact(length).take(2) {
+            let version = read_u16_le(&slot[8..10])?;
+            let checksum = length - 32;
+            let known = matches!(
+                (length, version, &slot[..8]),
+                (192, 4, b"LBX4HDR\0")
+                    | (192, 5, b"LBX5HDR\0")
+                    | (160, 2, b"LBX2HDR\0")
+                    | (160, 3, b"LBX3HDR\0")
+            );
+            if !known || slot[checksum..] != strong_checksum(&slot[..checksum]) {
+                continue;
+            }
             let generation = crate::checked::read_u64_le(&slot[16..24])?;
-            if historical.is_none_or(|(old, _)| generation > old) {
-                historical = Some((generation, version));
+            if historical.is_none_or(|(old, _, _)| generation > old) {
+                let id = LockboxId::from_bytes(crate::checked::array_16(&slot[56..72])?);
+                historical = Some((generation, version, id));
             }
         }
+        if let Some((_, version, id)) = historical {
+            return Ok((version, Some(id)));
+        }
     }
-    if let Some((_, version)) = historical {
-        return Ok(version);
-    }
-    header_v2::read_region(bytes)?;
-    Ok(LOCKBOX_FORMAT_VERSION)
+    let current = header_v2::read_region(bytes)?;
+    Ok((LOCKBOX_FORMAT_VERSION, Some(current.lockbox_id)))
 }
 
 fn probe_v1(bytes: &[u8]) -> Result<u16> {
@@ -305,6 +317,26 @@ pub fn read_lockbox_id(bytes: &[u8]) -> Result<LockboxId> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn historical_identity_requires_a_checksum_valid_slot() {
+        let mut bytes = [0u8; 384];
+        for (index, slot) in bytes.chunks_exact_mut(192).enumerate() {
+            slot[..8].copy_from_slice(b"LBX4HDR\0");
+            slot[8..10].copy_from_slice(&4u16.to_le_bytes());
+            slot[16..24].copy_from_slice(&(index as u64 + 1).to_le_bytes());
+            slot[56..72].fill(index as u8);
+            let checksum = strong_checksum(&slot[..160]);
+            slot[160..].copy_from_slice(&checksum);
+        }
+        let expected = (4, Some(LockboxId::from_bytes([1; 16])));
+        assert_eq!(probe_header(&bytes).unwrap(), expected);
+        bytes[56] ^= 1;
+        assert_eq!(probe_header(&bytes).unwrap(), expected);
+        bytes[192 + 56] ^= 1;
+        assert!(probe_header(&bytes).is_err());
+    }
+
     #[test]
     fn checksummed_unknown_suite_is_refused_in_either_slot() {
         let original = header_v2::initial_region(LockboxId::from_bytes([8; 16]));
