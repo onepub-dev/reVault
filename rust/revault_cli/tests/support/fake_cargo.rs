@@ -15,21 +15,24 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Err("expected cargo install".into());
     }
     let root = option(&args, "--root").ok_or("cargo install omitted --root")?;
-    let source = PathBuf::from(
-        env::var_os("FAKE_EXPORTER_SOURCE").ok_or("FAKE_EXPORTER_SOURCE is required")?,
-    );
-    let name = source
-        .file_name()
-        .ok_or("exporter source has no file name")?;
-    let destination = PathBuf::from(root).join("bin").join(name);
-    fs::create_dir_all(destination.parent().unwrap())?;
-    fs::copy(&source, &destination)?;
+    if !args.iter().any(|arg| arg == "--bins") || args.iter().any(|arg| arg == "--bin") {
+        return Err("expected one installation of both exporter binaries".into());
+    }
+    let bin = PathBuf::from(root).join("bin");
+    fs::create_dir_all(&bin)?;
+    for key in ["FAKE_EXPORTER_SOURCE", "FAKE_ARCHIVE_EXPORTER_SOURCE"] {
+        let source = PathBuf::from(env::var_os(key).ok_or("missing exporter source")?);
+        let name = source
+            .file_name()
+            .ok_or("exporter source has no file name")?;
+        fs::copy(&source, bin.join(name))?;
+    }
 
     println!("   Compiling revault_migrate_vault_v1 v0.0.1");
     println!("   Installed package `revault_migrate_vault_v1 v0.0.1`");
     eprintln!(
         "warning: be sure to add `{}` to your PATH to be able to run the installed binaries",
-        destination.parent().unwrap().display()
+        bin.display()
     );
     Ok(())
 }

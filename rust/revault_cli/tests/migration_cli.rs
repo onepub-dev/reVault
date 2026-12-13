@@ -751,7 +751,7 @@ fn archive_v1_contact_only_migration_uses_keys_from_the_current_vault() {
 }
 
 #[test]
-fn automatic_historical_exporter_install_hides_cargo_output() {
+fn automatic_historical_exporter_install_caches_both_binaries_and_hides_cargo_output() {
     let fixture = Fixture::new("migration-v1-install-e2e");
     fixture.init_v1_vault();
     let exporter = build_historical_vault_exporter();
@@ -761,8 +761,12 @@ fn automatic_historical_exporter_install_hides_cargo_output() {
     let output = fixture
         .command(&["doctor", "migrate", "vault", "--replace"])
         .env("CARGO", fake_cargo)
-        .env("HOME", home)
+        .env("HOME", &home)
         .env("FAKE_EXPORTER_SOURCE", exporter)
+        .env(
+            "FAKE_ARCHIVE_EXPORTER_SOURCE",
+            build_historical_archive_exporter(),
+        )
         .env("LOCKBOX_TEST_IGNORE_INSTALLED_EXPORTER", "1")
         .test_output()
         .unwrap();
@@ -779,6 +783,25 @@ fn automatic_historical_exporter_install_hides_cargo_output() {
     assert!(!rendered.contains("add `"));
     assert!(!rendered.contains("to your PATH"));
     assert_current_vault(&fixture.vault);
+    for release in migration_exporters::EXPORTERS
+        .iter()
+        .filter(|r| r.native_version == 1)
+    {
+        let cached = home
+            .join(".cache/revault/exporters")
+            .join(format!("{}-{}/bin", release.package, release.version))
+            .join(format!(
+                "{}{}",
+                release.binary,
+                std::env::consts::EXE_SUFFIX
+            ));
+        let capabilities = Command::new(cached).arg("capabilities").output().unwrap();
+        assert!(capabilities.status.success());
+        assert!(migration_exporters::capabilities_match(
+            &capabilities.stdout,
+            *release
+        ));
+    }
 }
 
 struct Fixture {
@@ -2078,7 +2101,91 @@ fn older_archive_is_refused_normally_then_explicitly_migrated() {
 }
 
 #[test]
+fn historical_unsigned_plaintext_migrates_with_a_fresh_vault() {
+    check_unsigned_migration(false);
+}
+
+#[test]
+fn historical_unsigned_password_migrates_without_an_owner_profile() {
+    check_unsigned_migration(true);
+}
+
+fn check_unsigned_migration(encrypted: bool) {
+    use archive_v3::{Encryption, LockboxCreateOptions, LockboxProtection, Signing};
+    use revault_lockbox_api::{EncryptionMode, SigningMode};
+
+    let fixture = Fixture::new("unsigned-migration");
+    if encrypted {
+        fixture.init_historical_vault();
+    } else {
+        fixture.init_current_vault();
+    }
+    // The current CLI cannot create a format-3 Lockbox.
+    let password = archive_v3::SecretString::try_from_slice(LOCKBOX_PASSWORD.as_bytes()).unwrap();
+    let encryption = if encrypted {
+        Encryption::Encrypted(LockboxProtection::Password(&password))
+    } else {
+        Encryption::None
+    };
+    let mut archive = archive_v3::Lockbox::create_in_memory_with_options(
+        LockboxCreateOptions::new(encryption, Signing::None),
+    )
+    .unwrap();
+    let payload = b"unsigned fixture\x00\xff";
+    archive
+        .add_file(
+            &archive_v3::LockboxPath::new("/content").unwrap(),
+            payload,
+            false,
+        )
+        .unwrap();
+    archive.commit().unwrap();
+    let source = fixture.root.join("unsigned.lbox");
+    let original = archive.try_to_bytes().unwrap();
+    std::fs::write(&source, &original).unwrap();
+    let run = |args: &[&str]| {
+        let mut command = fixture.command(args);
+        command.env_remove("LOCKBOX_KEY");
+        if !encrypted {
+            command.env_remove("LOCKBOX_PASSWORD");
+        }
+        let result = command.test_output().unwrap();
+        assert_success(&result);
+        result.stdout
+    };
+    let migrate = [path(&source), "doctor", "migrate", "lockbox", "--replace"];
+    run(&migrate);
+    assert_eq!(
+        std::fs::read(source.with_file_name("unsigned.lbox.v3-v6.pre-migration")).unwrap(),
+        original
+    );
+    // Compare binary identity and independent mode fields across native formats.
+    let info = Lockbox::inspect_file(&source).unwrap();
+    assert_eq!(info.lockbox_id.as_bytes(), archive.lockbox_id().as_bytes());
+    let options = info.format_options.unwrap();
+    assert_eq!(options.signing, SigningMode::None);
+    assert!(!info.owner_signed);
+    assert_eq!(options.encryption == EncryptionMode::None, !encrypted);
+    let migrated = std::fs::read(&source).unwrap();
+    run(&migrate);
+    assert_eq!(std::fs::read(&source).unwrap(), migrated);
+    if encrypted {
+        run(&[path(&source), "open"]);
+    }
+    assert_eq!(run(&[path(&source), "cat", "/content"]), payload);
+}
+
+#[test]
 fn historical_password_recipient_cannot_migrate_a_foreign_owner_archive() {
+    assert_foreign_owner_refused(false);
+}
+
+#[test]
+fn historical_password_recipient_cannot_replace_a_foreign_owner_archive() {
+    assert_foreign_owner_refused(true);
+}
+
+fn assert_foreign_owner_refused(replace: bool) {
     use revault_lockbox_api_structure_v2 as old;
     let fixture = Fixture::new("historical-foreign-owner");
     fixture.init_historical_vault();
@@ -2101,19 +2208,22 @@ fn historical_password_recipient_cannot_migrate_a_foreign_owner_archive() {
     let original = archive.try_to_bytes().unwrap();
     std::fs::write(&source, &original).unwrap();
     let output = fixture.root.join("unowned-output.lbox");
+    let mut args = vec![path(&source), "doctor", "migrate", "lockbox"];
+    if replace {
+        args.push("--replace");
+    } else {
+        args.extend(["--output", path(&output)]);
+    }
     let result = fixture
-        .command(&[
-            path(&source),
-            "doctor",
-            "migrate",
-            "lockbox",
-            "--output",
-            path(&output),
-        ])
+        .command(&args)
         .env_remove("LOCKBOX_KEY")
         .test_output()
         .unwrap();
-    assert_failure_contains(&result, "not a locally owned Profile");
+    assert_failure_contains(&result, "opened the Lockbox");
+    assert_failure_contains(&result, "foreign.lbox was not migrated.");
+    assert_failure_contains(&result, "could not find the owner's signing key");
+    assert_failure_contains(&result, "Retry with the Vault");
+    assert!(!String::from_utf8_lossy(&result.stderr).contains(LOCKBOX_PASSWORD));
     assert_eq!(std::fs::read(&source).unwrap(), original);
     assert!(!output.exists());
 }

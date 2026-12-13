@@ -548,12 +548,21 @@ fn migrate_vault(
                 "source vault changed during migration; source was not replaced",
             ));
         }
-        let backup = if upgrade_suite {
+        let mut backup = if upgrade_suite {
             suite_backup_path(&source, operation_id)
         } else {
             versioned_backup_path(&source, source_version, CURRENT_VAULT_STRUCTURE_VERSION)
         };
-        if backup.exists() {
+        // Successive container upgrades can share the same Vault structure.
+        // Keep the original name when free and preserve any earlier backup.
+        if preserve_records && rekey && backup.is_dir() {
+            let mut name = source.file_name().unwrap_or_default().to_os_string();
+            name.push(format!(
+                ".v{source_version}.container-v{source_container_version}-v{LOCKBOX_FORMAT_VERSION}.pre-migration"
+            ));
+            backup = source.with_file_name(name);
+        }
+        if backup.try_exists()? || backup.is_symlink() {
             return Err(cli_error(format!(
                 "migration backup already exists: {}",
                 backup.display()
@@ -711,7 +720,7 @@ fn migrate_archive(
                     &exporter,
                     &source,
                     &artifact,
-                    &vault,
+                    vault.as_deref(),
                     &vault_password,
                     &artifact_password,
                     access,
@@ -730,9 +739,10 @@ fn migrate_archive(
             remove_partial(&upgraded)?;
             if source_version < u32::from(LOCKBOX_FORMAT_VERSION) {
                 if fingerprint_path(&source)? != fingerprint {
-                    return Err(cli_error(
-                        "source archive changed during migration; source was not replaced",
-                    ));
+                    return Err(cli_error(lockbox_not_migrated(
+                        &source,
+                        "The Lockbox changed during migration.",
+                    )));
                 }
                 let exporter = match journal.exporter_version.as_ref() {
                     Some(path) => PathBuf::from(path),
@@ -827,25 +837,28 @@ fn migrate_archive(
         revault_lockbox_api::FileLockScope::Lockbox,
     )?;
     if output_guard.locked_archive_sha256(&output)? != verified_output {
-        return Err(cli_error(
-            "migration output changed after validation; source was not replaced",
-        ));
+        return Err(cli_error(lockbox_not_migrated(
+            &source,
+            "The new Lockbox changed after validation.",
+        )));
     }
     let guard = replacement_guard
         .as_ref()
         .or(source_guard.as_ref())
         .ok_or_else(|| cli_error("migration lost its source lock"))?;
     if guard.locked_archive_sha256(&source)? != fingerprint {
-        return Err(cli_error(
-            "source archive changed during migration; source was not replaced",
-        ));
+        return Err(cli_error(lockbox_not_migrated(
+            &source,
+            "The Lockbox changed during migration.",
+        )));
     }
     if replace {
         if let Some(expected) = super::COMMAND_LOCKBOX_ID.with(|id| *id.borrow()) {
             if output_id != expected {
-                return Err(cli_error(
-                    "known Lockbox identity changed; migration source was not replaced",
-                ));
+                return Err(cli_error(lockbox_not_migrated(
+                    &source,
+                    "The new Lockbox ID does not match the ID recorded in the Vault.",
+                )));
             }
         }
         let _ = revault_vault_api::local_vault()
@@ -883,8 +896,14 @@ fn migrate_archive(
 
 fn open_archive_migration_keys(
     password: &SecretString,
-) -> CliResult<revault_vault_api::MigrationVault> {
-    Ok(open_default_vault_with_password(password)?.open_migration_vault()?)
+) -> CliResult<Option<revault_vault_api::MigrationVault>> {
+    let vault = open_default_vault_with_password(password)?;
+    // A new Vault has no historical Profiles. Unsigned Lockboxes can still
+    // open without credentials or with an explicitly supplied password.
+    if vault.migration_rekey_complete()? {
+        return Ok(Some(vault.open_migration_vault()?));
+    }
+    Ok(None)
 }
 
 fn archive_artifact_has_current_access(path: &Path, key: &SecretVec) -> CliResult<bool> {
@@ -897,6 +916,14 @@ fn archive_artifact_has_current_access(path: &Path, key: &SecretVec) -> CliResul
         revault_migration::ArchiveRecord::Start { format_version, .. }
     )) if format_version == u32::from(LOCKBOX_FORMAT_VERSION)),
     )
+}
+
+fn lockbox_not_migrated(path: &Path, reason: &str) -> String {
+    let name = path
+        .file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy();
+    format!("{name} was not migrated. {reason}")
 }
 
 fn archive_rotation_template(
@@ -917,6 +944,7 @@ fn archive_rotation_template(
         revault_migration::ArchiveRecord::Start {
             archive_id,
             format_mode,
+            owner_fingerprint,
             ..
         },
     )) = reader.next_json()?
@@ -927,25 +955,32 @@ fn archive_rotation_template(
     if super::COMMAND_LOCKBOX_ID
         .with(|expected| expected.borrow().is_some_and(|expected| expected != id))
     {
-        return Err(cli_error(
-            "known Lockbox identity changed; source was not replaced",
-        ));
+        return Err(cli_error(lockbox_not_migrated(
+            source,
+            "The Lockbox ID does not match the ID recorded in the Vault.",
+        )));
     }
-    let profiles = historical.migration_profile_records()?;
+    let profiles = historical
+        .as_ref()
+        .map(|vault| vault.migration_profile_records())
+        .transpose()?
+        .unwrap_or_default();
     let mut records = Vec::new();
     for profile in &profiles {
         records.push(profile.private_open_key.try_clone()?);
         records.push(profile.owner_signing_key.try_clone()?);
     }
     let mut passwords = Vec::new();
-    for name in historical.list_password_profiles()? {
-        passwords.push((
-            format!("profile:{name}"),
-            historical.load_profile_password(&name)?,
-        ));
-    }
-    if let Some(password) = historical.remembered_lockbox_password(id)? {
-        passwords.push(("remembered password".into(), password));
+    if let Some(historical) = &historical {
+        for name in historical.list_password_profiles()? {
+            passwords.push((
+                format!("profile:{name}"),
+                historical.load_profile_password(&name)?,
+            ));
+        }
+        if let Some(password) = historical.remembered_lockbox_password(id)? {
+            passwords.push(("remembered password".into(), password));
+        }
     }
     if let Some(password) = SecretString::try_from_env("LOCKBOX_PASSWORD")? {
         passwords.push(("migration password".into(), password));
@@ -973,9 +1008,10 @@ fn archive_rotation_template(
     write_subprocess_secrets(&mut child, &[vault_password, &artifact_password], &records)?;
     let result = child.wait_with_output()?;
     if !result.status.success() {
-        return Err(cli_error(
-            "historical archive ownership classification failed; source was not replaced",
-        ));
+        return Err(cli_error(lockbox_not_migrated(
+            source,
+            "The historical exporter could not determine who has access to this Lockbox.",
+        )));
     }
     #[derive(serde::Deserialize)]
     struct Classification {
@@ -986,19 +1022,38 @@ fn archive_rotation_template(
         removed_passwords: u64,
     }
     let classified: Classification = serde_json::from_slice(&result.stdout)?;
-    let owner_index = classified.owner_profile.ok_or_else(|| {
-        cli_error("verified archive owner is not a locally owned Profile; source was not replaced")
-    })?;
-    let owner = profiles
-        .get(owner_index)
-        .ok_or_else(|| cli_error("invalid historical owner classification"))?;
     let vault = open_default_vault_with_password(vault_password)?;
-    let signer = vault.load_owner_signing_key(&owner.name)?;
     let mut key = zeroize::Zeroizing::new([0u8; 32]);
     getrandom::fill(key.as_mut())?;
     let mut template = Lockbox::create_with_lockbox_id(key.as_ref(), id);
-    template.set_owner_signing_key(signer);
     template.import_migration_format_mode(format_mode.unwrap_or(0))?;
+    // Only an explicit unsigned mode permits proceeding without a local owner.
+    // A missing Profile match alone never authorizes a change of ownership.
+    let owner = match template.format_options().signing {
+        revault_lockbox_api::SigningMode::Owner => {
+            let index = classified.owner_profile.ok_or_else(|| {
+                cli_error(lockbox_not_migrated(
+                    source,
+                    "reVault opened the Lockbox but could not find the owner's signing key in this Vault. \
+                     Retry with the Vault that contains that key, or ask the owner to migrate the Lockbox.",
+                ))
+            })?;
+            let owner = profiles
+                .get(index)
+                .ok_or_else(|| cli_error("invalid historical owner classification"))?;
+            template.set_owner_signing_key(vault.load_owner_signing_key(&owner.name)?);
+            Some(owner)
+        }
+        revault_lockbox_api::SigningMode::None => {
+            if owner_fingerprint.is_some() || classified.owner_profile.is_some() {
+                return Err(cli_error(lockbox_not_migrated(
+                    source,
+                    "Conflicting signing information.",
+                )));
+            }
+            None
+        }
+    };
     let mut granted = std::collections::BTreeSet::new();
     let mut new_labels = Vec::new();
     for index in classified.local_profiles {
@@ -1018,13 +1073,25 @@ fn archive_rotation_template(
         let slot = template.add_password(password)?;
         new_labels.push((slot, name.clone()));
     }
-    if new_labels.is_empty() && format_mode.unwrap_or(0) & 1 == 0 {
+    if new_labels.is_empty()
+        && template.format_options().encryption != revault_lockbox_api::EncryptionMode::None
+    {
+        let owner = owner.ok_or_else(|| {
+            cli_error(lockbox_not_migrated(
+                source,
+                "No password or recipient key could be retained. Supply the Lockbox password and retry.",
+            ))
+        })?;
         // A verified local owner may have opened a raw-key-only archive. Give
         // its replacement a usable grant to that owner's newly generated key.
         let slot = template.add_contact(&vault.load_private_key(&owner.name)?.public_key())?;
         new_labels.push((slot, format!("profile:{}", owner.name)));
     }
     template.commit()?;
+    if template.format_options().encryption == revault_lockbox_api::EncryptionMode::None {
+        return Ok(template);
+    }
+    let historical = historical.as_deref().unwrap_or(&vault);
     let labels = historical.list_access_slot_labels(id)?;
     let mut contacts = std::collections::BTreeMap::new();
     let mut unidentified = 0;
@@ -1130,8 +1197,9 @@ fn resolve_exporter(
             release.package,
             "--version",
             release.version,
-            "--bin",
-            release.binary,
+            // Vault and archive exporters share a package and build graph.
+            // Cache both so migrating the other artifact needs no second build.
+            "--bins",
             "--locked",
             "--root",
         ])
@@ -1181,7 +1249,7 @@ fn archive_source_error(
     let source_arg = recovery_command_path(source);
     super::context::cli_diagnostic(
         super::error_output::ExitCode::CorruptData,
-        "Migration could not read damaged source Lockbox data; the source was not replaced",
+        lockbox_not_migrated(source, "reVault could not read damaged Lockbox data"),
         vec![("Lockbox".into(), source.display().to_string()), ("Cause".into(), error.to_string())],
         format!("Inspect recoverable content with this reVault build:\n  lbx {source_arg} doctor recover --dry-run\nRecover to a new Lockbox, retaining incomplete fragments separately when needed:\n  lbx {source_arg} doctor recover\nRecovery reports the recovered Lockbox and any partial-file directory with a manifest of missing ranges. Verify recovered content and retain the original. Use --output to choose the recovered Lockbox path."),
     )
@@ -1262,27 +1330,31 @@ fn run_historical_archive_exporter(
     exporter: &Path,
     source: &Path,
     output: &Path,
-    vault: &VaultDirectory,
+    vault: Option<&VaultDirectory>,
     vault_password: &SecretString,
     artifact_password: &SecretString,
     access: &Access,
 ) -> CliResult<()> {
-    let mut contact_keys = migration_contact_keys(vault)?;
-    let passwords = vault.list_password_profiles()?;
-    let mut password_count = passwords.len();
-    for name in &passwords {
-        let password = vault.load_profile_password(name)?;
-        let mut record = SecretVec::new();
-        password.append_to_secure_vec(&mut record)?;
-        contact_keys.push(record);
-    }
-    for known in vault.list_known_lockboxes()? {
-        if same_replacement_source(Path::new(&known.path), source) {
-            if let Some(password) = vault.remembered_lockbox_password(known.lockbox_id)? {
-                let mut record = SecretVec::new();
-                password.append_to_secure_vec(&mut record)?;
-                contact_keys.push(record);
-                password_count += 1;
+    let mut contact_keys = Vec::new();
+    let mut password_count = 0;
+    if let Some(vault) = vault {
+        contact_keys = migration_contact_keys(vault)?;
+        let passwords = vault.list_password_profiles()?;
+        password_count = passwords.len();
+        for name in &passwords {
+            let password = vault.load_profile_password(name)?;
+            let mut record = SecretVec::new();
+            password.append_to_secure_vec(&mut record)?;
+            contact_keys.push(record);
+        }
+        for known in vault.list_known_lockboxes()? {
+            if same_replacement_source(Path::new(&known.path), source) {
+                if let Some(password) = vault.remembered_lockbox_password(known.lockbox_id)? {
+                    let mut record = SecretVec::new();
+                    password.append_to_secure_vec(&mut record)?;
+                    contact_keys.push(record);
+                    password_count += 1;
+                }
             }
         }
     }
@@ -2500,7 +2572,7 @@ mod tests {
             )),
         );
         assert!(corrupt.to_string().contains("doctor recover --dry-run"));
-        assert!(corrupt.to_string().contains("source was not replaced"));
+        assert!(corrupt.to_string().contains("source.lbox was not migrated"));
         for error in [
             revault_migration::MigrationError::Io("permission denied".into()),
             revault_migration::MigrationError::Io("corrupt lockbox page or record".into()),

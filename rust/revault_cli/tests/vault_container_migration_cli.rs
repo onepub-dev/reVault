@@ -279,19 +279,41 @@ fn current_vault_structure_in_old_container_preserves_metadata_and_rotates_keys(
         old_bytes
     );
 
+    // The CLI cannot create a backup from an earlier container upgrade.
+    let previous = root.join("vault.v3-v3.pre-migration");
+    std::fs::create_dir(&previous).unwrap();
+    let previous_container = previous.join("local-vault.lbox");
+    std::fs::write(&previous_container, b"earlier backup").unwrap();
     let exporter = historical_exporter();
-    success(
-        root,
-        &[
-            "doctor",
-            "migrate",
-            "vault",
-            "--replace",
-            "--exporter",
-            exporter.to_str().unwrap(),
-        ],
+    let migrate = [
+        "doctor",
+        "migrate",
+        "vault",
+        "--replace",
+        "--exporter",
+        exporter.to_str().unwrap(),
+    ];
+    let destination = root.join(format!(
+        "vault.v3.container-v2-v{}.pre-migration",
+        revault_lockbox_api::LOCKBOX_FORMAT_VERSION
+    ));
+    // Even an empty directory must survive a collision at the fallback path.
+    std::fs::create_dir(&destination).unwrap();
+    let blocked = run(root, &migrate);
+    assert!(!blocked.status.success());
+    assert!(String::from_utf8_lossy(&blocked.stderr).contains("migration backup already exists"));
+    assert_eq!(
+        std::fs::read(root.join("vault/local-vault.lbox")).unwrap(),
+        old_bytes
     );
-    let backup = root.join("vault.v3-v3.pre-migration/local-vault.lbox");
+    std::fs::remove_dir(&destination).unwrap();
+    let resumed = success(root, &migrate);
+    assert!(String::from_utf8_lossy(&resumed.stdout).contains(&*destination.to_string_lossy()));
+    assert_eq!(
+        std::fs::read(&previous_container).unwrap(),
+        b"earlier backup"
+    );
+    let backup = destination.join("local-vault.lbox");
     assert_eq!(std::fs::read(&backup).unwrap(), old_bytes);
     let migrated = std::fs::read(root.join("vault/local-vault.lbox")).unwrap();
     assert_eq!(
