@@ -668,9 +668,7 @@ fn keygen_options(name: Option<&str>, overwrite: bool) -> CliResult<()> {
         println!("Using default profile name: {name}");
     }
     println!("Created vault profile: {name}");
-    println!(
-        "Export its public key with: lockbox vault profiles export <public-key-output> --name {name}"
-    );
+    println!("Export its public key with `lbx vault profiles {name} export <public-key-output>`.");
     Ok(())
 }
 
@@ -756,13 +754,13 @@ fn publish_profile_options(options: PublishCliOptions) -> CliResult<()> {
     let nonce = publish_nonce(profile, &public_key, now);
     if options.email.is_some() {
         return Err(Error::InvalidInput(
-            "set the profile email with `lockbox vault profiles email [profile] <email>` before publishing".to_string(),
+            "set the profile email with `lbx vault profiles [NAME] email <email>` before publishing".to_string(),
         )
         .into());
     }
     let email = vault.profile_email(profile)?.ok_or_else(|| {
         cli_error(format!(
-            "You may not publish a public key for a Profile that does not have an email address.\nThe profile `{profile}` has no email address.\nRun `lockbox vault profiles email {profile} <email>`.\nThen run this command again."
+            "You may not publish a public key for a Profile that does not have an email address.\nThe profile `{profile}` has no email address.\nRun `lbx vault profiles {profile} email <email>`.\nThen run this command again."
         ))
     })?;
     let email = normalize_contact_email(&email)
@@ -1640,7 +1638,7 @@ fn profile_fingerprint(args: &[String]) -> CliResult<()> {
     let (public_key, signing_public_key) = profile_public_keys(&vault, profile)?;
     let email = vault.profile_email(profile)?.ok_or_else(|| {
         cli_error(format!(
-            "Cannot calculate the publish fingerprint for `{profile}` because it has no email address.\nRun `lockbox vault profiles email {profile} <email>`.\nThen run this command again."
+            "Cannot calculate the publish fingerprint for `{profile}` because it has no email address.\nRun `lbx vault profiles {profile} email <email>`.\nThen run this command again."
         ))
     })?;
     let email = normalize_contact_email(&email)

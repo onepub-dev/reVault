@@ -248,6 +248,8 @@ fn help_is_grouped_and_commands_have_specific_help() {
     let vault_init_help = String::from_utf8_lossy(&vault_init_help.stdout);
     assert!(!vault_init_help.contains("A new vault also gets a default profile."));
     assert!(vault_init_help.contains("--verify"));
+    assert!(vault_init_help.contains("machine credential"));
+    assert!(!vault_init_help.contains("Ask for the Vault passphrase"));
     assert!(vault_init_help.contains("--overwrite"));
 
     let vault_init_verbose_help = run_output(bin, &["vault", "init", "--help", "--verbose"]);
@@ -340,7 +342,53 @@ fn help_is_grouped_and_commands_have_specific_help() {
     assert!(vault_profile_verbose_help.contains("has a public key, private open key"));
     assert!(vault_profile_verbose_help.contains("A password profile stores a generated secret"));
     assert!(vault_profile_verbose_help.contains("Publish or export the public key"));
-    assert!(vault_profile_verbose_help.contains("profiles backup and restore"));
+    assert!(vault_profile_verbose_help.contains("back up the entire Vault"));
+    for (action, usage, example) in [
+        ("publish", "[NAME] publish", "laptop publish"),
+        ("fingerprint", "[NAME] fingerprint", "laptop fingerprint"),
+        ("history", "[NAME] history", "laptop history --format json"),
+        (
+            "email",
+            "[NAME] email <EMAIL>",
+            "laptop email alice@example.com",
+        ),
+        (
+            "export",
+            "[NAME] export <OUTPUT>",
+            "laptop export ./laptop.pub",
+        ),
+        (
+            "backup",
+            "[NAME] backup <OUTPUT>",
+            "laptop backup ./laptop.profile-backup",
+        ),
+        (
+            "restore",
+            "[NAME] restore <INPUT>",
+            "laptop restore ./default.profile-backup --overwrite",
+        ),
+        ("rotate", "[NAME] rotate", "laptop rotate"),
+        ("remove", "[NAME] remove", "laptop remove --force"),
+    ] {
+        let output = run_output(
+            bin,
+            &["vault", "profiles", "laptop", action, "--verbose", "--help"],
+        );
+        assert_success(&output);
+        let help = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            help.contains(&format!("Usage: lbx vault profiles {usage} [OPTIONS]")),
+            "{help}"
+        );
+        assert!(
+            help.contains(&format!("lbx vault profiles {example}")),
+            "{help}"
+        );
+        assert!(
+            !help.contains(&format!("profiles {action} laptop")),
+            "{help}"
+        );
+    }
     assert!(!vault_profile_verbose_help.contains("on this machine"));
     assert_contains_in_order(
         &vault_profile_verbose_help,
@@ -4430,7 +4478,7 @@ fn vault_publish_without_profile_email_is_actionable() {
         "You may not publish a public key for a Profile that does not have an email address."
     ));
     assert!(stderr.contains("The profile `default` has no email address."));
-    assert!(stderr.contains("Run `lockbox vault profiles email default <email>`."));
+    assert!(stderr.contains("Run `lbx vault profiles default email <email>`."));
     assert!(stderr.contains("Then run this command again."));
     assert!(!stderr.contains("invalid input"));
     assert!(!stderr.contains("Check the supplied value"));
@@ -4499,7 +4547,7 @@ fn vault_profile_fingerprint_without_email_is_actionable() {
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("Cannot calculate the publish fingerprint for `default`"));
-    assert!(stderr.contains("Run `lockbox vault profiles email default <email>`."));
+    assert!(stderr.contains("Run `lbx vault profiles default email <email>`."));
     assert!(!stderr.contains("invalid input"));
 }
 
@@ -5606,7 +5654,7 @@ fn vault_profile_create_names_default_and_rejects_public_key_output() {
     let output = String::from_utf8_lossy(&output.stdout);
     assert!(output.contains("Using default profile name: default"));
     assert!(output.contains("Created vault profile: default"));
-    assert!(output.contains("lockbox vault profiles export <public-key-output> --name default"));
+    assert!(output.contains("lbx vault profiles default export <public-key-output>"));
 
     let named = run_output_without_content_key(
         bin,
@@ -5617,7 +5665,7 @@ fn vault_profile_create_names_default_and_rejects_public_key_output() {
     assert_success(&named);
     let named = String::from_utf8_lossy(&named.stdout);
     assert!(named.contains("Created vault profile: named"));
-    assert!(named.contains("lockbox vault profiles export <public-key-output> --name named"));
+    assert!(named.contains("lbx vault profiles named export <public-key-output>"));
 
     let refused_public_output = run_output_without_content_key(
         bin,

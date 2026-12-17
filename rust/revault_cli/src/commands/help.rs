@@ -1730,22 +1730,22 @@ fn vault_command(verbose: bool) -> Command {
                     .help("Create a new hardware-bound Vault for the current OS account. No portable recovery password."))
                 .after_help(verbose_help(
                     verbose,
-                    "If the vault already exists, init reports the path and makes no changes. Use --verify to validate the pass phrase, or --overwrite only when replacing the vault and losing records stored only there.",
-                    "Context:\n  The Vault stores Profiles, Contacts, and access-directory backups. New Vault passphrases must be at least 15 characters. A new Vault also gets a default Profile. Store the Vault passphrase safely; reVault cannot recover the Vault without it.",
+                    "For an existing Vault, init reports its path. Use --verify to check access. Replacing a passphrase Vault with --overwrite discards its local records.",
+                    "Context:\n  The Vault stores Profiles, Contacts, and access-directory backups. A new Vault also gets a default Profile. Choose a passphrase of at least 15 characters or use --machine under the service account. For a machine Vault, keep an independent recovery recipient on each Lockbox.",
                 ))
                 .arg(
                     Arg::new("verify")
                         .long("verify")
                         .conflicts_with("overwrite")
                         .action(ArgAction::SetTrue)
-                        .help("Ask for the Vault passphrase and verify the existing Vault opens."),
+                        .help("Check that the existing Vault opens with its passphrase or the current account’s machine credential."),
                 )
                 .arg(
                     Arg::new("overwrite")
                         .long("overwrite")
                         .conflicts_with("verify")
                         .action(ArgAction::SetTrue)
-                        .help("Replace an existing local vault."),
+                        .help("Replace a passphrase Vault. Machine Vaults cannot be overwritten."),
                 ),
         )
         .subcommand(
@@ -2079,18 +2079,19 @@ fn vault_profile_command(verbose: bool) -> Command {
         .disable_help_subcommand(true)
         .after_help(verbose_help(
             verbose,
-            "Examples:\n  lockbox vault profiles list\n  lbx vault profiles laptop create\n  lockbox vault profiles publish laptop\n  lockbox vault profiles fingerprint laptop\n  lockbox vault profiles backup ./default.profile-backup",
-            "Context:\n  A key-pair profile has a public key, private open key and owner signing keys. A password profile stores a generated secret; create one with --password and retrieve it with profiles password <name>. Publish or export the public key so someone else can grant you access to a lockbox. Use profiles backup and restore for emergency recovery of one profile.",
+            "Examples:\n  lbx vault profiles list\n  lbx vault profiles laptop create\n  lbx vault profiles laptop publish\n  lbx vault profiles laptop fingerprint\n  lbx vault profiles backup ./default.profile-backup",
+            "Context:\n  A key-pair profile has a public key, private open key and owner signing keys. A password profile stores a generated secret; create one with --password and retrieve it with `lbx vault profiles <NAME> password`. Publish or export the public key so someone else can grant you access to a lockbox. For an independently protected Profile, back up the entire Vault and keep its unlock credentials separately.",
         ))
         .subcommand_required(true)
         .arg_required_else_help(true)
         .subcommand(
             Command::new("list")
+                .override_usage("lbx vault profiles list [OPTIONS]")
                 .about("List local profiles.")
                 .visible_alias("ls")
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lockbox vault profiles list\n  lockbox vault profiles list --format json",
+                    "Examples:\n  lbx vault profiles list\n  lbx vault profiles list --format json",
                     "Context:\n  Profiles list shows key-pair and password profiles and their types, without revealing secrets. These are the profiles reVault can use when opening lockboxes granted to you.",
                 ))
                 .arg(output_format_arg()),
@@ -2102,8 +2103,8 @@ fn vault_profile_command(verbose: bool) -> Command {
                 .args(super::protected::factor_args())
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lockbox vault profiles create\n  lbx vault profiles laptop create\n  lbx vault profiles laptop export ./laptop.pub\n  lbx vault profiles production create --fido2\n  lbx vault profiles production add-spare",
-                    "Context:\n  Profiles create generates a new profile in your vault. Use --password with an explicit name to store a generated 256-bit password. With no name, reVault creates the `default` profile. To publish the profile, create it first and then run `lockbox vault profiles publish` or `lockbox vault profiles export <path>`.",
+                    "Examples:\n  lbx vault profiles create\n  lbx vault profiles laptop create\n  lbx vault profiles laptop export ./laptop.pub\n  lbx vault profiles production create --fido2\n  lbx vault profiles production add-spare",
+                    "Context:\n  Profiles create generates a new profile in your vault. Use --password with an explicit name to store a generated 256-bit password. With no name, reVault creates the `default` profile. For a named Profile, use `lbx vault profiles laptop publish` or `lbx vault profiles laptop export ./laptop.pub`.",
                 ))
                 .arg(
                     Arg::new("overwrite")
@@ -2119,10 +2120,12 @@ fn vault_profile_command(verbose: bool) -> Command {
                     .help("Create a password profile with a generated secret stored in the Vault."))
         )
         .subcommand(Command::new("rename")
+                .override_usage("lbx vault profiles <OLD> rename <NEW> [OPTIONS]")
             .about("Rename a local profile, preserving its credentials, history and access labels.")
             .arg(required("old", "Existing profile name.").add(ArgValueCompleter::new(completion::profile_candidates)))
             .arg(required("new", "New unused profile name.")))
         .subcommand(Command::new("password")
+                .override_usage("lbx vault profiles <NAME> password [OPTIONS]")
             .about("Retrieve a password profile's secret.")
             .arg(required("name", "Password profile name."))
             .arg(Arg::new("output").long("output").value_name("FILE")
@@ -2131,10 +2134,11 @@ fn vault_profile_command(verbose: bool) -> Command {
                 .action(ArgAction::SetTrue).help("Replace the output file.")))
         .subcommand(
             Command::new("history")
+                .override_usage("lbx vault profiles [NAME] history [OPTIONS]")
                 .about("Show Profile key generations.")
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lockbox vault profiles history\n  lockbox vault profiles history laptop --format json",
+                    "Examples:\n  lbx vault profiles history\n  lbx vault profiles laptop history --format json",
                     "Context:\n  Profiles history shows the active and retired key generations for one vault profile. Retired generations are retained so older lockboxes can still be opened until their access entries are refreshed.",
                 ))
                 .arg(output_format_arg())
@@ -2145,10 +2149,11 @@ fn vault_profile_command(verbose: bool) -> Command {
         )
         .subcommand(
             Command::new("email")
+                .override_usage("lbx vault profiles [NAME] email <EMAIL> [OPTIONS]")
                 .about("Set the email address associated with a profile.")
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lockbox vault profiles email alice@example.com\n  lockbox vault profiles email laptop alice@example.com",
+                    "Examples:\n  lbx vault profiles email alice@example.com\n  lbx vault profiles laptop email alice@example.com",
                     "Context:\n  Publish requires a profile email address. The key server sends a verification link to this address before receivers can receive the public key by email.",
                 ))
                 .arg(
@@ -2156,15 +2161,16 @@ fn vault_profile_command(verbose: bool) -> Command {
                         .value_names(["profile", "email"])
                         .num_args(1..=2)
                         .required(true)
-                        .help("Optional profile name followed by the profile email address."),
+                        .help("Set the email address for the named Profile or the default Profile."),
                 ),
         )
         .subcommand(
             Command::new("fingerprint")
+                .override_usage("lbx vault profiles [NAME] fingerprint [OPTIONS]")
                 .about("Show the publish fingerprint for one profile.")
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lockbox vault profiles fingerprint\n  lockbox vault profiles fingerprint laptop",
+                    "Examples:\n  lbx vault profiles fingerprint\n  lbx vault profiles laptop fingerprint",
                     "Context:\n  Fingerprint prints the same 96-bit Crockford contact fingerprint code shown by publish. The receiver must ask you for this code through a trusted second channel before saving the contact.",
                 ))
                 .arg(
@@ -2174,6 +2180,7 @@ fn vault_profile_command(verbose: bool) -> Command {
         )
         .subcommand(
             Command::new("publish")
+                .override_usage("lbx vault profiles [NAME] publish [OPTIONS]")
                 .about("Publish one profile public key by verified email.")
                 .arg(Arg::new("format")
                     .long("format")
@@ -2182,7 +2189,7 @@ fn vault_profile_command(verbose: bool) -> Command {
                     .help("Output format: readable text, JSON, or legacy key=value lines."))
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lockbox vault profiles publish\n  lockbox vault profiles publish laptop",
+                    "Examples:\n  lbx vault profiles publish\n  lbx vault profiles laptop publish",
                     "Context:\n  Publish sends one profile public key to the key server and prints a 96-bit Crockford fingerprint code. The receiver must ask you for that code through a trusted second channel before saving the contact.",
                 ))
                 .arg(key_server_arg())
@@ -2206,11 +2213,12 @@ fn vault_profile_command(verbose: bool) -> Command {
         )
         .subcommand(
             Command::new("backup")
+                .override_usage("lbx vault profiles [NAME] backup <OUTPUT> [OPTIONS]")
                 .about("Back up one profile to a text recovery file.")
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lockbox vault profiles backup ./default.profile-backup\n  lockbox vault profiles backup ./laptop.profile-backup --name laptop",
-                    "Context:\n  For a key-pair profile, backup writes the text recovery block printed by vault init. Password profiles use a JSON recovery file containing their plaintext password. It contains the profile name, fingerprint, profile private key, and owner signing private key.",
+                    "Examples:\n  lbx vault profiles backup ./default.profile-backup\n  lbx vault profiles laptop backup ./laptop.profile-backup",
+                    "Context:\n  Key-pair backups contain private keys. Password Profile backups contain the plaintext password. Keep these files offline. Machine Vaults and independently protected Profiles do not support individual Profile backups.",
                 ))
                 .arg(
                     Arg::new("overwrite")
@@ -2229,10 +2237,11 @@ fn vault_profile_command(verbose: bool) -> Command {
         )
         .subcommand(
             Command::new("restore")
+                .override_usage("lbx vault profiles [NAME] restore <INPUT> [OPTIONS]")
                 .about("Restore one profile from a text recovery file.")
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lockbox vault profiles restore ./default.profile-backup\n  lockbox vault profiles restore ./default.profile-backup --name laptop --overwrite",
+                    "Examples:\n  lbx vault profiles restore ./default.profile-backup\n  lbx vault profiles laptop restore ./default.profile-backup --overwrite",
                     "Context:\n  Profiles restore reads a key-pair or password profile backup. Key-pair restores derive the public key and restore the owner signing key. Password restores preserve the stored secret but do not change existing lockbox slots. If the profile already exists, use --overwrite; reVault backs up the current vault before replacing it.",
                 ))
                 .arg(
@@ -2251,11 +2260,12 @@ fn vault_profile_command(verbose: bool) -> Command {
         )
         .subcommand(
             Command::new("export")
+                .override_usage("lbx vault profiles [NAME] export <OUTPUT> [OPTIONS]")
                 .about("Export one profile public key.")
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lockbox vault profiles export ./default.pub\n  lbx vault profiles production create --fido2\nlbx vault profiles production add-spare",
-                    "Context:\n  Profiles export writes the public key for sharing with someone who needs to grant you access to a lockbox. Use profiles backup, not export, for private recovery material.",
+                    "Examples:\n  lbx vault profiles export ./default.pub\n  lbx vault profiles laptop export ./laptop.pub",
+                    "Context:\n  Profiles export writes the public key for sharing with someone who needs to grant you access to a lockbox. The exported file contains no private recovery material.",
                 ))
                 .arg(format_arg(verbose))
                 .arg(
@@ -2269,18 +2279,19 @@ fn vault_profile_command(verbose: bool) -> Command {
         )
         .subcommand(
             Command::new("remove")
+                .override_usage("lbx vault profiles [NAME] remove [OPTIONS]")
                 .visible_aliases(["rm", "delete"])
                 .about("Remove a profile.")
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lockbox vault profiles remove laptop\n  lockbox vault profiles remove --force laptop",
+                    "Examples:\n  lbx vault profiles laptop remove\n  lbx vault profiles laptop remove --force",
                     "Context:\n  Profiles remove deletes a profile from your vault. Lockboxes that only grant access to that profile may become inaccessible from this vault.",
                 ))
                 .arg(
                     Arg::new("force")
                         .long("force")
                         .action(ArgAction::SetTrue)
-                        .help("Remove the key without an interactive confirmation."),
+                        .help("Skip confirmation. Protected Profiles still require their unlock credential."),
                 )
                 .arg(
                     optional("name", "Profile name.")
@@ -2289,10 +2300,11 @@ fn vault_profile_command(verbose: bool) -> Command {
         )
         .subcommand(
             Command::new("rotate")
-                .about("Rotate a profile to a new key generation.")
+                .override_usage("lbx vault profiles [NAME] rotate [OPTIONS]")
+                .about("Rotate a Vault-protected key pair to a new generation.")
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lockbox vault profiles rotate\n  lockbox vault profiles rotate laptop",
+                    "Examples:\n  lbx vault profiles rotate\n  lbx vault profiles laptop rotate",
                     "Context:\n  Profiles rotate creates a new active private key generation and retires the previous active generation. Refresh remembered lockboxes afterward so they grant access to the new key.",
                 ))
                 .arg(
