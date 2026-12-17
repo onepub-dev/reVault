@@ -1434,7 +1434,7 @@ pub(crate) fn recover_historical_archive(
     let mut keys = match access {
         Access::ContentKey(key) => vec![key.try_clone()?],
         Access::CacheOnly => Vec::new(),
-        Access::PromptPassword => {
+        Access::Protected(_) | Access::PromptPassword => {
             return Err(cli_error(
                 "historical recovery requires an opening credential",
             ))

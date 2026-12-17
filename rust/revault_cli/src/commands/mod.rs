@@ -1,3 +1,4 @@
+mod activity;
 mod aliases;
 mod completion;
 mod context;
@@ -12,11 +13,13 @@ mod help;
 mod helpers;
 mod item_descriptions;
 mod keys;
+mod machine;
 mod migrate;
 mod migration_exporters;
 mod mirror;
 mod mirror_index;
 mod output;
+mod protected;
 mod recovery;
 mod recovery_directory;
 mod recovery_telemetry;
@@ -41,6 +44,9 @@ use std::path::Path;
 pub(crate) use error_output::{exit_code, print_error};
 
 thread_local! {
+    // Alias resolution can open a Vault before the command receives its Access.
+    // Never consume a piped Profile credential as the outer Vault passphrase.
+    static PROFILE_INPUT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static COMMAND_LOCKBOX: RefCell<Option<String>> = const { RefCell::new(None) };
     static COMMAND_LOCKBOX_ID: RefCell<Option<revault_lockbox_api::LockboxId>> = const { RefCell::new(None) };
     static COMMAND_LOCKBOX_REFERENCE: RefCell<bool> = const { RefCell::new(false) };
@@ -49,6 +55,7 @@ thread_local! {
 pub(crate) fn run() -> CliResult<()> {
     // Helpers may be the executable that starts the shared Session Agent.
     match std::env::args().nth(1).as_deref() {
+        Some("__access_notice") => return activity::notice(),
         Some("__agent") => return Ok(revault_vault_api::serve_agent()?),
         Some("__agent_security_check") => {
             return Ok(revault_vault_api::verify_agent_transport_security()?)
@@ -70,7 +77,8 @@ pub(crate) fn run() -> CliResult<()> {
     clap_complete::CompleteEnv::with_factory(|| help::command(false))
         .bin(binary_name)
         .complete();
-    let args: Vec<String> = normalize_form_define_separator(std::env::args().skip(1).collect());
+    let mut args: Vec<String> = normalize_form_define_separator(std::env::args().skip(1).collect());
+    protected::target_first(&mut args);
     reject_variables_set_single_dash_secret(&args)?;
 
     let verbose_help = args.iter().any(|arg| arg == "--verbose");
@@ -93,6 +101,12 @@ pub(crate) fn run() -> CliResult<()> {
     let (command, command_matches) = matches
         .subcommand()
         .ok_or_else(|| Error::InvalidInput("missing command".to_string()))?;
+    let explicit = command_matches
+        .try_get_one::<String>("selected-profile")
+        .ok()
+        .flatten()
+        .cloned();
+    PROFILE_INPUT.set(matches.get_flag("profile-stdin") || explicit.is_some());
     let command_lockbox = matches.get_one::<String>("command-lockbox").cloned();
     if command_lockbox.is_some() && !command_accepts_lockbox(command) {
         return Err(cli_error(format!(
@@ -149,10 +163,77 @@ pub(crate) fn run() -> CliResult<()> {
             )
         })
         .transpose()?;
-    let access = if control_only {
-        Access::CacheOnly
+    let managing = command == "vault"
+        && command_matches
+            .subcommand_matches("profiles")
+            .is_some_and(|m| match m.subcommand() {
+                Some(("create", sub)) => sub.get_flag("fido2") || sub.get_flag("passphrase"),
+                Some((
+                    "add-spare" | "verify" | "protect" | "passphrase" | "rename" | "remove",
+                    _,
+                )) => true,
+                _ => false,
+            });
+    let supported = protected::supports(command)
+        && !(command == "access" && command_matches.subcommand_name() == Some("refresh"));
+    let raw = matches.contains_id("key") || std_env::var_os("LOCKBOX_KEY").is_some();
+    let selected = if explicit.is_none() && supported && !raw && command != "create" {
+        if self::command_lockbox().is_none() && session::default_lockbox_or_none()?.is_some() {
+            selected_lockbox(policy)?;
+        }
+        self::command_lockbox()
+            .map(|p| protected::discover(&p))
+            .transpose()?
+            .flatten()
     } else {
-        read_access(&matches, command)?
+        explicit
+    };
+    if !managing
+        && selected.is_none()
+        && (matches.get_flag("profile-stdin") || matches.get_flag("spare"))
+    {
+        return Err(cli_error("select a protected Profile with --profile NAME"));
+    }
+    let operation = activity::operation(command, command_matches);
+    let request;
+    let access = if let Some(name) = selected.as_deref() {
+        if !supported || raw {
+            return Err(cli_error(
+                "unsupported command or raw key override with --profile",
+            ));
+        }
+        // Resolve session defaults (including Vault aliases) before holding
+        // the Profile Vault open. Approval and dispatch use this same path.
+        if self::command_lockbox().is_none() {
+            selected_lockbox(policy)?;
+        }
+        let vault = context::profile_vault()?;
+        let independent = vault.protected_profile_exists(name)?;
+        let hardware = independent && vault.protected_profile_info(name)?.policy.is_some();
+        request = activity::Request::begin(command, &operation, Some(name), hardware)?;
+        let profile = if independent {
+            protected::unlock(&vault, name, &matches, &operation, true)
+        } else if matches.get_flag("profile-stdin") || matches.get_flag("spare") {
+            Err(cli_error("this Profile has no independent unlock"))
+        } else {
+            vault.select_key_pair(name).map_err(Into::into)
+        };
+        match profile {
+            Ok(profile) => Access::Protected(Box::new(profile)),
+            Err(e) => {
+                if let Some(event) = request {
+                    event.complete(false);
+                }
+                return Err(e);
+            }
+        }
+    } else {
+        request = activity::Request::begin(command, &operation, None, false)?;
+        if control_only {
+            Access::CacheOnly
+        } else {
+            read_access(&matches, command)?
+        }
     };
 
     let result = match command {
@@ -183,6 +264,9 @@ pub(crate) fn run() -> CliResult<()> {
         "visualize" => visualize::run_matches(command_matches, &access),
         _ => Err(Error::InvalidInput(format!("unknown command: {command}")).into()),
     };
+    if let Some(event) = request {
+        event.complete(result.is_ok());
+    }
     record_e2e_invocation(command, command_matches, result.is_ok());
     result
 }

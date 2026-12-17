@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:dcli/dcli.dart';
 
 const bootstrap = [
+  'revault_authenticator',
   'revault_secure_memory',
   'revault_migration_format',
   'revault_migrate_v1',

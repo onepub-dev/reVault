@@ -522,3 +522,312 @@ fn password_profile_lifecycle_and_vaultless_server_access() {
         &["password-only.lbox", "access", "revoke", "replacement"],
     );
 }
+
+#[test]
+fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
+    let f = Fixture::new();
+    f.ok(false, &["vault", "init"]);
+    let root = f.root.path();
+    let content = b"production\0payload\xff";
+    std::fs::write(root.join("payload"), content).unwrap();
+
+    let run = |args: &[&str], input: &str, success: bool| {
+        let mut child = f
+            .command(false, args)
+            .arg("--profile-stdin")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.success(), success, "{args:?} {out:?}");
+        out.stdout
+    };
+    let old = "fresh independent unlock\n";
+    let new = "different replacement credential\n";
+    let create = ["vault", "profiles", "prod", "create", "--passphrase"];
+    run(&create, &"password profile test vault\n".repeat(2), false);
+    run(&create, &old.repeat(2), true);
+    run(&create, &new.repeat(2), false);
+    let listed = f.ok(false, &["vault", "profiles", "list"]);
+    assert!(String::from_utf8_lossy(&listed).contains("prod"));
+    let export = ["vault", "profiles", "prod", "export", "prod.pub"];
+    f.fail(false, &["vault", "profiles", "prod", "add-spare"]);
+    run(&["vault", "profiles", "prod", "verify"], old, true);
+    f.ok(false, &export);
+    let public = std::fs::read(root.join("prod.pub")).unwrap();
+    assert!(!public.is_empty());
+    for file in ["first.lbox", "second.lbox"] {
+        run(&[file, "create", "--profile", "prod"], old, true);
+        run(&[file, "add", "payload"], old, true);
+        let read = [file, "cat", "payload"];
+        assert_eq!(run(&read, old, true), content);
+        f.fail(false, &[file, "cat", "payload"]);
+        f.fail(false, &[file, "cat", "payload", "--profile", "prod"]);
+        run(&read, new, false);
+    }
+    f.ok(false, &["session", "stop"]);
+    f.ok(false, &["vault", "backup", "before.backup"]);
+    run(
+        &["vault", "profiles", "prod", "passphrase"],
+        &format!("{old}{new}{new}"),
+        true,
+    );
+    f.ok(false, &export);
+    assert_eq!(std::fs::read(root.join("prod.pub")).unwrap(), public);
+    let read = ["first.lbox", "cat", "payload", "--profile", "prod"];
+    run(&read, old, false);
+    assert_eq!(run(&read, new, true), content);
+    f.fail(false, &["first.lbox", "cat", "payload"]);
+    f.ok(false, &["vault", "restore", "before.backup", "--overwrite"]);
+    run(&read, new, false);
+    assert_eq!(run(&read, old, true), content);
+    f.ok(false, &["vault", "profiles", "create", "ordinary"]);
+    f.ok(
+        false,
+        &[
+            "vault",
+            "profiles",
+            "email",
+            "ordinary",
+            "ordinary@example.org",
+        ],
+    );
+    f.ok(false, &["vault", "profiles", "fingerprint", "ordinary"]);
+    run(
+        &[
+            "first.lbox",
+            "access",
+            "grant",
+            "ordinary",
+            "--profile",
+            "prod",
+        ],
+        old,
+        true,
+    );
+    f.ok(false, &["first.lbox", "open"]);
+    f.fail(false, &["first.lbox", "cat", "payload"]);
+    assert_eq!(
+        f.ok(
+            false,
+            &["first.lbox", "cat", "payload", "--profile", "ordinary"]
+        ),
+        content
+    );
+    run(
+        &[
+            "first.lbox",
+            "access",
+            "revoke",
+            "ordinary",
+            "--profile",
+            "prod",
+        ],
+        old,
+        true,
+    );
+    f.fail(false, &["first.lbox", "cat", "payload"]);
+    assert_eq!(run(&read, old, true), content);
+    // An independent recipient can still read the shared archive. Selecting
+    // the protected Profile must require its own credential even with a warm cache.
+    f.ok(false, &["shared.lbox", "create"]);
+    f.ok(false, &["shared.lbox", "open"]);
+    f.ok(false, &["shared.lbox", "add", "payload"]);
+    f.ok(false, &["shared.lbox", "access", "grant", "prod"]);
+    assert_eq!(
+        f.ok(
+            false,
+            &["shared.lbox", "cat", "payload", "--profile", "default"]
+        ),
+        content
+    );
+    let shared = ["shared.lbox", "cat", "payload", "--profile", "prod"];
+    run(&shared, new, false);
+    assert_eq!(run(&shared, old, true), content);
+
+    run(
+        &["vault", "profiles", "ordinary", "protect", "--passphrase"],
+        &old.repeat(2),
+        true,
+    );
+    run(
+        &["vault", "profiles", "ordinary", "rename", "renamed"],
+        old,
+        true,
+    );
+    run(&["vault", "profiles", "renamed", "verify"], old, true);
+    run(
+        &["vault", "profiles", "renamed", "protect", "--vault"],
+        old,
+        true,
+    );
+    f.ok(false, &["vault", "profiles", "renamed", "fingerprint"]);
+    // Provision a separate server Vault offline. Only its public key crosses
+    // to the owner. The server gets the encrypted archive via a file copy.
+    let server = |args: &[&str], success: bool| {
+        let out = f
+            .command(true, args)
+            .env(
+                "LOCKBOX_VAULT_PASSWORD",
+                "independent runner vault password",
+            )
+            .output()
+            .unwrap();
+        assert_eq!(out.status.success(), success, "{args:?} {out:?}");
+        out.stdout
+    };
+    server(&["vault", "init"], true);
+    server(&["vault", "profiles", "runner", "create"], true);
+    let export = server(
+        &["vault", "profiles", "runner", "export", "runner.pub"],
+        true,
+    );
+    let export = String::from_utf8(export).unwrap();
+    let code = export
+        .lines()
+        .find_map(|line| line.strip_prefix("public_key_fingerprint="))
+        .unwrap();
+    let import = |fingerprint| {
+        [
+            "vault",
+            "contacts",
+            "import",
+            "runner",
+            "runner.pub",
+            "--fingerprint",
+            fingerprint,
+            "--fingerprint-channel",
+            "in-person",
+        ]
+    };
+    f.fail(false, &import("00000000000000000000"));
+    f.ok(false, &import(code));
+    let source = root.join("second.lbox");
+    let deployed = root.join("deployed.lbox");
+    std::fs::copy(&source, &deployed).unwrap();
+    server(&["deployed.lbox", "open"], false);
+    run(
+        &[
+            "second.lbox",
+            "access",
+            "grant",
+            "runner",
+            "--profile",
+            "prod",
+        ],
+        old,
+        true,
+    );
+    std::fs::copy(&source, &deployed).unwrap();
+    server(&["vault", "lockboxes", "remember", "deployed.lbox"], true);
+    let known = server(&["vault", "lockboxes", "list"], true);
+    assert!(String::from_utf8_lossy(&known).contains("deployed.lbox"));
+    server(&["deployed.lbox", "open"], true);
+    assert_eq!(server(&["deployed.lbox", "cat", "payload"], true), content);
+    f.fail(false, &["second.lbox", "cat", "payload"]);
+    let remove = ["vault", "profiles", "prod", "remove", "--force"];
+    run(&remove, new, false);
+    assert_eq!(run(&read, old, true), content);
+    run(&remove, old, true);
+    f.fail(false, &["vault", "profiles", "prod", "fingerprint"]);
+    f.fail(false, &["first.lbox", "cat", "payload"]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn desktop_policy_covers_warm_reads_without_logging_values() {
+    let f = Fixture::new();
+    f.ok(false, &["vault", "init"]);
+    f.ok(false, &["shared.lbox", "create"]);
+    f.ok(false, &["shared.lbox", "open"]);
+    assert!(f.ok(false, &["session", "access", "history"]).is_empty());
+    let headless = |args: &[&str]| {
+        f.command(false, args)
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .output()
+            .unwrap()
+    };
+    f.ok(false, &["session", "access", "notify"]);
+    let write = headless(&[
+        "shared.lbox",
+        "variables",
+        "set",
+        "API_TOKEN",
+        "secret-fixture-value",
+    ]);
+    assert!(write.status.success(), "{write:?}");
+    f.ok(false, &["session", "access", "silent"]);
+    let read = ["shared.lbox", "variables", "get", "API_TOKEN"];
+    assert!(String::from_utf8(f.ok(false, &read))
+        .unwrap()
+        .contains("secret-fixture-value"));
+    f.ok(false, &["session", "access", "approve"]);
+    let denied = headless(&read);
+    assert!(
+        !denied.status.success() && denied.stdout.is_empty(),
+        "{denied:?}"
+    );
+    let history = String::from_utf8(f.ok(false, &["session", "access", "history"])).unwrap();
+    for field in ["API_TOKEN", "shared.lbox", "completed", "denied", "parents"] {
+        assert!(history.contains(field), "{history}");
+    }
+    assert!(!history.contains("secret-fixture-value"));
+    assert!(!headless(&["session", "access", "silent"]).status.success());
+}
+
+#[test]
+fn invalid_machine_envelope_refuses_password_fallback() {
+    let f = Fixture::new();
+    f.ok(false, &["vault", "init"]);
+    f.fail(false, &["vault", "init", "--machine"]);
+    f.ok(false, &["vault", "profiles", "list"]);
+    // No public command creates a corrupted binding.
+    std::fs::write(f.root.path().join("vault/local-vault.machine"), b"invalid").unwrap();
+    f.fail(false, &["vault", "profiles", "list"]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the systemd user credential service and a TPM"]
+fn machine_vault_reopens_after_agent_shutdown() {
+    let f = Fixture::new();
+    f.ok(true, &["vault", "init", "--machine"]);
+    let status = f.ok(true, &["session", "auto-open", "status"]);
+    assert!(String::from_utf8(status).unwrap().contains("TPM"));
+    f.ok(true, &["vault", "profiles", "runner", "create"]);
+    f.ok(true, &["service.lbox", "create", "--profile", "runner"]);
+    f.ok(true, &["service.lbox", "open"]);
+    f.ok(
+        true,
+        &[
+            "service.lbox",
+            "variables",
+            "set",
+            "PROBE",
+            "machine-roundtrip",
+        ],
+    );
+    f.ok(true, &["session", "stop"]);
+    f.ok(true, &["vault", "init", "--verify"]);
+    f.ok(true, &["vault", "lockboxes", "remember", "./service.lbox"]);
+    // The standard fixture disables Auto Open. Use the persisted machine scope after restart.
+    let output = f
+        .command(true, &["service.lbox", "variables", "get", "PROBE"])
+        .env_remove("LOCKBOX_PLATFORM_SECRET_STORE")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(String::from_utf8(output.stdout)
+        .unwrap()
+        .contains("machine-roundtrip"));
+    f.fail(true, &["vault", "init", "--overwrite"]);
+}

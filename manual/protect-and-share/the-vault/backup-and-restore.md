@@ -14,16 +14,24 @@ lbx vault backup ./vault-backup.lockbox-backup
 
 The backup remains encrypted with the Vault passphrase. Store them separately. Test that the backup can be read before depending on it.
 
-Profile recovery files provide an additional route to the keys belonging to one Profile:
+For a [protected Profile](protected-profiles.md), keep a full Vault backup and store its independent unlock or recovery credentials separately. Restoring the Vault leaves the Profile locked. The individual Profile backup commands below cover ordinary Profiles only.
+
+Profile recovery files provide an additional route to the keys belonging to one ordinary Profile:
 
 ```bash
 lbx vault profiles backup ./default.profile-backup
-lbx vault profiles backup ./production.profile-backup --name production
+lbx vault profiles production backup ./production.profile-backup
 ```
 
 {% hint style="danger" %}
 Profile recovery files contain private key material. Treat them as plaintext master credentials and keep them offline or inside another appropriately protected system.
 {% endhint %}
+
+## Recover a machine-bound service
+
+A machine Vault has no portable password. Keep `local-vault.machine` beside `local-vault.lbox` for the original service. A Vault archive alone cannot recreate the hardware key. Keep encrypted Lockbox backups, an independent administrator recipient, a backup of the administrator's Vault and a tested spare or recovery code stored separately.
+
+If the machine is lost, [provision a new service](../../sessions-and-automation/ci-cd.md), grant the new public key access from the administrator's desktop and verify the probe. Revoke the old grant and redeploy. If the lost machine was the only recipient and you have no other unlock route, recreate or reissue the contents. Back up irreplaceable data independently before deployment.
 
 ## Restore a replacement machine
 

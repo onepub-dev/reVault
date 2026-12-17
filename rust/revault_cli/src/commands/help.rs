@@ -42,6 +42,15 @@ pub(crate) fn command(verbose: bool) -> Command {
                 .help("Show detailed command forms and advanced options."),
         )
         .arg(
+            Arg::new("profile-stdin").long("profile-stdin").global(true)
+                .action(ArgAction::SetTrue)
+                .help("Read protected Profile passphrases from a dedicated input pipe."),
+        )
+        .arg(
+            Arg::new("spare").long("spare").global(true).action(ArgAction::SetTrue)
+                .help("Use the enrolled spare FIDO2 key for this unlock."),
+        )
+        .arg(
             Arg::new("key")
                 .long("key")
                 .global(true)
@@ -61,7 +70,7 @@ pub(crate) fn command(verbose: bool) -> Command {
                 .after_help(verbose_help(
                     verbose,
                     "Examples:\n  lockbox vault init\n  lockbox secrets.lbox create\n  lockbox ./project-secrets.lbox create --alias project\n  lockbox a@project list\n  lockbox secrets.lbox create --password\n  lockbox secrets.lbox create --for alice",
-                    "Context:\n  Use create when starting a new encrypted archive. Omit LOCKBOX to use the session default path, including a previously deleted file. Existing targets are always refused. Without --for, encrypted creation uses the profile literally named `default`, unless --password or a raw content key is supplied. `lockbox vault init` creates this profile; there is no configurable default-profile setting. --encryption none does not use a decryption profile. Use --password when you need a password-protected lockbox. An alias is registered in an available Vault after creation, using the filename without its final extension unless --alias is supplied. Standalone unsigned creation succeeds with a warning if no unlocked Vault is available; explicit --alias requires Vault access. For filenames containing dots or other invalid alias characters, supply a valid --alias. If the alias already exists, creation succeeds with a warning and preserves the existing mapping.",
+                    "Context:\n  Use create when starting a new encrypted archive. Omit LOCKBOX to use the session default path, including a previously deleted file. Existing targets are always refused. With --profile, the selected Profile owns and opens the new archive. Otherwise, without --for, encrypted creation uses the profile literally named `default`, unless --password or a raw content key is supplied. `lockbox vault init` creates this profile; there is no configurable default-profile setting. --encryption none does not use a decryption profile. Use --password when you need a password-protected lockbox. An alias is registered in an available Vault after creation, using the filename without its final extension unless --alias is supplied. Standalone unsigned creation succeeds with a warning if no unlocked Vault is available; explicit --alias requires Vault access. For filenames containing dots or other invalid alias characters, supply a valid --alias. If the alias already exists, creation succeeds with a warning and preserves the existing mapping.",
                 ))
                 .arg(
                     Arg::new("password")
@@ -344,7 +353,12 @@ pub(crate) fn command(verbose: bool) -> Command {
                         .action(ArgAction::Append)
                         .help("Optional vault private key name."),
                 ),
-        ]);
+        ]).mut_subcommands(|sub|{
+            if super::protected::supports(sub.get_name()) {
+                sub.arg(Arg::new("selected-profile").long("profile").global(true).value_name("NAME")
+                    .help("Select a local key-pair Profile. Inferred for known protected recipients."))
+            }else{sub}
+        });
     if verbose {
         apply_verbose_help_template(command)
     } else {
@@ -362,6 +376,8 @@ Usage: lockbox [LOCKBOX] <command> [arguments]
 
 Global options:
     --verbose        Show detailed command forms and advanced options.
+    --profile NAME  Select a key-pair Profile for one command.
+    --spare          Use the enrolled spare FIDO2 key.
 -h, --help           Print this usage information.
 -V, --version        Print version information.
 
@@ -1520,6 +1536,8 @@ fn session_command(verbose: bool) -> Command {
             "Context:\n  Session shows the default Lockbox and Lockboxes with keys cached by the Session Agent. The default Lockbox is the path used by commands that can safely omit a Lockbox argument. An open Lockbox can be read or changed without opening it again.",
         ))
         .arg(output_format_arg())
+        .subcommand(Command::new("access").about("Show or set desktop access policy or read local request history.")
+            .arg(Arg::new("mode").value_parser(["silent","notify","approve","history"])))
         .subcommand(Command::new("protection")
             .about("Configure the two independent Session Agent suspend protections.")
             .subcommand_required(true)
@@ -1708,6 +1726,9 @@ fn vault_command(verbose: bool) -> Command {
         .subcommand(
             Command::new("init")
                 .about("Create or open the local vault.")
+                .arg(Arg::new("machine").long("machine").action(ArgAction::SetTrue)
+                    .conflicts_with_all(["overwrite","verify"])
+                    .help("Create a new hardware-bound Vault for the current OS account. No portable recovery password."))
                 .after_help(verbose_help(
                     verbose,
                     "If the vault already exists, init reports the path and makes no changes. Use --verify to validate the pass phrase, or --overwrite only when replacing the vault and losing records stored only there.",
@@ -1726,42 +1747,6 @@ fn vault_command(verbose: bool) -> Command {
                         .conflicts_with("verify")
                         .action(ArgAction::SetTrue)
                         .help("Replace an existing local vault."),
-                ),
-        )
-        .subcommand(
-            Command::new("beget")
-                .about("Create an independent vault with a new profile.")
-                .after_help(verbose_help(
-                    verbose,
-                    "Examples:\n  lbx vault beget production\n  lbx vault beget production --output .revault/production-runner.vault.lbx\n  lbx vault beget production --contact-name ci-production\n  lbx vault beget production --no-contact",
-                    "Context:\n  Beget creates a new encrypted vault containing one fresh profile. By default, its public key is saved as a contact with the same name in the current vault. It does not copy private material from the current vault or grant access to any lockbox.",
-                ))
-                .arg(
-                    Arg::new("profile")
-                        .value_name("PROFILE")
-                        .required(true)
-                        .help("Profile name created inside the new vault."),
-                )
-                .arg(
-                    Arg::new("output")
-                        .short('o')
-                        .long("output")
-                        .value_name("VAULT")
-                        .value_hint(ValueHint::AnyPath)
-                        .help("Output path. Defaults to <PROFILE>.vault.lbx."),
-                )
-                .arg(
-                    Arg::new("contact-name")
-                        .long("contact-name")
-                        .value_name("NAME")
-                        .conflicts_with("no-contact")
-                        .help("Contact name in the current vault. Defaults to <PROFILE>."),
-                )
-                .arg(
-                    Arg::new("no-contact")
-                        .long("no-contact")
-                        .action(ArgAction::SetTrue)
-                        .help("Do not add a contact to the current vault."),
                 ),
         )
         .subcommand(
@@ -2082,11 +2067,13 @@ fn publish_topology_arg() -> Arg {
 fn vault_profile_command(verbose: bool) -> Command {
     Command::new("profiles")
         .alias("profile")
-        .about("Manage your lockbox open profiles.")
+        .about("Manage Profiles. Place the Profile name before the action.")
+        .override_usage("lbx vault profiles [NAME] <COMMAND> [OPTIONS]")
+        .subcommands(super::protected::commands())
         .disable_help_subcommand(true)
         .after_help(verbose_help(
             verbose,
-            "Examples:\n  lockbox vault profiles list\n  lockbox vault profiles create laptop\n  lockbox vault profiles publish laptop\n  lockbox vault profiles fingerprint laptop\n  lockbox vault profiles backup ./default.profile-backup",
+            "Examples:\n  lockbox vault profiles list\n  lbx vault profiles laptop create\n  lockbox vault profiles publish laptop\n  lockbox vault profiles fingerprint laptop\n  lockbox vault profiles backup ./default.profile-backup",
             "Context:\n  A key-pair profile has a public key, private open key and owner signing keys. A password profile stores a generated secret; create one with --password and retrieve it with profiles password <name>. Publish or export the public key so someone else can grant you access to a lockbox. Use profiles backup and restore for emergency recovery of one profile.",
         ))
         .subcommand_required(true)
@@ -2104,10 +2091,12 @@ fn vault_profile_command(verbose: bool) -> Command {
         )
         .subcommand(
             Command::new("create")
-                .about("Create one of your profiles.")
+                .override_usage("lbx vault profiles [NAME] create [OPTIONS]")
+                .about("Create an ordinary Profile or protect fresh keys with --fido2 or --passphrase.")
+                .args(super::protected::factor_args())
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lockbox vault profiles create\n  lockbox vault profiles create laptop\n  lockbox vault profiles export ./laptop.pub --name laptop",
+                    "Examples:\n  lockbox vault profiles create\n  lbx vault profiles laptop create\n  lbx vault profiles laptop export ./laptop.pub\n  lbx vault profiles production create --fido2\n  lbx vault profiles production add-spare",
                     "Context:\n  Profiles create generates a new profile in your vault. Use --password with an explicit name to store a generated 256-bit password. With no name, reVault creates the `default` profile. To publish the profile, create it first and then run `lockbox vault profiles publish` or `lockbox vault profiles export <path>`.",
                 ))
                 .arg(
@@ -2115,11 +2104,12 @@ fn vault_profile_command(verbose: bool) -> Command {
                         .long("overwrite")
                         .hide(!verbose)
                         .action(ArgAction::SetTrue)
+                        .conflicts_with_all(["fido2","passphrase"])
                         .help("Replace an existing profile."),
                 )
                 .arg(optional("name", "Profile name."))
                 .arg(Arg::new("password").long("password").action(ArgAction::SetTrue)
-                    .conflicts_with("overwrite")
+                    .conflicts_with_all(["overwrite", "fido2", "passphrase"])
                     .help("Create a password profile with a generated secret stored in the Vault."))
         )
         .subcommand(Command::new("rename")
@@ -2258,7 +2248,7 @@ fn vault_profile_command(verbose: bool) -> Command {
                 .about("Export one profile public key.")
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lockbox vault profiles export ./default.pub\n  lockbox vault profiles export ./laptop.pub --name laptop",
+                    "Examples:\n  lockbox vault profiles export ./default.pub\n  lbx vault profiles production create --fido2\nlbx vault profiles production add-spare",
                     "Context:\n  Profiles export writes the public key for sharing with someone who needs to grant you access to a lockbox. Use profiles backup, not export, for private recovery material.",
                 ))
                 .arg(format_arg(verbose))

@@ -8,6 +8,23 @@ The Session Agent is a local process for one user. It keeps the content keys of 
 
 The first command that needs the agent starts it automatically. It communicates only through a user-scoped local socket on Unix-like systems or a named pipe on Windows.
 
+When you select a [protected Profile](../../protect-and-share/the-vault/protected-profiles.md) automatically or with `--profile NAME`, reVault bypasses the agent's content-key cache for that operation. Another recipient may still open the same Lockbox through an ordinary session.
+
+## See background CLI requests
+
+Run `lbx session access` to check the local setting. Choose a mode for this Vault directory.
+
+| Command | Effect on ordinary CLI Lockbox requests |
+| --- | --- |
+| `lbx session access silent` | Default. Stop notifications and new history entries. |
+| `lbx session access notify` | Record the request and attempt a desktop notice without waiting. |
+| `lbx session access approve` | Ask before continuing, including for an open session. Refuse if no desktop is available. |
+| `lbx session access history` | Print recorded requests and outcomes as JSON lines. |
+
+Switching away from `approve` also requires desktop confirmation. FIDO2 still requires approval in every mode. History in `desktop-access.jsonl` can reveal filenames, item names, process paths and timestamps. Limit access to the Vault directory and manage retention locally. Parent command lines and secret value arguments are omitted.
+
+These controls provide visibility into this CLI. Code running as your account can change the setting, modify the history or call another client. For production, require an independent hardware key and keep access to the service account away from the assistant.
+
 ## What it does
 
 The agent:

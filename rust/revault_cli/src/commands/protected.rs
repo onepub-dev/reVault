@@ -1,0 +1,442 @@
+//! Command-scoped protected Profile operations.
+mod fido;
+use super::context::{cli_error, profile_vault, validate_new_password, CliResult};
+use crate::secret_prompt::profile_secret;
+use clap::{Arg, ArgAction, ArgMatches, Command};
+pub(super) use fido::approval_target;
+use revault_vault_api::{
+    FidoCredential, FidoPolicy, ProfileEnrollment, ProtectedProfile, ProtectedProfileInfo,
+    SecretString, VaultDirectory,
+};
+use std::io::{self, IsTerminal, Write};
+use zeroize::Zeroizing;
+
+pub(super) fn supports(command: &str) -> bool {
+    matches!(
+        command,
+        "create"
+            | "add"
+            | "extract"
+            | "cat"
+            | "list"
+            | "remove"
+            | "move"
+            | "variables"
+            | "forms"
+            | "description"
+            | "access"
+    )
+}
+
+pub(super) fn discover(path: &str) -> CliResult<Option<String>> {
+    let Ok(file) = revault_lockbox_api::Lockbox::inspect_file(path) else {
+        return Ok(None);
+    };
+    let slots: Vec<_> = file
+        .key_slots
+        .iter()
+        .filter(|s| s.protection == revault_lockbox_api::LockboxKeySlotProtection::Contact)
+        .map(|s| s.id)
+        .collect();
+    if slots.is_empty() {
+        return Ok(None);
+    }
+    // Shell completion deliberately avoids platform credential prompts.
+    // Actual commands can also resolve a recipient on a cold desktop.
+    let vault = if super::machine::configured()? {
+        let password = super::machine::password()?
+            .ok_or_else(|| cli_error("machine credential disappeared"))?;
+        Some(revault_vault_api::ReadOnlyVaultDirectory::open_default(
+            &password,
+        )?)
+    } else {
+        super::completion::read_only_vault().or_else(|| {
+            if revault_vault_api::platform_secret_store_disabled().ok()?
+                || !revault_vault_api::default_vault_path().ok()?.exists()
+            {
+                return None;
+            }
+            let password = revault_vault_api::get_platform_vault_password().ok()??;
+            revault_vault_api::ReadOnlyVaultDirectory::open_default(&password).ok()
+        })
+    };
+    let Some(vault) = vault else { return Ok(None) };
+    let (mut names, protected) = vault.recipient_profiles(file.lockbox_id, &slots)?;
+    if !protected {
+        return Ok(None);
+    }
+    if names.len() != 1 {
+        return Err(cli_error(
+            "multiple local recipient Profiles. Select one with --profile NAME",
+        ));
+    }
+    super::COMMAND_LOCKBOX_ID.with(|id| -> CliResult<()> {
+        if id
+            .borrow()
+            .is_some_and(|expected| expected != file.lockbox_id)
+        {
+            return Err(cli_error("Lockbox identity changed"));
+        }
+        *id.borrow_mut() = Some(file.lockbox_id);
+        Ok(())
+    })?;
+    Ok(names.pop())
+}
+
+fn flag(name: &'static str, help: &'static str) -> Arg {
+    Arg::new(name)
+        .long(name)
+        .action(ArgAction::SetTrue)
+        .help(help)
+}
+
+pub(super) fn factor_args() -> [Arg; 4] {
+    [
+        flag("fido2", "Require a FIDO2 key with PIN and touch.").conflicts_with("passphrase"),
+        flag(
+            "touch-only",
+            "Require presence only, without verifying the user.",
+        )
+        .requires("fido2"),
+        flag(
+            "with-spare",
+            "Enrol a second key instead of generating a recovery code.",
+        )
+        .requires("fido2"),
+        flag(
+            "passphrase",
+            "Protect the Profile with an independent passphrase.",
+        ),
+    ]
+}
+
+pub(super) fn commands() -> [Command; 4] {
+    let named = |action: &'static str, about: &'static str| {
+        Command::new(action)
+            .about(about)
+            .override_usage(format!("lbx vault profiles <NAME> {action} [OPTIONS]"))
+            .arg(Arg::new("name").required(true))
+    };
+    let recovery = || {
+        flag("recover", "Use the offline recovery code for this unlock.").conflicts_with("spare")
+    };
+    [
+        named(
+            "verify",
+            "Unlock and immediately lock the Profile without opening an archive.",
+        )
+        .arg(recovery()),
+        named(
+            "add-spare",
+            "Authorise with the primary FIDO2 key, then enrol a second key.",
+        ),
+        named(
+            "passphrase",
+            "Change the independent passphrase on a passphrase-protected Profile.",
+        ),
+        named(
+            "protect",
+            "Change protection on a key-pair Profile, preserving its identity.",
+        )
+        .args(factor_args())
+        .arg(flag(
+            "vault",
+            "Remove independent protection after authorising with the existing credential.",
+        ))
+        .arg(recovery())
+        .group(
+            clap::ArgGroup::new("method")
+                .args(["fido2", "passphrase", "vault"])
+                .required(true),
+        ),
+    ]
+}
+
+// Retain the original action-first parser, including names that match a verb.
+// File-oriented commands historically take --name rather than a positional.
+pub(super) fn target_first(args: &mut Vec<String>) {
+    let start = usize::from(args.first().is_some_and(|v| v == "--verbose"));
+    if args.len() < start + 4
+        || args[start] != "vault"
+        || !matches!(args[start + 1].as_str(), "profile" | "profiles")
+    {
+        return;
+    }
+    let i = start + 2;
+    let action = |s: &str| {
+        matches!(
+            s,
+            "list"
+                | "ls"
+                | "create"
+                | "rename"
+                | "password"
+                | "history"
+                | "email"
+                | "fingerprint"
+                | "publish"
+                | "backup"
+                | "restore"
+                | "export"
+                | "remove"
+                | "rm"
+                | "delete"
+                | "rotate"
+                | "verify"
+                | "add-spare"
+                | "passphrase"
+                | "protect"
+        )
+    };
+    if args[i].starts_with('-') || action(&args[i]) || !action(&args[i + 1]) {
+        return;
+    }
+    if matches!(args[i + 1].as_str(), "backup" | "restore" | "export") {
+        args.swap(i, i + 1);
+        args.insert(i + 1, "--name".to_owned());
+    } else if !matches!(args[i + 1].as_str(), "list" | "ls") {
+        args.swap(i, i + 1);
+    }
+}
+
+fn require_enrolment_terminal() -> CliResult<()> {
+    if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
+        return Err(cli_error(
+            "a private terminal is required for hardware enrolment",
+        ));
+    }
+    Ok(())
+}
+
+fn swap_key() -> CliResult<()> {
+    eprint!("Disconnect the primary key, connect a different spare key and press Enter: ");
+    io::stderr().flush()?;
+    if io::stdin().read_line(&mut String::new())? == 0 {
+        return Err(cli_error("enrolment cancelled"));
+    }
+    Ok(())
+}
+
+fn recovery_code() -> CliResult<SecretString> {
+    if !io::stderr().is_terminal() || !io::stdin().is_terminal() {
+        return Err(cli_error(
+            "a private terminal is required to record recovery material",
+        ));
+    }
+    let mut bytes = Zeroizing::new([0u8; 32]);
+    getrandom::fill(&mut *bytes).map_err(|_| cli_error("recovery code unavailable"))?;
+    let code = Zeroizing::new(revault_vault_api::encode_hex(&*bytes));
+    let secret = SecretString::try_from_slice(code.as_bytes())?;
+    eprintln!("Keep this recovery code offline, separate from the Vault backup. It can replace the key.\n{}", code.as_str());
+    if profile_secret("Re-enter the saved recovery code: ", false)? != secret {
+        return Err(cli_error(
+            "recovery code mismatch, no Profile changes saved",
+        ));
+    }
+    Ok(secret)
+}
+
+fn enrollment(name: &str, args: &ArgMatches) -> CliResult<ProfileEnrollment> {
+    if args
+        .try_get_one::<bool>("fido2")
+        .ok()
+        .flatten()
+        .copied()
+        .unwrap_or(false)
+    {
+        require_enrolment_terminal()?;
+        let policy = if args.get_flag("touch-only") {
+            FidoPolicy::Touch
+        } else {
+            FidoPolicy::Pin
+        };
+        let mut factors = ProfileEnrollment::fido2(policy)?;
+        let (key, response) = fido::enrol(name, policy, factors.challenge(), false)?;
+        factors.add_device(key, response)?;
+        if args.get_flag("with-spare") {
+            swap_key()?;
+            let (key, response) = fido::enrol(name, policy, factors.challenge(), true)?;
+            factors.add_device(key, response)?;
+        } else {
+            factors.set_recovery(recovery_code()?)?;
+        }
+        return Ok(factors);
+    }
+    let piped = args.get_flag("profile-stdin");
+    let secret = profile_secret("New Profile passphrase: ", piped)?;
+    validate_new_password(&secret, "Profile passphrase")?;
+    if secret != profile_secret("Confirm Profile passphrase: ", piped)? {
+        return Err(cli_error("passphrases do not match"));
+    }
+    Ok(ProfileEnrollment::new(secret)?)
+}
+
+pub(super) fn unlock(
+    vault: &VaultDirectory,
+    name: &str,
+    args: &ArgMatches,
+    operation: &str,
+    lockbox: bool,
+) -> CliResult<ProtectedProfile> {
+    let info = vault.protected_profile_info(name)?;
+    let recover = args
+        .try_get_one::<bool>("recover")
+        .ok()
+        .flatten()
+        .copied()
+        .unwrap_or(false);
+    let spare = args.get_flag("spare");
+    if info.policy.is_some() && !recover {
+        let response = fido::unlock(name, &info, spare, operation, lockbox)?;
+        return Ok(vault.unlock_fido_profile(name, &response)?);
+    }
+    if spare || (recover && !info.recovery) {
+        return Err(cli_error("that unlock method is not enrolled"));
+    }
+    let prompt = if recover {
+        "Offline recovery code: "
+    } else {
+        "Profile passphrase: "
+    };
+    let secret = profile_secret(prompt, args.get_flag("profile-stdin"))?;
+    if secret.is_empty() {
+        return Err(cli_error("missing Profile credential"));
+    }
+    Ok(vault.unlock_protected_profile(name, &secret)?)
+}
+
+pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
+    let name = args
+        .get_one::<String>("name")
+        .ok_or_else(|| cli_error("supply a protected Profile name"))?;
+    revault_vault_api::validate_vault_record_name(name)?;
+    let vault = profile_vault()?;
+    match action {
+        "create" => {
+            if args.get_flag("spare") {
+                return Err(cli_error("use --with-spare when creating a Profile"));
+            }
+            if vault.profile_exists(name)? || vault.protected_profile_exists(name)? {
+                return Err(cli_error("Profile name already in use"));
+            }
+            vault.create_protected_profile(name, enrollment(name, args)?)?;
+        }
+        "protect" | "passphrase" => {
+            if action == "passphrase" && vault.protected_profile_info(name)?.policy.is_some() {
+                return Err(cli_error(
+                    "this Profile uses hardware. Use protect --passphrase to switch methods",
+                ));
+            }
+            if action == "protect" && !vault.protected_profile_exists(name)? {
+                if !vault.private_key_exists(name)? {
+                    return Err(cli_error("protect requires a key-pair Profile"));
+                }
+                if args.get_flag("recover") || args.get_flag("spare") {
+                    return Err(cli_error("no spare or recovery credential enrolled"));
+                }
+                if args.get_flag("vault") {
+                    return Ok(());
+                }
+                if name == VaultDirectory::DEFAULT_KEY_NAME {
+                    return Err(cli_error(
+                        "create a separate Profile for independent protection",
+                    ));
+                }
+                eprintln!("Older backups and previously issued keys keep their original access. Use a fresh identity if those copies are untrusted.");
+                vault.protect_key_pair(name, enrollment(name, args)?)?;
+                revault_vault_api::forget_all()?;
+                println!("Profile {name} protection changed. Existing sessions cleared.");
+                return Ok(());
+            }
+            let downgrade = action == "protect" && args.get_flag("vault");
+            let operation = if downgrade {
+                "Remove independent protection and allow Vault-only access"
+            } else {
+                "Replace ALL unlock methods"
+            };
+            let old = unlock(&vault, name, args, operation, false)?;
+            if downgrade {
+                vault.protect_with_vault(old)?;
+                println!("Profile {name} now uses Vault protection only.");
+                return Ok(());
+            }
+            if action == "protect" {
+                eprintln!("Replacing all current unlock methods, including spare and recovery. Old backups keep their old credentials.");
+            }
+            if action == "protect" && args.get_flag("fido2") {
+                eprint!("Connect only the new primary key and press Enter to enrol it: ");
+                io::stderr().flush()?;
+                if !io::stdin().is_terminal() || io::stdin().read_line(&mut String::new())? == 0 {
+                    return Err(cli_error("interactive enrolment required"));
+                }
+            }
+            vault.replace_profile_factors(old, enrollment(name, args)?)?;
+        }
+        "verify" => unlock(&vault, name, args, "Verify Profile only", false)?.lock(),
+        "add-spare" => {
+            if args.get_flag("spare") {
+                return Err(cli_error("authorise with the primary key"));
+            }
+            if !vault.protected_profile_exists(name)? {
+                return Err(cli_error("add-spare requires a FIDO2 Profile"));
+            }
+            let info = vault.protected_profile_info(name)?;
+            let policy = info.policy.ok_or_else(|| {
+                cli_error("add-spare requires a FIDO2 Profile. Switch with protect --fido2 first")
+            })?;
+            if info.devices.len() != 1 {
+                return Err(cli_error("a spare is already enrolled"));
+            }
+            require_enrolment_terminal()?;
+            let primary = fido::unlock(name, &info, false, "Authorise a spare key", false)?;
+            vault.unlock_fido_profile(name, &primary)?.lock();
+            swap_key()?;
+            let (key, response) = fido::enrol(name, policy, &info.salt, true)?;
+            vault.add_profile_spare(name, &primary, key, &response)?;
+        }
+        _ => return Err(cli_error("unknown protected Profile command")),
+    }
+    println!("Profile {name} — {action} succeeded");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn parse(params: &str) -> Result<ArgMatches, clap::Error> {
+        let mut args = params.split_whitespace().map(str::to_owned).collect();
+        target_first(&mut args);
+        super::super::help::command(false)
+            .try_get_matches_from(std::iter::once("lbx".to_owned()).chain(args))
+    }
+
+    #[test]
+    fn target_first_and_legacy_profile_forms_agree() {
+        for args in [
+            "vault profiles prod create --fido2",
+            "vault profile create prod --fido2",
+        ] {
+            let matches = parse(args).unwrap();
+            let create = matches
+                .subcommand_matches("vault")
+                .unwrap()
+                .subcommand_matches("profiles")
+                .unwrap()
+                .subcommand_matches("create")
+                .unwrap();
+            assert_eq!(create.get_one::<String>("name").unwrap(), "prod");
+            assert!(create.get_flag("fido2"));
+            assert!(!create.get_flag("touch-only"));
+        }
+        for args in [
+            "vault profiles prod create --touch-only",
+            "vault profiles prod create --passphrase --fido2",
+            "vault profiles prod create --password --fido2",
+            "vault profiles prod protect",
+            "vault profiles prod verify --recover --spare",
+            "vault profiles prod create --with-spare",
+        ] {
+            assert!(parse(args).is_err(), "{args}");
+        }
+    }
+}

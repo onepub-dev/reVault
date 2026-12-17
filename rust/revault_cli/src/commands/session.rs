@@ -20,6 +20,7 @@ pub(crate) fn run_matches(matches: &ArgMatches) -> CliResult<()> {
     let format = output_format_from_matches(matches)?;
     let explicit_format = matches.value_source("format") == Some(ValueSource::CommandLine);
     match matches.subcommand() {
+        Some(("access", sub)) => super::activity::configure(sub),
         Some(("default", sub)) => {
             reject_session_format(explicit_format, "default")?;
             default_lockbox_matches(sub)
@@ -87,7 +88,8 @@ fn list_sessions(format: super::output::OutputFormat) -> CliResult<()> {
         .map(|active| yes_no(active).to_string())
         .unwrap_or_else(|_| "unknown".to_string());
     let auto_open = platform_secret_store_status()?;
-    let vault_pass_phrase_stored = platform_vault_pass_phrase_stored();
+    let vault_pass_phrase_stored =
+        !super::machine::configured()? && platform_vault_pass_phrase_stored();
     if !matches!(format, super::output::OutputFormat::Table) {
         let default = default_lockbox_path_value()?;
         let mut rows = Vec::new();
@@ -198,21 +200,19 @@ fn auto_open_matches(
             clear_default_lockbox()?;
             auto_open_status(super::output::OutputFormat::Table)
         }
-        Some(("vault", _)) => {
-            reject_auto_open_format(inherited_format, "vault")?;
-            let password = read_vault_password("Vault passphrase: ")?;
-            open_default_vault_with_password(&password)?;
-            set_auto_open_scope(AutoOpenScope::Vault)?;
-            put_platform_vault_password(&password)?;
-            local_vault().close_all()?;
-            auto_open_status(super::output::OutputFormat::Table)
-        }
-        Some(("lockboxes", _)) => {
-            reject_auto_open_format(inherited_format, "lockboxes")?;
-            let password = read_vault_password("Vault passphrase: ")?;
-            open_default_vault_with_password(&password)?;
-            set_auto_open_scope(AutoOpenScope::Lockboxes)?;
-            put_platform_vault_password(&password)?;
+        Some((name @ ("vault" | "lockboxes"), _)) => {
+            reject_auto_open_format(inherited_format, name)?;
+            let scope = if name == "vault" {
+                AutoOpenScope::Vault
+            } else {
+                AutoOpenScope::Lockboxes
+            };
+            if !super::machine::configured()? {
+                let password = read_vault_password("Vault passphrase: ")?;
+                open_default_vault_with_password(&password)?;
+                put_platform_vault_password(&password)?;
+            }
+            set_auto_open_scope(scope)?;
             local_vault().close_all()?;
             auto_open_status(super::output::OutputFormat::Table)
         }
@@ -263,8 +263,16 @@ fn confirm_auto_open_disable(yes: bool) -> CliResult<bool> {
 }
 
 fn auto_open_status(format: super::output::OutputFormat) -> CliResult<()> {
-    let status = platform_secret_store_status()?;
-    let stored = platform_vault_pass_phrase_stored();
+    let mut status = platform_secret_store_status()?;
+    let machine = super::machine::configured()?;
+    if machine {
+        status.backend = revault_authenticator::machine::PROVIDER;
+        status.item = revault_vault_api::default_vault_path()?
+            .display()
+            .to_string();
+        status.supported = true;
+    }
+    let stored = !machine && platform_vault_pass_phrase_stored();
     print_records(
         &["property", "value"],
         vec![
