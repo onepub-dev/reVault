@@ -73,6 +73,23 @@ fn read_secret_string() -> io::Result<SecretString> {
     read_line_secret()
 }
 
+pub(crate) fn profile_secret(prompt: &str, piped: bool) -> io::Result<SecretString> {
+    use std::io::IsTerminal;
+    if io::stdin().is_terminal() {
+        eprint!("{prompt}");
+        io::stderr().flush()?;
+        let secret = read_secret_string()?;
+        eprintln!();
+        Ok(secret)
+    } else if piped {
+        read_line_secret()
+    } else {
+        Err(io::Error::other(
+            "protected Profile requires a terminal or explicit --profile-stdin",
+        ))
+    }
+}
+
 fn read_line_secret() -> io::Result<SecretString> {
     let mut secret = SecretString::new();
     let mut stdin = io::stdin().lock();

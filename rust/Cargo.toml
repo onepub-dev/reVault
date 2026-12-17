@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "revault_authenticator",
     "revault_secure_memory",
     "revault_lockbox_api",
     "revault_vault_api",

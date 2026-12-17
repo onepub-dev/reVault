@@ -22,6 +22,7 @@
   * [Lockbox aliases and script helpers](protect-and-share/the-vault/lockbox-aliases.md)
   * [Back up and restore](protect-and-share/the-vault/backup-and-restore.md)
   * [Profiles](protect-and-share/the-vault/profiles.md)
+  * [Protected Profiles](protect-and-share/the-vault/protected-profiles.md)
   * [Rotate Profile keys](protect-and-share/the-vault/key-rotation.md)
   * [Contacts](protect-and-share/the-vault/contacts.md)
   * [Sharing](protect-and-share/the-vault/sharing.md)

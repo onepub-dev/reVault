@@ -167,7 +167,7 @@ fn run_options(
         let key = match access {
             Access::ContentKey(key) => key.try_clone()?,
             Access::CacheOnly => cached_key(&options.lockbox_path)?,
-            Access::PromptPassword => {
+            Access::Protected(_) | Access::PromptPassword => {
                 return Err(cli_error("recover requires --key or an open lockbox"))
             }
         };
@@ -199,7 +199,7 @@ fn run_options(
     let recovery_key = match access {
         Access::ContentKey(key) => key.try_clone()?,
         Access::CacheOnly => cached_key(&options.lockbox_path)?,
-        Access::PromptPassword => {
+        Access::Protected(_) | Access::PromptPassword => {
             return Err(
                 Error::InvalidInput("recover requires --key or an open lockbox".into()).into(),
             )
@@ -465,7 +465,7 @@ pub(crate) fn complete_pending_cleanup_if_available(
             Access::CacheOnly => {
                 cached_key_if_available(lockbox_path)?.map(LockboxOpen::ContentKey)
             }
-            Access::PromptPassword => None,
+            Access::Protected(_) | Access::PromptPassword => None,
         }
     };
     let Some(open) = open else {
@@ -486,7 +486,7 @@ fn recovery_open<'a>(lockbox_path: &str, access: &'a Access) -> CliResult<Lockbo
     match access {
         Access::ContentKey(key) => Ok(LockboxOpen::ContentKey(key.try_clone()?)),
         Access::CacheOnly => Ok(LockboxOpen::ContentKey(cached_key(lockbox_path)?)),
-        Access::PromptPassword => Err(Error::InvalidInput(
+        Access::Protected(_) | Access::PromptPassword => Err(Error::InvalidInput(
             "doctor recover requires --key or an open lockbox".to_string(),
         )
         .into()),
@@ -566,7 +566,7 @@ fn scan_report(lockbox_path: &str, access: &Access, quiet: bool) -> CliResult<Re
             let key = cached_key(lockbox_path)?;
             scan_bytes_with_secret_key(bytes, &key)
         }
-        Access::PromptPassword => {
+        Access::Protected(_) | Access::PromptPassword => {
             Err(Error::InvalidInput("recover requires --key or an open lockbox".to_string()).into())
         }
     }

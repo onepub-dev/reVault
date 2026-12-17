@@ -21,7 +21,9 @@ impl ReadOnlyVaultDirectory {
 impl VaultDirectory {
     /// Whether either kind of profile exists under this name.
     pub fn profile_exists(&self, name: &str) -> Result<bool> {
-        Ok(self.private_key_exists(name)? || self.password_profile_exists(name)?)
+        Ok(self.private_key_exists(name)?
+            || self.password_profile_exists(name)?
+            || self.protected_profile_exists(name)?)
     }
 
     /// Whether a password profile exists under this name.
@@ -37,6 +39,7 @@ impl VaultDirectory {
     pub fn list_profiles(&self) -> Result<Vec<String>> {
         let mut names = self.list_private_keys()?;
         names.extend(self.list_password_profiles()?);
+        names.extend(self.list_protected_profiles()?);
         names.sort();
         names.dedup();
         Ok(names)
@@ -80,7 +83,10 @@ impl VaultDirectory {
         overwrite: bool,
     ) -> Result<()> {
         let variable = variable(name)?;
-        if self.private_key_exists(name)? || (!overwrite && self.password_profile_exists(name)?) {
+        if self.protected_profile_exists(name)?
+            || self.private_key_exists(name)?
+            || (!overwrite && self.password_profile_exists(name)?)
+        {
             return Err(Error::AlreadyExists(format!("vault profile {name}")));
         }
         if password.with_bytes(|bytes| bytes.is_empty())? {

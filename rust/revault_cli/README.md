@@ -38,17 +38,21 @@ cargo install revault_cli
 lbx vault init
 ```
 
-Create a separate native vault and introduce its new profile to the current
-vault as a public contact:
+To provision a server offline, initialise a separate Vault under its service
+account. The unreleased native CLI supports `lbx vault init --machine` for a
+new hardware-bound service Vault. Keep an independent administrator recipient
+for recovery. Create the service Profile on the server and export its public key.
 
 ```bash
-lbx vault beget production
-lbx access grant deploy.lbox contact:production
+lbx vault profiles runner create
+lbx vault profiles runner export runner.pub
 ```
 
-This creates `production.vault.lbx`; it does not copy the current vault or
-grant access by itself. Use `--contact-name` or `--no-contact` to control local
-contact creation.
+On the administration machine, verify the fingerprint independently, import
+the public key and grant access. You can also use Profile publish and Contact
+receive. For a desktop owner that needs a security key for each command, see
+[protected Profiles](https://github.com/onepub-dev/reVault/blob/main/manual/protect-and-share/the-vault/protected-profiles.md).
+See the [deployment guide](https://github.com/onepub-dev/reVault/blob/main/manual/sessions-and-automation/ci-cd.md).
 
 Begin with the [reVault project overview](https://github.com/onepub-dev/reVault#readme),
 then follow its CLI quick start and command guide.

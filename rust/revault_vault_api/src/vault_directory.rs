@@ -44,6 +44,10 @@ pub use alias_name::{
 };
 mod lockbox_aliases;
 mod password_profiles;
+mod protected_profiles;
+pub use protected_profiles::{
+    FidoCredential, FidoPolicy, ProfileEnrollment, ProtectedProfile, ProtectedProfileInfo,
+};
 mod profile_rename;
 pub use lockbox_aliases::LockboxAlias;
 
@@ -212,6 +216,41 @@ impl ReadOnlyVaultDirectory {
         })
     }
 
+    /// Match local recipient labels only against slots still in the archive.
+    /// Returns candidate key pairs and whether any needs independent unlock.
+    pub fn recipient_profiles(&self, id: LockboxId, slots: &[u64]) -> Result<(Vec<String>, bool)> {
+        let vault = self.lockbox.borrow();
+        let mut candidates = std::collections::BTreeSet::new();
+        let mut protected = false;
+        for &slot in slots {
+            let path = access_slot_label_record_path(id, slot)?;
+            if vault.stat(&path).is_none() {
+                continue;
+            }
+            let label = decode_access_slot_label(&vault.get_file(&path)?)?;
+            if label.lockbox_id != id || label.slot_id != slot {
+                return Err(Error::CorruptVaultRecord("mismatched access label".into()));
+            }
+            if label.name.starts_with("contact:") {
+                continue;
+            }
+            let name = label.name.strip_prefix("profile:").unwrap_or(&label.name);
+            if validate_vault_record_name(name).is_err() {
+                continue;
+            }
+            let independent = vault.stat(&protected_profiles::path(name)?).is_some();
+            if independent
+                || vault
+                    .variable_sensitivity(&private_key_variable_name(name)?)?
+                    .is_some()
+            {
+                protected |= independent;
+                candidates.insert(name.to_owned());
+            }
+        }
+        Ok((candidates.into_iter().collect(), protected))
+    }
+
     /// Lists profile names without reading their private key records.
     pub fn list_private_key_names(&self) -> Result<Vec<String>> {
         let mut names = Vec::new();
@@ -229,6 +268,11 @@ impl ReadOnlyVaultDirectory {
     /// Lists key-pair and password profile names for read-only discovery.
     pub fn list_profile_names(&self) -> Result<Vec<String>> {
         let mut names = self.list_private_key_names()?;
+        names.extend(list_read_only_record_names(
+            &self.lockbox,
+            "/protected-profiles",
+            ".lbox",
+        )?);
         for (name, _) in self.lockbox.borrow().list_variables()? {
             if let Some(encoded) = name
                 .as_str()
@@ -653,8 +697,8 @@ impl VaultDirectory {
     ///
     /// Names must contain only ASCII letters, digits, `-`, or `_`.
     pub fn store_private_key(&self, name: &str, keypair: &ContactKeyPair) -> Result<()> {
-        if self.password_profile_exists(name)? {
-            return Err(Error::AlreadyExists(format!("password profile {name}")));
+        if self.protected_profile_exists(name)? || self.password_profile_exists(name)? {
+            return Err(Error::AlreadyExists(format!("vault profile {name}")));
         }
         let variable_name = private_key_variable_name(name)?;
         let private_record = export_private_key(keypair, KeyFormat::RawHex)?;
@@ -695,6 +739,9 @@ impl VaultDirectory {
         signing_key: Option<&OwnerSigningKeyPair>,
         overwrite: bool,
     ) -> Result<()> {
+        if self.protected_profile_exists(name)? {
+            return Err(Error::AlreadyExists(format!("protected Profile {name}")));
+        }
         if self.password_profile_exists(name)? {
             return Err(Error::AlreadyExists(format!(
                 "password profile {name}; remove it explicitly before changing profile type"
@@ -724,6 +771,12 @@ impl VaultDirectory {
         email: Option<&str>,
         overwrite: bool,
     ) -> Result<()> {
+        if self.protected_profile_exists(&history.name)? {
+            return Err(Error::AlreadyExists(format!(
+                "protected Profile {}",
+                history.name
+            )));
+        }
         if self.password_profile_exists(&history.name)? {
             return Err(Error::AlreadyExists(format!(
                 "password profile {}",
@@ -793,6 +846,11 @@ impl VaultDirectory {
     /// deriving signing material from the lockbox content key.
     pub fn load_owner_signing_key(&self, name: &str) -> Result<OwnerSigningKeyPair> {
         let vault_id = self.path.to_string_lossy().into_owned();
+        if self.protected_profile_exists(name)? {
+            return Err(Error::VaultUnavailable(
+                "unlock the protected Profile explicitly".into(),
+            ));
+        }
         if let Ok(Some(key)) = crate::get_owner_signing_key(&vault_id, name) {
             return Ok(key);
         }
@@ -854,6 +912,11 @@ impl VaultDirectory {
 
     /// Deletes the private key stored under `name`, if present.
     pub fn delete_private_key(&self, name: &str) -> Result<()> {
+        if self.protected_profile_exists(name)? {
+            return Err(Error::InvalidOperation(
+                "unlock the Profile before removing it".into(),
+            ));
+        }
         if let Some(history) = self.read_profile_history(name)? {
             for generation in history.generations {
                 self.delete_secret_variable_record_if_exists(
@@ -875,7 +938,7 @@ impl VaultDirectory {
 
     /// Stores the public email address associated with a vault profile.
     pub fn store_profile_email(&self, name: &str, email: &str) -> Result<()> {
-        if !self.private_key_exists(name)? {
+        if !self.private_key_exists(name)? && !self.protected_profile_exists(name)? {
             return Err(Error::NotFound(format!("vault private key {name}")));
         }
         self.put_record_replace(
@@ -904,6 +967,11 @@ impl VaultDirectory {
 
     /// Rotates a vault profile to a new active key generation.
     pub fn rotate_private_key(&self, name: &str) -> Result<ProfileHistory> {
+        if self.protected_profile_exists(name)? {
+            return Err(Error::InvalidInput(
+                "rotation is unavailable for protected Profiles".into(),
+            ));
+        }
         let mut history = self.ensure_profile_history(name)?;
         let now = unix_ms(SystemTime::now());
         for generation in &mut history.generations {

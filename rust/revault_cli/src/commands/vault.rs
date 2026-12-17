@@ -1,8 +1,7 @@
 use super::context::{
     cli_error, default_vault, open_default_vault_with_password, open_existing,
-    read_new_secondary_vault_password, read_new_vault_password, read_replacement_vault_password,
-    read_vault_password, remember_default_vault_password_with_warning, require_arg, Access,
-    CliResult,
+    read_new_vault_password, read_replacement_vault_password, read_vault_password,
+    remember_default_vault_password_with_warning, require_arg, Access, CliResult,
 };
 use super::form::{default_form_alias, parse_field_spec, print_form_definition_saved};
 use super::output::{human_size, output_format_from_matches, print_records, OutputFormat};
@@ -10,8 +9,8 @@ use super::session::{default_matches, replace_default_after_move};
 use clap::ArgMatches;
 use revault_lockbox_api::vault_integration::VaultOpen;
 use revault_lockbox_api::{
-    lock_path_for, ContactKeyPair, ContactPublicKey, Error, FileLockScope, Lockbox,
-    OwnerSigningKeyPair, OwnerSigningPublicKey, ScopedFileLock, SecretVec,
+    ContactKeyPair, ContactPublicKey, Error, FileLockScope, Lockbox, OwnerSigningKeyPair,
+    OwnerSigningPublicKey, ScopedFileLock, SecretVec,
 };
 use revault_publish_protocol::protocol::Status;
 use revault_publish_protocol::{
@@ -24,8 +23,8 @@ use revault_vault_api::{
     forget_platform_vault_password, format_fingerprint_crockford_96 as format_fingerprint_code,
     format_fingerprint_crockford_96_reading as format_fingerprint_reading,
     format_fingerprint_hex_pairs as format_hex_pairs, import_private_key, import_public_key,
-    local_vault, public_key_fingerprint, restore_default_vault, set_auto_open_scope,
-    validate_vault_record_name, AutoOpenScope, KeyFormat, ProfileGenerationStatus, VaultDirectory,
+    local_vault, public_key_fingerprint, restore_default_vault, set_auto_open_scope, AutoOpenScope,
+    KeyFormat, ProfileGenerationStatus, VaultDirectory,
 };
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -61,8 +60,33 @@ pub(crate) fn run_matches(matches: &ArgMatches, access: &Access) -> CliResult<()
         .subcommand()
         .ok_or_else(|| Error::InvalidInput("missing vault command".to_string()))?;
     match command {
+        "init" if sub.get_flag("machine") => {
+            let vault = super::machine::create()?;
+            ensure_default_private_key(&vault)?;
+            vault.seed_default_form_definitions()?;
+            set_auto_open_scope(AutoOpenScope::Lockboxes)?;
+            println!(
+                "Machine Vault created. Path: {}",
+                default_vault_path()?.display()
+            );
+            Ok(())
+        }
+        "init" if super::machine::configured()? => {
+            if sub.get_flag("overwrite") {
+                return Err(cli_error(
+                    "cannot overwrite a machine Vault. Provision a fresh service directory",
+                ));
+            }
+            if sub.get_flag("verify") {
+                drop(default_vault()?);
+            }
+            println!("Machine Vault: {}", default_vault_path()?.display());
+            Ok(())
+        }
+        "passphrase" | "restore" if super::machine::configured()? => Err(cli_error(
+            "this Vault is machine-bound. Provision a replacement in a new Vault directory",
+        )),
         "init" => init_options(sub.get_flag("overwrite"), sub.get_flag("verify")),
-        "beget" => beget_options(BegetOptions::from_matches(sub)),
         "backup" => backup_options(required_value(sub, "output"), sub.get_flag("overwrite")),
         "restore" => restore_options(required_value(sub, "backup"), sub.get_flag("overwrite")),
         "passphrase" => change_passphrase(&[]),
@@ -71,24 +95,6 @@ pub(crate) fn run_matches(matches: &ArgMatches, access: &Access) -> CliResult<()
         "contacts" => vault_contact_matches(sub, access),
         "lockboxes" => vault_lockbox_matches(sub),
         _ => Err(Error::InvalidInput(format!("unknown vault command: {command}")).into()),
-    }
-}
-
-struct BegetOptions {
-    profile: String,
-    output: Option<String>,
-    contact_name: Option<String>,
-    no_contact: bool,
-}
-
-impl BegetOptions {
-    fn from_matches(matches: &ArgMatches) -> Self {
-        Self {
-            profile: required_value(matches, "profile"),
-            output: optional_value(matches, "output").map(str::to_string),
-            contact_name: optional_value(matches, "contact-name").map(str::to_string),
-            no_contact: matches.get_flag("no-contact"),
-        }
     }
 }
 
@@ -128,6 +134,10 @@ fn vault_profile_matches(matches: &ArgMatches) -> CliResult<()> {
         .subcommand()
         .ok_or_else(|| Error::InvalidInput("missing vault profiles command".to_string()))?;
     match command {
+        "create" if sub.get_flag("fido2") || sub.get_flag("passphrase") => {
+            super::protected::manage(command, sub)
+        }
+        "verify" | "add-spare" | "protect" | "passphrase" => super::protected::manage(command, sub),
         "list" | "ls" => list_profiles_with_format(output_format_from_matches(sub)?),
         "create" if sub.get_flag("password") => {
             let name = optional_value(sub, "name")
@@ -152,7 +162,11 @@ fn vault_profile_matches(matches: &ArgMatches) -> CliResult<()> {
         "rename" => {
             let old = required_value(sub, "old");
             let new = required_value(sub, "new");
-            default_vault()?.rename_profile(&old, &new)?;
+            let vault=default_vault()?;
+            if vault.protected_profile_exists(&old)? {
+                let profile=super::protected::unlock(&vault,&old,sub,&format!("Rename Profile to {new}"),false)?;
+                vault.rename_unlocked_profile(profile,&new)?;
+            } else {vault.rename_profile(&old,&new)?;}
             println!("Profile renamed: {old} -> {new}");
             Ok(())
         }
@@ -163,6 +177,7 @@ fn vault_profile_matches(matches: &ArgMatches) -> CliResult<()> {
             output_format_from_matches(sub)?,
         ),
         "publish" => publish_profile_options(PublishCliOptions::from_publish_matches(sub)?),
+        "backup" if super::machine::configured()?=>Err(cli_error("private Profile backups would bypass machine protection. Export the public key instead")),
         "backup" => profile_backup_options(ProfileBackupArgs::from_matches(sub)),
         "restore" => profile_restore_options(ProfileRestoreArgs::from_matches(sub)),
         "export" => export_public_options(
@@ -170,7 +185,7 @@ fn vault_profile_matches(matches: &ArgMatches) -> CliResult<()> {
             KeyFormat::parse(optional_value(sub, "format").unwrap_or("lockbox"))?,
         ),
         "remove" | "rm" | "delete" => {
-            remove_key_options(optional_value(sub, "name"), sub.get_flag("force"))
+            remove_key_options(sub)
         }
         "rotate" => rotate_key(&optional_string_arg(sub, "name")),
         _ => Err(Error::InvalidInput(format!("unknown vault profiles command: {command}")).into()),
@@ -572,121 +587,6 @@ fn backup_options(output: String, overwrite: bool) -> CliResult<()> {
     Ok(())
 }
 
-fn beget_options(options: BegetOptions) -> CliResult<()> {
-    validate_vault_record_name(&options.profile)?;
-    let contact_name = if options.no_contact {
-        None
-    } else {
-        let name = options
-            .contact_name
-            .as_deref()
-            .unwrap_or(&options.profile)
-            .to_string();
-        validate_vault_record_name(&name)?;
-        Some(name)
-    };
-    let output = PathBuf::from(
-        options
-            .output
-            .unwrap_or_else(|| format!("{}.vault.lbx", options.profile)),
-    );
-    let _output_guard = ScopedFileLock::acquire(&output, FileLockScope::Vault)?;
-    if output.exists() {
-        return Err(Error::AlreadyExists(format!("vault output {}", output.display())).into());
-    }
-
-    let current_vault = if let Some(name) = &contact_name {
-        let vault = default_vault()?;
-        if vault.contact_exists(name)? {
-            return Err(cli_error(format!(
-                "Contact already exists: {name}\n\nChoose another contact name:\n  lbx vault beget {} --contact-name <NAME>\n\nOr create the vault without registering a contact:\n  lbx vault beget {} --no-contact",
-                options.profile, options.profile
-            )));
-        }
-        Some(vault)
-    } else {
-        None
-    };
-
-    let password = read_new_secondary_vault_password("vault beget")?;
-    let keypair = ContactKeyPair::generate()?;
-    let public_key = keypair.public_key();
-    let temp = beget_temp_path(&output);
-    cleanup_beget_artifacts(&temp);
-
-    let create_result = (|| -> CliResult<()> {
-        let vault = VaultDirectory::create_file(&temp, &password)?;
-        vault.store_private_key(&options.profile, &keypair)?;
-        drop(vault);
-        if let (Some(vault), Some(name)) = (&current_vault, &contact_name) {
-            vault.store_contact(name, &public_key)?;
-        }
-        if output.exists() {
-            if let (Some(vault), Some(name)) = (&current_vault, &contact_name) {
-                let _ = vault.delete_contact(name);
-            }
-            return Err(Error::AlreadyExists(format!("vault output {}", output.display())).into());
-        }
-        if let Err(err) = fs::rename(&temp, &output) {
-            if let (Some(vault), Some(name)) = (&current_vault, &contact_name) {
-                let _ = vault.delete_contact(name);
-            }
-            return Err(err.into());
-        }
-        Ok(())
-    })();
-    cleanup_beget_artifacts(&temp);
-    create_result?;
-
-    println!("Vault created successfully.");
-    println!();
-    println!("Vault:");
-    println!("  {}", absolute_path(&output)?.display());
-    println!();
-    println!("Profile:");
-    println!("  {}", options.profile);
-    println!();
-    if let Some(name) = contact_name {
-        println!("Contact:");
-        println!("  {name}");
-        println!();
-        println!("Fingerprint:");
-        println!(
-            "  {}",
-            format_fingerprint_code(&public_key_fingerprint(&public_key))
-        );
-        println!();
-        println!("No lockbox access has been granted.");
-        println!();
-        println!("Next:");
-        println!("  lbx access grant <lockbox> contact:{name}");
-    } else {
-        println!("Contact:");
-        println!("  Not created");
-        println!();
-        println!("Export the profile public key when you are ready to register it elsewhere.");
-    }
-    Ok(())
-}
-
-fn beget_temp_path(output: &Path) -> PathBuf {
-    let file_name = output
-        .file_name()
-        .unwrap_or_else(|| std::ffi::OsStr::new("vault"))
-        .to_string_lossy();
-    output.with_file_name(format!(
-        ".{file_name}.beget-{}-{}.tmp",
-        std::process::id(),
-        unix_ms_now()
-    ))
-}
-
-fn cleanup_beget_artifacts(path: &Path) {
-    for path in [path.to_path_buf(), lock_path_for(path)] {
-        let _ = fs::remove_file(path);
-    }
-}
-
 fn absolute_path(path: &std::path::Path) -> CliResult<PathBuf> {
     if let Ok(path) = fs::canonicalize(path) {
         return Ok(path);
@@ -831,6 +731,17 @@ impl ContactImportOptions {
     }
 }
 
+fn profile_public_keys(vault: &VaultDirectory, name: &str) -> CliResult<(Vec<u8>, Vec<u8>)> {
+    if vault.protected_profile_exists(name)? {
+        let info = vault.protected_profile_info(name)?;
+        return Ok((info.contact.to_bytes(), info.signing));
+    }
+    Ok((
+        vault.load_private_key(name)?.public_key().to_bytes(),
+        vault.load_owner_signing_key(name)?.public_key().to_bytes(),
+    ))
+}
+
 fn publish_profile_options(options: PublishCliOptions) -> CliResult<()> {
     let profile = options
         .positionals
@@ -838,12 +749,7 @@ fn publish_profile_options(options: PublishCliOptions) -> CliResult<()> {
         .map(String::as_str)
         .unwrap_or(VaultDirectory::DEFAULT_KEY_NAME);
     let vault = default_vault()?;
-    let keypair = vault.load_private_key(profile)?;
-    let public_key = keypair.public_key().to_bytes();
-    let signing_public_key = vault
-        .load_owner_signing_key(profile)?
-        .public_key()
-        .to_bytes();
+    let (public_key, signing_public_key) = profile_public_keys(&vault, profile)?;
     let now = unix_ms_now();
     let ttl_seconds = options.ttl_seconds.unwrap_or(900);
     let expires_at = now.saturating_add(ttl_seconds as u64 * 1000);
@@ -1588,13 +1494,27 @@ fn owner_signing_key_from_hex_text(text: &str) -> CliResult<OwnerSigningKeyPair>
     Ok(OwnerSigningKeyPair::from_private_key_record(record)?)
 }
 
-fn remove_key_options(name: Option<&str>, force: bool) -> CliResult<()> {
+fn remove_key_options(sub: &ArgMatches) -> CliResult<()> {
+    let name = optional_value(sub, "name");
+    let force = sub.get_flag("force");
     let name = name.unwrap_or(VaultDirectory::DEFAULT_KEY_NAME);
     if !force && !confirm_private_key_removal(name)? {
         println!("Vault profile not removed: {name}");
         return Ok(());
     }
-    default_vault()?.delete_profile(name)?;
+    let vault = default_vault()?;
+    if vault.protected_profile_exists(name)? {
+        let profile = super::protected::unlock(
+            &vault,
+            name,
+            sub,
+            "Delete local Profile and all its unlock methods",
+            false,
+        )?;
+        vault.delete_unlocked_profile(profile)?;
+    } else {
+        vault.delete_profile(name)?;
+    }
     println!("Vault profile removed: {name}");
     Ok(())
 }
@@ -1630,9 +1550,28 @@ fn list_profiles_with_format(format: OutputFormat) -> CliResult<()> {
         } else {
             "key-pair"
         };
-        rows.push(vec![name, email, kind.to_string()]);
+        let protection = if vault.protected_profile_exists(&name)? {
+            let info = vault.protected_profile_info(&name)?;
+            let method = match info.policy {
+                None => "passphrase",
+                Some(revault_vault_api::FidoPolicy::Pin) => "FIDO2 PIN + touch",
+                Some(revault_vault_api::FidoPolicy::Touch) => "FIDO2 touch",
+            };
+            format!(
+                "{method}{}{}",
+                if info.devices.len() == 2 {
+                    ", spare"
+                } else {
+                    ""
+                },
+                if info.recovery { ", recovery" } else { "" }
+            )
+        } else {
+            "Vault".into()
+        };
+        rows.push(vec![name, email, kind.to_owned(), protection]);
     }
-    print_records(&["name", "email", "type"], rows, format)?;
+    print_records(&["name", "email", "type", "protection"], rows, format)?;
     Ok(())
 }
 
@@ -1698,12 +1637,7 @@ fn profile_fingerprint(args: &[String]) -> CliResult<()> {
         .map(String::as_str)
         .unwrap_or(VaultDirectory::DEFAULT_KEY_NAME);
     let vault = default_vault()?;
-    let keypair = vault.load_private_key(profile)?;
-    let public_key = keypair.public_key().to_bytes();
-    let signing_public_key = vault
-        .load_owner_signing_key(profile)?
-        .public_key()
-        .to_bytes();
+    let (public_key, signing_public_key) = profile_public_keys(&vault, profile)?;
     let email = vault.profile_email(profile)?.ok_or_else(|| {
         cli_error(format!(
             "Cannot calculate the publish fingerprint for `{profile}` because it has no email address.\nRun `lockbox vault profiles email {profile} <email>`.\nThen run this command again."
@@ -2193,8 +2127,11 @@ fn write_wrapped_hex(writer: &mut impl Write, bytes: &[u8]) -> io::Result<()> {
 
 fn export_public_options(options: ProfileExportArgs, format: KeyFormat) -> CliResult<()> {
     let vault = default_vault()?;
-    let keypair = vault.load_private_key(&options.name)?;
-    let public_key = keypair.public_key();
+    let public_key = if vault.protected_profile_exists(&options.name)? {
+        vault.protected_profile_info(&options.name)?.contact
+    } else {
+        vault.load_private_key(&options.name)?.public_key()
+    };
     let fingerprint = public_key_fingerprint(&public_key);
     fs::write(
         &options.output_path,

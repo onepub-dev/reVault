@@ -1,23 +1,8 @@
 # CI/CD with reVault
 
-> **Partially superseded draft:** identity creation is now the generic
-> `lbx vault beget` workflow. The `lockbox vault ci open` orchestration described
-> below remains a proposal and is not implemented. References to `ci bootstrap`
-> are retained as design history and should not be treated as CLI documentation.
-
-Create a deployment identity with the same command used for any independent
-vault:
-
-```bash
-LOCKBOX_NEW_VAULT_PASSWORD='<strong passphrase>' \
-  lbx vault beget production --output .revault/ci/production.vault.lbx
-lbx access grant deploy.lbox contact:production
-```
-
-This creates an encrypted, file-backed vault containing the private
-`production` profile. The current vault receives only its public key as the
-`production` contact. Identity creation does not grant access to any lockbox;
-grants remain explicit, orthogonal operations.
+> **Historical proposal.** See the [current deployment guide](../manual/sessions-and-automation/ci-cd.md)
+> for offline public-key exchange and service account provisioning. The
+> `vault ci` commands below are design history and are unavailable in the CLI.
 
 reVault can keep a versioned bundle of deployment secrets beside a project
 without placing the decrypted values in the repository. A CI job receives one

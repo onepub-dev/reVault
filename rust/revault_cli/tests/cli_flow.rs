@@ -256,15 +256,6 @@ fn help_is_grouped_and_commands_have_specific_help() {
     assert!(vault_init_verbose_help.contains("Context:"));
     assert!(vault_init_verbose_help.contains("A new Vault also gets a default Profile."));
 
-    let vault_beget_help = run_output(bin, &["vault", "beget", "--help"]);
-    assert_success(&vault_beget_help);
-    let vault_beget_help = String::from_utf8_lossy(&vault_beget_help.stdout);
-    assert!(vault_beget_help.contains("Usage: lockbox vault beget [OPTIONS] <PROFILE>"));
-    assert!(vault_beget_help.contains("--output <VAULT>"));
-    assert!(vault_beget_help.contains("--contact-name <NAME>"));
-    assert!(vault_beget_help.contains("--no-contact"));
-    assert!(vault_beget_help.contains("Defaults to <PROFILE>.vault.lbx"));
-
     let vault_passphrase_help = run_output(bin, &["vault", "passphrase", "--help"]);
     assert_success(&vault_passphrase_help);
     let vault_passphrase_help = String::from_utf8_lossy(&vault_passphrase_help.stdout);
@@ -273,10 +264,10 @@ fn help_is_grouped_and_commands_have_specific_help() {
     let vault_profile_create_help = run_output(bin, &["vault", "profile", "create", "--help"]);
     assert_success(&vault_profile_create_help);
     let vault_profile_create_help = String::from_utf8_lossy(&vault_profile_create_help.stdout);
-    assert!(vault_profile_create_help.contains("Create one of your profiles."));
+    assert!(vault_profile_create_help.contains("Create an ordinary Profile"));
+    assert!(vault_profile_create_help.contains("lbx vault profiles production create --fido2"));
     assert!(!vault_profile_create_help.contains("creates the `default` profile"));
-    assert!(vault_profile_create_help
-        .contains("lockbox vault profiles export ./laptop.pub --name laptop"));
+    assert!(vault_profile_create_help.contains("lbx vault profiles laptop export ./laptop.pub"));
 
     let removed_profile_term = run_output(bin, &["vault", "identity", "list"]);
     assert!(!removed_profile_term.status.success());
@@ -313,7 +304,7 @@ fn help_is_grouped_and_commands_have_specific_help() {
     assert!(vault_form_help.contains("define"));
     assert!(vault_form_help.contains("list"));
     assert!(!vault_profile_create_help.contains("export-public"));
-    assert!(vault_profile_create_help.contains("lockbox vault profiles create laptop\n"));
+    assert!(vault_profile_create_help.contains("lbx vault profiles laptop create\n"));
     assert!(!vault_profile_create_help.contains("[public-key-output]"));
 
     let vault_profile_create_verbose_help =
@@ -327,7 +318,9 @@ fn help_is_grouped_and_commands_have_specific_help() {
     let vault_profile_help = run_output(bin, &["vault", "profile", "--help"]);
     assert_success(&vault_profile_help);
     let vault_profile_help = String::from_utf8_lossy(&vault_profile_help.stdout);
-    assert!(vault_profile_help.contains("Manage your lockbox open profiles."));
+    assert!(
+        vault_profile_help.contains("Manage Profiles. Place the Profile name before the action.")
+    );
     assert!(!vault_profile_help.contains("has a public key and a private key"));
     assert!(!vault_profile_help.contains("lockbox vault contacts import"));
     assert!(!vault_profile_help.contains("on this machine"));
@@ -352,9 +345,9 @@ fn help_is_grouped_and_commands_have_specific_help() {
     assert_contains_in_order(
         &vault_profile_verbose_help,
         &[
-            "Manage your lockbox open profiles.",
+            "Manage Profiles. Place the Profile name before the action.",
             "Context:",
-            "Usage: lockbox vault profiles",
+            "Usage: lbx vault profiles [NAME] <COMMAND> [OPTIONS]",
         ],
     );
 
@@ -4383,240 +4376,6 @@ fn owner_signed_password_create_requires_explicit_vault_init() {
         &agent_root,
     );
     assert!(lockbox.exists());
-}
-
-#[test]
-fn vault_beget_creates_an_independent_profile_and_local_contact() {
-    let bin = env!("CARGO_BIN_EXE_lockbox");
-    let dir = unique_dir_named("vault-beget");
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
-    }
-    let vault_root = dir.join("vault");
-    let agent_root = dir.join("agent");
-    let current_password = SecretString::try_from_bytes(b"test-vault-password".to_vec()).unwrap();
-    VaultDirectory::open_or_create(&vault_root, &current_password).unwrap();
-
-    let output = Command::new(bin)
-        .current_dir(&dir)
-        .args(["vault", "beget", "production"])
-        .env("LOCKBOX_VAULT_DIR", &vault_root)
-        .env("LOCKBOX_VAULT_PASSWORD", "test-vault-password")
-        .env("LOCKBOX_NEW_VAULT_PASSWORD", "production-vault-password")
-        .env("LOCKBOX_SESSION_AGENT_DIR", agent_socket_dir(&agent_root))
-        .env("LOCKBOX_SESSION_AGENT_LOG", agent_log_path(&agent_root))
-        .test_output()
-        .unwrap();
-    assert_success(&output);
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("Vault created successfully."));
-    assert!(stdout.contains("Profile:\n  production"));
-    assert!(stdout.contains("Contact:\n  production"));
-    assert!(stdout.contains("No lockbox access has been granted."));
-    assert!(stdout.contains("lbx access grant <lockbox> contact:production"));
-
-    let begotten_path = dir.join("production.vault.lbx");
-    assert!(begotten_path.is_file());
-    let begotten_password =
-        SecretString::try_from_bytes(b"production-vault-password".to_vec()).unwrap();
-    let begotten = VaultDirectory::open_file(&begotten_path, &begotten_password).unwrap();
-    assert_eq!(begotten.list_private_keys().unwrap(), vec!["production"]);
-    let public_key = begotten
-        .load_private_key("production")
-        .unwrap()
-        .public_key();
-    begotten.load_owner_signing_key("production").unwrap();
-    drop(begotten);
-
-    let current = VaultDirectory::open_or_create(&vault_root, &current_password).unwrap();
-    assert_eq!(
-        current.load_contact("production").unwrap().to_bytes(),
-        public_key.to_bytes()
-    );
-    assert!(!current.private_key_exists("production").unwrap());
-    // Release the vault lock before the next CLI process opens it.
-    drop(current);
-
-    let collision_path = dir.join("collision.vault.lbx");
-    let collision = Command::new(bin)
-        .current_dir(&dir)
-        .args([
-            "vault",
-            "beget",
-            "production",
-            "--output",
-            collision_path.to_str().unwrap(),
-        ])
-        .env("LOCKBOX_VAULT_DIR", &vault_root)
-        .env("LOCKBOX_VAULT_PASSWORD", "test-vault-password")
-        .env("LOCKBOX_NEW_VAULT_PASSWORD", "another-production-password")
-        .env("LOCKBOX_SESSION_AGENT_DIR", agent_socket_dir(&agent_root))
-        .test_output()
-        .unwrap();
-    assert!(!collision.status.success());
-    assert!(
-        String::from_utf8_lossy(&collision.stderr).contains("Contact already exists: production")
-    );
-    assert!(!collision_path.exists());
-}
-
-#[test]
-fn vault_beget_supports_custom_output_contact_and_no_contact() {
-    let bin = env!("CARGO_BIN_EXE_lockbox");
-    let dir = unique_dir_named("vault-beget-options");
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
-    }
-    let vault_root = dir.join("vault");
-    let agent_root = dir.join("agent");
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
-    let custom_path = dir.join("nested").join("runner.vault.lbx");
-
-    let custom = Command::new(bin)
-        .args([
-            "vault",
-            "beget",
-            "production",
-            "--output",
-            custom_path.to_str().unwrap(),
-            "--contact-name",
-            "ci-production",
-        ])
-        .env("LOCKBOX_VAULT_DIR", &vault_root)
-        .env("LOCKBOX_VAULT_PASSWORD", "test-vault-password")
-        .env("LOCKBOX_NEW_VAULT_PASSWORD", "custom-vault-password")
-        .env("LOCKBOX_SESSION_AGENT_DIR", agent_socket_dir(&agent_root))
-        .test_output()
-        .unwrap();
-    assert_success(&custom);
-    assert!(custom_path.is_file());
-    let contacts = run_output_without_content_key(
-        bin,
-        &["vault", "contact", "list", "--format", "json"],
-        &vault_root,
-        &agent_root,
-    );
-    assert_success(&contacts);
-    let contacts = String::from_utf8(contacts.stdout)
-        .unwrap()
-        .lines()
-        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
-        .collect::<Vec<_>>();
-    assert!(contacts.iter().any(|row| row["name"] == "ci-production"));
-    assert!(!contacts.iter().any(|row| row["name"] == "production"));
-
-    let no_contact_root = dir.join("missing-current-vault");
-    let no_contact_path = dir.join("isolated.vault.lbx");
-    let no_contact = Command::new(bin)
-        .args([
-            "vault",
-            "beget",
-            "isolated",
-            "--output",
-            no_contact_path.to_str().unwrap(),
-            "--no-contact",
-        ])
-        .env("LOCKBOX_VAULT_DIR", &no_contact_root)
-        .env("LOCKBOX_NEW_VAULT_PASSWORD", "isolated-vault-password")
-        .env(
-            "LOCKBOX_SESSION_AGENT_DIR",
-            agent_socket_dir(&dir.join("isolated-agent")),
-        )
-        .test_output()
-        .unwrap();
-    assert_success(&no_contact);
-    assert!(no_contact_path.is_file());
-    assert!(!no_contact_root.exists());
-    assert!(String::from_utf8_lossy(&no_contact.stdout).contains("Contact:\n  Not created"));
-
-    for (source, profile, password) in [
-        (&custom_path, "production", "custom-vault-password"),
-        (&no_contact_path, "isolated", "isolated-vault-password"),
-    ] {
-        // The public CLI selects a Vault directory, not an arbitrary Vault filename.
-        // Install an unchanged copy at its documented local filename; all content
-        // inspection and public-key export below use separate public CLI commands.
-        let installed = dir.join(format!("reopened-{profile}"));
-        assert!(!installed.exists());
-        fs::create_dir(&installed).unwrap();
-        let original = fs::read(source).unwrap();
-        let installed_file = installed.join("local-vault.lbox");
-        assert!(!installed_file.exists());
-        fs::copy(source, &installed_file).unwrap();
-        assert_eq!(fs::read(&installed_file).unwrap(), original);
-        let reopened_agent = dir.join(format!("reopened-agent-{profile}"));
-        let list = run_output_without_content_key_with_env(
-            bin,
-            &["vault", "profile", "list", "--format", "json"],
-            &installed,
-            &reopened_agent,
-            "LOCKBOX_VAULT_PASSWORD",
-            password,
-        );
-        assert_success(&list);
-        let rows = String::from_utf8(list.stdout)
-            .unwrap()
-            .lines()
-            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
-            .collect::<Vec<_>>();
-        assert!(rows.iter().any(|row| row["name"] == profile));
-        let mut exports = Vec::new();
-        for index in 0..2 {
-            let output = dir.join(format!("{profile}-{index}.public.pem"));
-            assert!(!output.exists());
-            let exported = run_output_without_content_key_with_env(
-                bin,
-                &[
-                    "vault",
-                    "profile",
-                    "export",
-                    output.to_str().unwrap(),
-                    "--name",
-                    profile,
-                ],
-                &installed,
-                &reopened_agent,
-                "LOCKBOX_VAULT_PASSWORD",
-                password,
-            );
-            assert_success(&exported);
-            exports.push(fs::read(output).unwrap());
-        }
-        assert!(!exports[0].is_empty());
-        assert_eq!(exports[0], exports[1]);
-        assert_eq!(fs::read(source).unwrap(), original);
-    }
-
-    let missing_password_path = dir.join("missing-password.vault.lbx");
-    let missing_password = Command::new(bin)
-        .args([
-            "vault",
-            "beget",
-            "missing-password",
-            "--output",
-            missing_password_path.to_str().unwrap(),
-            "--no-contact",
-        ])
-        .env("LOCKBOX_VAULT_DIR", &no_contact_root)
-        .env_remove("LOCKBOX_NEW_VAULT_PASSWORD")
-        .env(
-            "LOCKBOX_SESSION_AGENT_DIR",
-            agent_socket_dir(&dir.join("isolated-agent")),
-        )
-        .test_output()
-        .unwrap();
-    assert!(!missing_password.status.success());
-    assert!(String::from_utf8_lossy(&missing_password.stderr)
-        .contains("set LOCKBOX_NEW_VAULT_PASSWORD"));
-    assert!(!missing_password_path.exists());
 }
 
 #[test]

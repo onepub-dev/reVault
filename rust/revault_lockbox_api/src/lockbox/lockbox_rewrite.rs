@@ -403,6 +403,7 @@ impl<'a> LockboxRewrite<'a> {
         label
             .strip_prefix("profile:")
             .or_else(|| label.strip_prefix("contact:"))
+            .or_else(|| label.strip_prefix("protected:"))
             .unwrap_or(label)
             .to_string()
     }

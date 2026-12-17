@@ -5,15 +5,29 @@ impl VaultDirectory {
     /// Existing signed exchange transcripts retain their original display names.
     /// All credential moves, metadata and local access labels share one commit.
     pub fn rename_profile(&self, from: &str, to: &str) -> Result<()> {
+        if self.protected_profile_exists(from)? {
+            return Err(Error::InvalidOperation(
+                "unlock the Profile to rename it".into(),
+            ));
+        }
+        self.rename_profile_records(from, to, None)
+    }
+
+    pub(super) fn rename_profile_records(
+        &self,
+        from: &str,
+        to: &str,
+        protected: Option<Vec<u8>>,
+    ) -> Result<()> {
         validate_vault_record_name(from)?;
         validate_vault_record_name(to)?;
-        if !self.profile_exists(from)? {
+        if protected.is_none() && !self.profile_exists(from)? {
             return Err(Error::NotFound(format!("vault profile {from}")));
         }
         if from == to {
             return Ok(());
         }
-        if self.profile_exists(to)? {
+        if self.profile_exists(to)? || self.protected_profile_exists(to)? {
             return Err(Error::AlreadyExists(format!("vault profile {to}")));
         }
         let ambiguous_contact = self.contact_exists(from)?;
@@ -93,7 +107,13 @@ impl VaultDirectory {
                 }
             }
         }
-        lockbox.move_variables(&moves)?;
+        if !moves.is_empty() {
+            lockbox.move_variables(&moves)?;
+        }
+        if let Some(bytes) = protected {
+            lockbox.add_file(&protected_profiles::path(to)?, &bytes, false)?;
+            lockbox.delete(&protected_profiles::path(from)?)?;
+        }
         for (source, destination) in records {
             if lockbox.stat(&source).is_some() {
                 lockbox.rename(&source, &destination)?;

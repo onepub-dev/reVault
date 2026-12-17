@@ -130,6 +130,7 @@ jobs:
         run: >-
           cargo fmt
           -p revault_secure_memory
+          -p revault_authenticator
           -p revault_lockbox_api
           -p revault_cli
           -p revault_vault_api
@@ -178,6 +179,7 @@ jobs:
             cache: secure-apis
             command: |
               cargo test --locked -p "$(cargo pkgid --manifest-path revault_secure_memory/Cargo.toml)"
+              cargo test --locked -p revault_authenticator
               test_api revault_lockbox_api public_api_suite
           - group: secure APIs external-source
             cache: secure-apis-external-source
@@ -291,6 +293,7 @@ jobs:
       - name: Test platform-sensitive APIs
         run: |
           cargo test --locked -p revault_secure_memory
+          cargo test --locked -p revault_authenticator
           cargo test --locked -p revault_vault_api --lib
 
       # The installed Rust package gate runs the complete vault_api suite on

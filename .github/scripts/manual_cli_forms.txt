@@ -24,6 +24,23 @@ vault backup
 vault restore
 vault profiles create
 vault profiles rotate
+vault profiles production create --fido2
+vault profiles production add-spare
+vault profiles production verify --spare
+vault profiles production verify --recover
+vault profiles signing create --fido2 --with-spare
+vault profiles development create --fido2 --touch-only
+vault profiles personal create --passphrase
+vault profiles personal passphrase
+vault profiles personal protect --fido2
+vault profiles production protect --recover --fido2
+vault profiles production export production.pub
+release.lbox create --profile production
+release.lbox add manifest.txt --profile production
+release.lbox cat manifest.txt --profile production
+release.lbox access list --profile production
+release.lbox cat manifest.txt --profile production --spare
+shared.lbox access grant production
 vault contacts receive
 vault lockboxes move
 vault lockboxes doctor
@@ -36,6 +53,14 @@ doctor migrate all --replace
 completion install
 
 # Representative documented option and argument forms.
+vault profiles runner create
+vault profiles runner export runner.pub
+vault contacts import runner ./runner.pub
+production.lbox access grant runner --profile admin
+vault lockboxes remember ./production.lbox
+vault lockboxes list
+production.lbox open
+production.lbox cat probe.txt
 damaged.lbox doctor recover --dry-run --format json
 damaged.lbox doctor recover --output recovered.lbox
 project.lbox add --recursive ./project --to archive/project/
@@ -52,3 +77,13 @@ vault contacts import alice ./alice.pub --fingerprint example --fingerprint-chan
 access refresh --all production --dry-run
 backup.lbox mirrors project create --from ./project --to /projects/project
 backup.lbox mirrors project rules add exclude *.tmp
+vault init --machine
+vault profiles runner publish
+vault profiles runner email operator@example.com
+vault profiles personal rename admin
+vault profiles admin protect --vault
+session access silent
+session access approve
+session access notify
+session access history
+release.lbox cat manifest.txt --spare

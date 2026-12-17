@@ -83,6 +83,7 @@ pub(crate) fn cli_diagnostic(
 }
 
 pub(crate) enum Access {
+    Protected(Box<revault_vault_api::ProtectedProfile>),
     ContentKey(SecretVec),
     PromptPassword,
     CacheOnly,
@@ -108,6 +109,7 @@ pub(crate) fn open_existing_for_migration(
 ) -> CliResult<Lockbox<revault_lockbox_api::ReadOnly>> {
     ensure_lockbox_path_accessible_inner(path, false)?;
     match access {
+        Access::Protected(_) => return Err(cli_error("protected Profiles cannot perform migration")),
         Access::ContentKey(key) => return verify_open_identity(
             path,
             Lockbox::open(Path::new(path), LockboxOpen::ContentKey(key.try_clone()?))?,
@@ -204,6 +206,9 @@ fn open_existing_inner(path: &str, access: &Access) -> CliResult<Lockbox> {
         .format_options
     {
         if options.encryption == revault_lockbox_api::EncryptionMode::None {
+            if matches!(access, Access::Protected(_)) {
+                return Err(cli_error("protected Profiles require encrypted Lockboxes"));
+            }
             return if options.signing == revault_lockbox_api::SigningMode::None {
                 Ok(Lockbox::open_for_write(
                     Path::new(path),
@@ -231,13 +236,24 @@ fn open_existing_inner(path: &str, access: &Access) -> CliResult<Lockbox> {
         }
     }
     let mut lockbox = match access {
+        Access::Protected(profile) => return Ok(profile.open_for_write(path)?),
         Access::ContentKey(key) => {
-            drop(default_vault()?);
-            match Vault::new(NoopStore)
-                .open_lockbox_with(path, LockboxOpen::ContentKey(key.try_clone()?))
-            {
-                Ok(lockbox) => lockbox,
-                Err(err) => return Err(lockbox_open_error(path, err)),
+            let vault = default_vault()?;
+            if super::machine::configured()? {
+                let signer = vault.load_owner_signing_key(VaultDirectory::DEFAULT_KEY_NAME)?;
+                Lockbox::open_for_write(
+                    Path::new(path),
+                    LockboxOpen::ContentKey(key.try_clone()?),
+                    &signer,
+                )?
+            } else {
+                drop(vault);
+                match Vault::new(NoopStore)
+                    .open_lockbox_with(path, LockboxOpen::ContentKey(key.try_clone()?))
+                {
+                    Ok(lockbox) => lockbox,
+                    Err(err) => return Err(lockbox_open_error(path, err)),
+                }
             }
         }
         Access::PromptPassword => {
@@ -245,7 +261,7 @@ fn open_existing_inner(path: &str, access: &Access) -> CliResult<Lockbox> {
                 "password prompting is only used when creating a new lockbox; pass --key or open through the local vault",
             ));
         }
-        Access::CacheOnly => match local_vault().open_lockbox(path) {
+        Access::CacheOnly => match open_cached_for_write(path)? {
             Ok(lockbox) => lockbox,
             Err(Error::VaultUnavailable(message)) if message.contains("no cached content key") => {
                 match auto_open_lockbox(path) {
@@ -277,10 +293,11 @@ fn open_existing_read_only_inner(
     access: &Access,
 ) -> CliResult<Lockbox<revault_lockbox_api::ReadOnly>> {
     ensure_lockbox_path_accessible(path)?;
-    if is_unencrypted(path)? {
+    if !matches!(access, Access::Protected(_)) && is_unencrypted(path)? {
         return Ok(Lockbox::open(Path::new(path), LockboxOpen::Unencrypted)?);
     }
     match access {
+        Access::Protected(profile) => Ok(profile.open(path)?),
         Access::ContentKey(key) => Lockbox::open(
             Path::new(path),
             LockboxOpen::ContentKey(key.try_clone()?),
@@ -313,7 +330,7 @@ fn open_for_reading_inner(
 ) -> CliResult<Lockbox<revault_lockbox_api::ReadOnly>> {
     ensure_lockbox_path_accessible(path)?;
     super::recovery::complete_pending_cleanup_if_available(path, access)?;
-    if is_unencrypted(path)? {
+    if !matches!(access, Access::Protected(_)) && is_unencrypted(path)? {
         return Ok(Lockbox::open(Path::new(path), LockboxOpen::Unencrypted)?);
     }
     match access {
@@ -357,6 +374,27 @@ pub(crate) fn lockbox_open_error(path: &str, error: Error) -> Box<dyn std::error
             format!("Run `lbx doctor migrate lockbox {path} --replace`, or migrate the Vault and all known Lockboxes with `lbx doctor migrate all --replace`.")
         },
     )
+}
+
+// The standard cache path can obtain an ordinary signer from the platform
+// password store. A machine Vault must never place its unlock key there.
+fn open_cached_for_write(path: &str) -> CliResult<revault_lockbox_api::Result<Lockbox>> {
+    use revault_vault_api::ContentKeyStore;
+    if !super::machine::configured()? {
+        return Ok(local_vault().open_lockbox(path));
+    }
+    let id = VaultOpen::read_lockbox_id(Path::new(path))?;
+    let Some(key) = local_vault().store().get_content_key(id)? else {
+        return Ok(Err(Error::VaultUnavailable(format!(
+            "no cached content key for lockbox {id}"
+        ))));
+    };
+    let signer = default_vault()?.load_owner_signing_key(VaultDirectory::DEFAULT_KEY_NAME)?;
+    Ok(Lockbox::open_for_write(
+        Path::new(path),
+        LockboxOpen::ContentKey(key),
+        &signer,
+    ))
 }
 
 fn attach_established_owner_signing_key(lockbox: &mut Lockbox) {
@@ -447,18 +485,24 @@ fn auto_open_lockbox(path: &str) -> Result<Lockbox, AutoOpenLockboxError> {
     if vault_path.exists() {
         check_current_container(&vault_path).map_err(AutoOpenLockboxError::Unavailable)?;
     }
-    let password = match revault_lockbox_api::SecretString::try_from_env("LOCKBOX_VAULT_PASSWORD")
-        .map_err(|err| AutoOpenLockboxError::Unavailable(err.into()))?
+    let password = if let Some(secret) = super::machine::password()
+        .map_err(|e| AutoOpenLockboxError::Unavailable(Error::VaultUnavailable(e.to_string())))?
     {
-        Some(password) => Some(password),
-        None => get_platform_vault_password().map_err(AutoOpenLockboxError::Unavailable)?,
+        Some(secret)
+    } else {
+        match revault_lockbox_api::SecretString::try_from_env("LOCKBOX_VAULT_PASSWORD")
+            .map_err(|err| AutoOpenLockboxError::Unavailable(err.into()))?
+        {
+            Some(password) => Some(password),
+            None => get_platform_vault_password().map_err(AutoOpenLockboxError::Unavailable)?,
+        }
     }
     .ok_or_else(|| {
         AutoOpenLockboxError::Unavailable(Error::VaultUnavailable(
             "Vault passphrase is not stored for Auto Open".to_string(),
         ))
     })?;
-    let vault = VaultDirectory::open_or_create_default(&password)
+    let vault = VaultDirectory::open_file(&vault_path, &password)
         .map_err(AutoOpenLockboxError::Unavailable)?;
     let lockbox_id =
         VaultOpen::read_lockbox_id(Path::new(path)).map_err(AutoOpenLockboxError::Unavailable)?;
@@ -650,10 +694,6 @@ fn read_new_vault_password_with_cancel(cancel_action: &str) -> CliResult<SecretS
 }
 
 pub(crate) fn read_replacement_vault_password() -> CliResult<SecretString> {
-    read_new_secondary_vault_password("passphrase change")
-}
-
-pub(crate) fn read_new_secondary_vault_password(cancel_action: &str) -> CliResult<SecretString> {
     if let Some(password) = SecretString::try_from_env("LOCKBOX_NEW_VAULT_PASSWORD")? {
         validate_new_vault_pass_phrase(&password)?;
         return Ok(password);
@@ -663,7 +703,7 @@ pub(crate) fn read_new_secondary_vault_password(cancel_action: &str) -> CliResul
             "new Vault passphrase is unavailable; set LOCKBOX_NEW_VAULT_PASSWORD",
         ));
     }
-    read_new_vault_password_with_cancel(cancel_action)
+    read_new_vault_password_with_cancel("passphrase change")
 }
 
 fn read_vault_passphrase_mode(cancel_action: &str) -> CliResult<String> {
@@ -774,6 +814,9 @@ pub(super) fn validate_new_password(password: &SecretString, label: &str) -> Cli
 }
 
 pub(crate) fn remember_default_vault_password(password: &SecretString) -> Result<(), Error> {
+    if super::machine::configured().map_err(|e| Error::VaultUnavailable(e.to_string()))? {
+        return Ok(());
+    }
     if !platform_secret_store_disabled()? {
         put_platform_vault_password(password)?;
     }
@@ -790,11 +833,23 @@ pub(crate) fn remember_default_vault_password_with_warning(password: &SecretStri
 }
 
 pub(crate) fn default_vault() -> CliResult<VaultDirectory> {
+    default_vault_inner(!super::PROFILE_INPUT.get() || io::stdin().is_terminal())
+}
+
+pub(super) fn profile_vault() -> CliResult<VaultDirectory> {
+    default_vault_inner(io::stdin().is_terminal())
+}
+
+fn default_vault_inner(allow_prompt: bool) -> CliResult<VaultDirectory> {
     ensure_current_default_vault_format()?;
     if auto_open_scope()? != revault_vault_api::AutoOpenScope::Off {
         // Start before opening the vault so the agent cannot inherit a vault
         // file lock. Failure is non-fatal: CI and agentless use remain valid.
         let _ = revault_vault_api::start();
+    }
+    if let Some(password) = super::machine::password()? {
+        return VaultDirectory::open_file(default_vault_path()?, &password)
+            .map_err(vault_open_error);
     }
     let platform_enabled = !platform_secret_store_disabled()?;
     if let Some(password) = SecretString::try_from_env("LOCKBOX_VAULT_PASSWORD")? {
@@ -814,6 +869,11 @@ pub(crate) fn default_vault() -> CliResult<VaultDirectory> {
         return open_default_vault_with_password(&password);
     }
 
+    if !allow_prompt {
+        return Err(cli_error(
+            "unlock the Vault separately before supplying Profile input",
+        ));
+    }
     let password = prompt_secret("Vault passphrase: ").map_err(|err| Error::Io(err.to_string()))?;
     if platform_enabled {
         // Entering the Vault passphrase explicitly authorizes Auto Open to
@@ -829,6 +889,9 @@ pub(crate) fn default_vault() -> CliResult<VaultDirectory> {
 /// Migration uses this before selecting the historical reader for the source
 /// format.
 pub(crate) fn vault_password_without_open() -> CliResult<SecretString> {
+    if let Some(password) = super::machine::password()? {
+        return Ok(password);
+    }
     if let Some(password) = SecretString::try_from_env("LOCKBOX_VAULT_PASSWORD")? {
         return Ok(password);
     }
@@ -851,7 +914,10 @@ pub(crate) fn open_default_vault_with_password(
     match VaultDirectory::open_or_create_default(password) {
         Ok(vault) => {
             let vault_id = default_vault_path()?.to_string_lossy().into_owned();
-            let _ = revault_vault_api::put_vault_unlock_key(&vault_id, password.try_clone()?, None);
+            if !super::machine::configured()? {
+                let _ =
+                    revault_vault_api::put_vault_unlock_key(&vault_id, password.try_clone()?, None);
+            }
             Ok(vault)
         }
         Err(error) => Err(vault_open_error(error)),
@@ -971,6 +1037,18 @@ pub(crate) fn load_contact_from_vault(
         return Ok(ResolvedContact {
             name: None,
             public_key: import_public_key(&std::fs::read(arg)?)?,
+        });
+    }
+    let selected = arg.strip_prefix("profile:").unwrap_or(arg);
+    if !arg.starts_with("contact:") && vault.protected_profile_exists(selected)? {
+        if selected == arg && vault.contact_exists(arg)? {
+            return Err(cli_error(format!(
+                "ambiguous access target: use profile:{arg} or contact:{arg}"
+            )));
+        }
+        return Ok(ResolvedContact {
+            name: Some(format!("profile:{selected}")),
+            public_key: vault.protected_profile_info(selected)?.contact,
         });
     }
     if let Some(name) = arg.strip_prefix("profile:") {

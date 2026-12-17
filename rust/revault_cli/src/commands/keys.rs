@@ -31,6 +31,9 @@ pub(crate) fn create_matches(matches: &ArgMatches, access: &Access) -> CliResult
     let selected = super::selected_lockbox(super::aliases::TargetPolicy::MustBeMissing)?;
     let path = create_path(&selected)?;
     validate_creation_options(matches)?;
+    if matches!(access, Access::Protected(_)) && configured_creation(matches) {
+        return Err(cli_error("protected creation requires default encryption, signing and compression and a single Profile"));
+    }
     // Explicit invalid input is rejected before touching the destination. A
     // filename-derived name cannot prevent otherwise valid archive creation.
     let name = if let Some(name) = matches.get_one::<String>("alias") {
@@ -65,7 +68,11 @@ pub(crate) fn create_matches(matches: &ArgMatches, access: &Access) -> CliResult
     {
         creation_vault(&mut vault)?;
     }
+    let machine = vault.is_some() && super::machine::configured()?;
     create_without_alias(matches, access, vault.as_ref())?;
+    if machine {
+        eprintln!("Machine Vault: ensure an independently recoverable owner can open this Lockbox before relying on it.");
+    }
     let Some(vault) = vault.as_ref() else {
         eprintln!("Warning: lockbox created, but no alias was created: no unlocked Vault is available. Register an alias later with `lbx vault lockbox alias set`.");
         return Ok(());
@@ -400,6 +407,21 @@ fn create_with_description(
     ensure_new_lockbox_path(&lockbox_path)?;
     println!("Creating lockbox: {}", lockbox_path.display());
     match access {
+        Access::Protected(profile) => {
+            let mut lb = profile.create(&lockbox_path)?;
+            set_initial_description(&mut lb, description)?;
+            mirror_key_directory_with_vault(&lb, &lockbox_path, vault)?;
+            let slot = lb
+                .list_key_slots()
+                .into_iter()
+                .next()
+                .ok_or_else(|| cli_error("missing protected recipient"))?;
+            vault.remember_access_slot_label(
+                lb.lockbox_id(),
+                slot.id,
+                profile.recipient_label(),
+            )?;
+        }
         Access::ContentKey(key) => {
             let signing_key = vault.load_owner_signing_key(VaultDirectory::DEFAULT_KEY_NAME)?;
             let mut lb = Vault::new(NoopStore).create_lockbox_with_signing_key(
@@ -795,6 +817,9 @@ fn list_access_with_format(
 ) -> CliResult<()> {
     let lockbox_path = require_arg(args, 0, "lockbox")?;
     let lb = open_existing(lockbox_path, access)?;
+    if matches!(access, Access::Protected(_)) && lb.list_key_slots().len() > 1 {
+        eprintln!("Warning: additional access slots may allow opening without this Profile.");
+    }
     let owner = lb.owner_inspection()?;
     let owner_fingerprint = owner.fingerprint.unwrap_or_else(|| "-".to_string());
     let owner_signed = if owner.signed { "yes" } else { "no" }.to_string();
@@ -1295,7 +1320,7 @@ fn write_private_key(path: &str, bytes: &SecretVec) -> CliResult<()> {
     Ok(())
 }
 
-fn create_path(path: &str) -> CliResult<PathBuf> {
+pub(super) fn create_path(path: &str) -> CliResult<PathBuf> {
     let mut path = PathBuf::from(path);
     if path.extension().is_none() && !super::command_lockbox_is_reference() {
         path.set_extension("lbox");

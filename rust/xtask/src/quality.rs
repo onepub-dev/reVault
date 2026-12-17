@@ -7,6 +7,7 @@ const REQUIRED_PACKAGE_NAMES: &[&str] = &[
     "revault_secure_memory",
     "revault_lockbox_api",
     "revault_cli",
+    "revault_authenticator",
     "revault_vault_api",
     "revault_migration_format",
     "revault_migrate_v1",

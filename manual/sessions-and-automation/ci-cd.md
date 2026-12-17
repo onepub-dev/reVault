@@ -1,41 +1,84 @@
-# CI/CD
+# CI/CD with reVault
 
-reVault can keep deployment configuration and credentials together in an encrypted Lockbox. The important design choice is separation: development, CI, staging and production should not share one broad credential set.
+Keep each service's private key on the machine that runs it. Give the service its own Vault and only the Lockboxes it needs. A build job that simply copies an encrypted Lockbox into production needs no decryption key.
 
-A practical layout is one Lockbox and one Profile per environment. Give the CI runner access only to the CI Profile and secrets it actually needs. Do not copy a developer's complete Vault onto the runner.
+## Provision a production server
 
-## Prepare access
+Use a public key file offline or the existing key sharing service. The machine and FIDO2 options require the unreleased native CLI. The example uses a Linux service account named `onepub` and a separate desktop administrator. The service and administrator have independent Vaults.
 
-On the runner, initialise its own Vault and Profile:
+### 1. Create the service Profile on the server
 
-```bash
-lbx vault init
-lbx vault profiles create ci
-lbx vault profiles export ./ci.pub --name ci
-lbx vault profiles fingerprint ci
-```
-
-On an administration machine, import that public Profile as a Contact after independently checking its fingerprint, then grant it access:
+Run these commands as the service account. For example, an administrator can use `sudo -u onepub -H -- lbx vault init --machine` for the first command. Use the same account, Vault directory and writable working directory for the remaining commands. Use a new Vault directory for machine protection.
 
 ```bash
-lbx vault contacts import ci-runner ./ci.pub \
-  --fingerprint <fingerprint-code> \
-  --fingerprint-channel deployment-console
-lbx ci.lbox access grant ci-runner
+lbx vault init --machine
+lbx vault profiles runner create
+lbx vault profiles runner export runner.pub
 ```
 
-Transfer the updated Lockbox to the runner through your normal artefact channel.
+Transfer `runner.pub` to the administrator. Keep the `public_key_fingerprint` from the export available for an independent check, for example by calling the operator on a known number. Keep the server Vault on the server.
 
-## Use secrets in a job
+Machine protection applies to the entire Vault. The CLI creates a random credential and verifies hardware access before creating the Vault. It refuses setup if the provider is unavailable. There is no portable recovery password. For a password-based deployment, deliberately choose `lbx vault init` instead and supply the passphrase through your deployment platform.
 
-Prefer retrieving only the value needed by the current step:
+| Platform | Check before deployment |
+| --- | --- |
+| Linux | A TPM 2.0 and a systemd credentials service supporting user-scoped `systemd-creds` with `host+tpm2`. |
+| Windows | A TPM and the Microsoft Platform Crypto Provider accessible to the service account with its user profile loaded. |
+| macOS | A Secure Enclave and access to the data protection Keychain. Check signing, entitlements and availability after reboot before relying on unattended startup. |
+
+For cloud deployments, check the actual instance and virtual TPM configuration. Test startup after reboot, including before interactive sign-in. Treat access to VM snapshots and the virtual TPM as sensitive. The provider binds access to the account and machine. Other programs running as that account may have the same access.
+
+### 2. Verify the public key on the administrator's machine
+
+Import the file and follow the fingerprint prompts. Compare the fingerprint through a separate trusted channel. Stop if it differs. Receiving the file and its fingerprint in the same message provides no independent check.
 
 ```bash
-lbx ci.lbox variables get --secret DEPLOY_TOKEN
+lbx vault contacts import runner ./runner.pub
 ```
 
-Avoid command tracing around secret-handling steps, and do not print the result. reVault deliberately excludes secret variables from `variables export`.
+Alternatively, skip the file transfer and import. Run `lbx vault profiles runner email operator@example.com` and `lbx vault profiles runner publish` on the server. Complete email verification and give the administrator the publish code. On the desktop, run `lbx vault contacts receive <publish-code> runner`. Verify the fingerprint independently before granting access. If the server is unavailable, export the same public key and use the file route.
 
-The runner still needs a way to open its Vault. Supply that through the CI platform's protected secret mechanism or provision the machine's platform credential store. Treat Auto Open on a shared runner with care: any process operating as that account may be able to use it.
+### 3. Protect the desktop copy and grant server access
 
-Rotate runner credentials regularly and immediately after suspected exposure. Revoking a Contact from a Lockbox cannot invalidate a secret the runner has already read.
+{% hint style="info" %}
+The FIDO2 commands below require the unreleased [protected Profiles](../protect-and-share/the-vault/protected-profiles.md) feature. Check the help for `--fido2` first.
+{% endhint %}
+
+For a new production Lockbox, create the owner's Profile on the administrator's desktop. Save the recovery code offline. Use a non-sensitive file named `probe.txt` to verify deployment.
+
+```bash
+lbx vault profiles admin create --fido2
+lbx production.lbox create --profile admin
+lbx production.lbox add probe.txt
+lbx production.lbox access grant runner
+lbx production.lbox access list
+```
+
+Use `contact:runner` if a local Profile also has that name. Check that only the protected owner and the intended server have access. Adding a protected recipient to an older Lockbox leaves existing access routes intact. For an existing deployment, follow the [protected owner guidance](../protect-and-share/the-vault/protected-profiles.md#use-the-profile).
+
+With a standard owner, the offline exchange works the same way. Grant access on the existing Lockbox with `lbx production.lbox access grant runner`. That route does not require FIDO.
+
+### 4. Deploy the encrypted Lockbox
+
+Copy only `production.lbox` through the deployment channel. Keep server login credentials, private keys and production deployment permissions away from untrusted development tools.
+
+### 5. Remember and verify the Lockbox on the server
+
+From the final deployment directory, run these commands under the service account.
+
+```bash
+lbx vault lockboxes remember ./production.lbox
+lbx vault lockboxes list
+lbx production.lbox open
+lbx production.lbox cat probe.txt
+```
+
+Check the remembered path and compare the probe with the original. Remembering records the path and Lockbox ID in the local Vault. It neither grants access nor unlocks the file. Repeat the remember step if the deployed path or Lockbox ID changes.
+
+## Run unattended
+
+The machine Vault unlocks through its provider under the service account. Keep a separate [recovery route](../protect-and-share/the-vault/backup-and-restore.md#recover-a-machine-bound-service) for the administrator and back up the encrypted Lockboxes.
+
+Retrieve only the values the service needs. Avoid command tracing and printing secrets in job logs. Secret variables are excluded from bulk export.
+
+To replace a server, generate its replacement Profile on the new server, verify the new public key, grant access and test the deployment. Then revoke the retired identity and deploy the updated Lockbox. Rotate any secrets the retired machine may have disclosed.

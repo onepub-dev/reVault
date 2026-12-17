@@ -112,10 +112,11 @@ pub use vault::{local_vault, LocalVault, Vault};
 pub use vault_directory::{
     backup_default_vault, default_vault_dir, default_vault_path, derive_lockbox_alias_name,
     normalize_lockbox_alias_name, normalize_lockbox_alias_prefix, restore_default_vault,
-    validate_vault_record_name, AccessSlotLabel, ContactRestoration, KnownLockbox, LockboxAlias,
-    MigrationProfileRecord, MigrationVault, ProfileGeneration, ProfileGenerationStatus,
-    ProfileHistory, ReadOnlyVaultDirectory, RestorationContact, RestorationReceipt, StoredContact,
-    VaultBackupManifest, VaultDirectory, CURRENT_VAULT_STRUCTURE_VERSION,
+    validate_vault_record_name, AccessSlotLabel, ContactRestoration, FidoCredential, FidoPolicy,
+    KnownLockbox, LockboxAlias, MigrationProfileRecord, MigrationVault, ProfileEnrollment,
+    ProfileGeneration, ProfileGenerationStatus, ProfileHistory, ProtectedProfile,
+    ProtectedProfileInfo, ReadOnlyVaultDirectory, RestorationContact, RestorationReceipt,
+    StoredContact, VaultBackupManifest, VaultDirectory, CURRENT_VAULT_STRUCTURE_VERSION,
 };
 
 /// Returns the platform-specific directory used for Session Agent state.
