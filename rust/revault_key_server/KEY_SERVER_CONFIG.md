@@ -14,7 +14,7 @@ Default path:
 When installed with:
 
 ```bash
-sudo revault_key_server install
+revault_key_server install
 ```
 
 the installer creates the config file if it does not already exist. Use
@@ -203,9 +203,13 @@ verification_email_rate_limit_per_hour = 5
 verification_email_ip_rate_limit_per_hour = 0
 ```
 
-Publish requests queue verification email work on a bounded background worker.
-A full or unavailable queue causes the publish request to fail fast; SMTP
-delivery failures after queuing are logged.
+Run `sudo revault_key_server doctor` to connect to the relay, authenticate
+when configured and issue SMTP NOOP without sending a message.
+Publication waits for relay acceptance. The queue and send share a deadline
+of eight seconds or `smtp_timeout_seconds`, whichever is shorter. This leaves
+time for the client to receive a failure before its HTTP timeout. A rejected
+or timed-out send invalidates the publication. A late email can therefore
+contain an unusable link. Relay acceptance does not guarantee inbox delivery.
 
 For clustered deployments, the topology deterministically assigns each
 normalized publisher email address to one primary server plus one backup server.
@@ -215,7 +219,8 @@ attempts to other servers are rejected as rate limited, which prevents an
 attacker from multiplying the per-email limit by calling every public server.
 
 Topology-aware clients fail over verification-email publishes only to that one
-backup server, and only when the primary is unavailable. If both are unavailable,
+backup server, and only when the primary is unavailable. An explicit email
+send failure stops the attempt to avoid duplicate messages. If both are unavailable,
 the client reports that the verification email service is temporarily
 unavailable and asks the publisher to try again shortly.
 

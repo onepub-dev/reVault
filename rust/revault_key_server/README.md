@@ -55,17 +55,33 @@ Production operation requires the separate commercial license described in
 
 Install from crates.io:
 
+Use the same commands for a fresh installation or an upgrade. Run both as
+your normal user with Cargo's bin directory first on your `PATH`.
+
 ```bash
 cargo install revault_key_server
-sudo revault_key_server install
+revault_key_server install
 ```
+
+On Linux, `install` runs the same executable through `sudo` when needed,
+then runs `doctor` automatically. If your shell finds an older system copy
+first, run `~/.cargo/bin/revault_key_server install` for Cargo's default path.
+
+If the service is running, an interactive install asks before changing files
+and restarting it. Press Enter to cancel. With non-interactive input, install
+restarts the service automatically.
+
+After editing `/etc/revault/key-server.toml`, run `sudo revault_key_server doctor`
+to check the settings on disk. It warns if the file is newer than the running
+process. Apply the changes with `sudo systemctl restart revault_key_server`
+and run `doctor` again.
 
 Or build and install from this repository:
 
 ```bash
 cd rust
 cargo build -p revault_key_server --release
-sudo ./target/release/revault_key_server install
+./target/release/revault_key_server install
 ```
 
 Installation creates:
@@ -75,7 +91,9 @@ Installation creates:
 - configuration: `/etc/revault/key-server.toml`
 - state: `/var/lib/revault-key-server`
 - cache: `/var/cache/revault-key-server`
-- logs: `/var/log/revault-key-server`
+
+Follow startup messages, errors and runtime events in the systemd journal
+with `sudo journalctl -u revault_key_server -f`.
 
 The installer preserves an existing configuration. Use `--force-config` only
 when you deliberately want to replace it with the bootstrap template.
@@ -202,7 +220,9 @@ sudo journalctl -u revault_key_server -n 100 --no-pager
 
 Run `doctor` after every configuration or deployment change. It validates the
 configuration and reports service, state-directory, topology, and SMTP
-readiness. Then verify `/v1/topology` on every public member as described in
+readiness. It connects to the configured SMTP relay and checks authentication
+without sending an email. A failed probe also fails installation verification,
+even if the service itself is running. Then verify `/v1/topology` on every public member as described in
 [Troubleshooting](TROUBLESHOOTING.md).
 
 To remove only the service and installed binary:

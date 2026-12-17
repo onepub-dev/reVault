@@ -132,10 +132,15 @@ not safe under dual authority.
 
 ## Verification email is not delivered
 
-`doctor` must report `SMTP complete: YES`. Confirm `smtp_host`, `smtp_port`,
-`smtp_username`, `smtp_password`, `smtp_from`, and `smtp_tls` in the protected
-configuration file. Then inspect the journal for connection, authentication,
-TLS, queue, and provider rejection errors.
+Run `sudo revault_key_server doctor`. It connects to the configured relay
+and issues NOOP without sending mail. For authenticated relays, look for
+`SMTP authentication: OK`. If the check was skipped, configure a host and
+sender. For SMTP 535, check the username and password or app password in
+the protected configuration. Restart the service after changing credentials.
+
+For message rejection, inspect `sudo journalctl -u revault_key_server -p err`.
+A successful login does not guarantee the relay will accept a particular
+sender or recipient. A failed publish needs a fresh attempt after the fix.
 
 The server distinguishes a queue/send outage from rate limiting. Repeatedly
 retrying can create or extend abuse blocks, so fix SMTP connectivity or provider

@@ -1,5 +1,7 @@
 # reVault
 
+<figure><img src=".gitbook/assets/revault.png" alt="reVault" width="320"><figcaption></figcaption></figure>
+
 reVault is a modern archive format. A reVault archive is called a **Lockbox**. Each Lockbox is compressed, encrypted and signed.
 
 The core engine is written in Rust and is designed to be fast, recoverable and economical with memory. You can use it through the [CLI](get-started/cli-tooling/) or from one of the supported [language bindings](develop-with-revault/apis/revault-api.md).

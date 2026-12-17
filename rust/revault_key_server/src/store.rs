@@ -10,9 +10,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::server_log::log_server_event;
 use getrandom::fill as getrandom;
-use lettre::message::{Mailbox, SinglePart};
-use lettre::transport::smtp::authentication::Credentials;
-use lettre::{Message, SmtpTransport, Transport as MailTransport};
 use sha2::{Digest, Sha256};
 
 use revault_publish_protocol::client::{HttpTransport, Transport};
@@ -50,6 +47,8 @@ const TOPOLOGY_HEARTBEAT_INTERVAL_MS: u64 = 30_000;
 const DEFAULT_TOPOLOGY_STALE_MS: u64 = 90_000;
 const DEFAULT_SMTP_TIMEOUT_SECONDS: u64 = 30;
 const EMAIL_QUEUE_CAPACITY: usize = 256;
+// Leave time to return a protocol error before the client's 10s HTTP timeout.
+const EMAIL_ACK_TIMEOUT: Duration = Duration::from_secs(8);
 const STATUS_CACHE_TTL: Duration = Duration::from_secs(1);
 const VERIFICATION_ABUSE_BLOCK_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -413,11 +412,13 @@ pub struct ReceivedPublish {
     pub email_verification: Option<protocol::EmailVerification>,
 }
 
-#[derive(Clone, Debug)]
 struct VerificationEmailJob {
     email: String,
+    verification_url: String,
     subject: String,
     body: String,
+    deadline: Instant,
+    result: mpsc::Sender<Result<(), String>>,
 }
 
 struct StatusCache {
@@ -455,21 +456,28 @@ fn spawn_verification_email_worker(
     config: &ServerConfig,
 ) -> Option<mpsc::SyncSender<VerificationEmailJob>> {
     config.smtp_host.as_ref()?;
-    let config = config.clone();
+    let timeout = config.smtp_timeout;
+    let mut config = config.clone();
     let (tx, rx) = mpsc::sync_channel::<VerificationEmailJob>(EMAIL_QUEUE_CAPACITY);
     thread::Builder::new()
         .name("publish-email".to_string())
         .stack_size(256 * 1024)
         .spawn(move || {
             for job in rx {
-                if let Err(err) = PublishStore::send_verification_email_smtp(
+                let remaining = job.deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    let _ = job.result.send(Err("SMTP queue deadline exceeded.".into()));
+                    continue;
+                }
+                config.smtp_timeout = timeout.min(remaining);
+                let result = crate::smtp::send(
                     &config,
                     &job.email,
-                    &job.subject,
-                    &job.body,
-                ) {
-                    log_server_event(format!("verification email send failed: {err}"));
-                }
+                    job.subject,
+                    job.body,
+                    &job.verification_url,
+                );
+                let _ = job.result.send(result);
             }
         })
         .ok()?;
@@ -1136,11 +1144,20 @@ impl PublishStore {
             max_receives,
             receives: 0,
         });
-        let verification_url = self.create_verification(
+        // SMTP may block. Release both shard locks before waiting or rolling back.
+        drop(file);
+        drop(index);
+        let verification_url = match self.create_verification(
             &publish_code,
             &verification_email,
             verification_expires_at_ms,
-        )?;
+        ) {
+            Ok(url) => url,
+            Err(error) => {
+                self.delete(&publish_code, &delete_token)?;
+                return Err(error);
+            }
+        };
         Ok(CreatedPublish {
             publish_code,
             delete_token,
@@ -1450,89 +1467,43 @@ impl PublishStore {
             publish_code,
             verification_url,
         );
-        if let Some(tx) = &self.email_tx {
-            return tx
-                .try_send(VerificationEmailJob {
-                    email: email.to_string(),
-                    subject,
-                    body,
-                })
-                .map_err(|err| match err {
-                    mpsc::TrySendError::Full(_) => StoreError::RateLimited,
-                    mpsc::TrySendError::Disconnected(_) => {
-                        StoreError::Config("could not send verification email".to_string())
-                    }
-                });
-        }
-        if self.config.developer_mode {
+        if self.config.developer_mode && self.config.smtp_host.is_none() {
             return Ok(());
         }
-        Err(StoreError::Config(
-            "could not send verification email".to_string(),
-        ))
-    }
-
-    fn send_verification_email_smtp(
-        config: &ServerConfig,
-        email: &str,
-        subject: &str,
-        body: &str,
-    ) -> Result<(), StoreError> {
-        let host = config
-            .smtp_host
-            .as_deref()
-            .ok_or_else(|| StoreError::Config("could not send verification email".to_string()))?;
-        let from = config
-            .smtp_from
-            .as_deref()
-            .or(config.smtp_username.as_deref())
-            .ok_or_else(|| StoreError::Config("could not send verification email".to_string()))?;
-        let message = Message::builder()
-            .from(from.parse::<Mailbox>().map_err(|err| {
-                log_server_event(format!("verification email sender address failed: {err}"));
-                StoreError::Config("could not send verification email".to_string())
-            })?)
-            .to(email.parse::<Mailbox>().map_err(|err| {
-                StoreError::PayloadInvalid(format!(
-                    "verification email is not a valid email address: {err}"
-                ))
-            })?)
-            .subject(subject)
-            .singlepart(SinglePart::plain(body.to_string()))
-            .map_err(|err| {
-                log_server_event(format!("verification email build failed: {err}"));
-                StoreError::Config("could not send verification email".to_string())
+        let result = (|| -> Result<(), String> {
+            let tx = self
+                .email_tx
+                .as_ref()
+                .ok_or("Check smtp_host and the email worker.")?;
+            let (result, ack) = mpsc::channel();
+            let timeout = self.config.smtp_timeout.min(EMAIL_ACK_TIMEOUT);
+            tx.try_send(VerificationEmailJob {
+                email: email.to_string(),
+                verification_url: verification_url.to_owned(),
+                subject,
+                body,
+                deadline: Instant::now() + timeout,
+                result,
+            })
+            .map_err(|err| match err {
+                mpsc::TrySendError::Full(_) => "SMTP queue full. Check relay latency.",
+                mpsc::TrySendError::Disconnected(_) => {
+                    "SMTP worker stopped. Restart the key server."
+                }
             })?;
-        // lettre only supports a process-wide provider. The executable installs
-        // rind at startup; embedded callers must select their own provider.
-        if !matches!(config.smtp_tls, SmtpTlsMode::None)
-            && futures_rustls::rustls::crypto::CryptoProvider::get_default().is_none()
-        {
-            return Err(StoreError::Config(
-                "SMTP TLS requires an installed rustls crypto provider".to_string(),
-            ));
-        }
-        let mut builder = match config.smtp_tls {
-            SmtpTlsMode::StartTls => SmtpTransport::starttls_relay(host).map_err(|err| {
-                log_server_event(format!("smtp setup failed: {err}"));
-                StoreError::Config("could not send verification email".to_string())
-            })?,
-            SmtpTlsMode::Tls => SmtpTransport::relay(host).map_err(|err| {
-                log_server_event(format!("smtp setup failed: {err}"));
-                StoreError::Config("could not send verification email".to_string())
-            })?,
-            SmtpTlsMode::None => SmtpTransport::builder_dangerous(host),
-        }
-        .port(config.smtp_port)
-        .timeout(Some(config.smtp_timeout));
-        if let (Some(username), Some(password)) = (&config.smtp_username, &config.smtp_password) {
-            builder = builder.credentials(Credentials::new(username.clone(), password.clone()));
-        }
-        builder.build().send(&message).map_err(|err| {
-            log_server_event(format!("verification email send failed: {err}"));
+            ack.recv_timeout(timeout).map_err(|err| match err {
+                mpsc::RecvTimeoutError::Timeout => {
+                    "SMTP acceptance timed out. Check relay latency and smtp_timeout_seconds."
+                }
+                mpsc::RecvTimeoutError::Disconnected => {
+                    "SMTP worker stopped. Restart the key server."
+                }
+            })?
+        })();
+        result.map_err(|reason| {
+            crate::server_log::log_server_error(format!("Verification email failed: {reason}"));
             StoreError::Config("could not send verification email".to_string())
-        })?;
-        Ok(())
+        })
     }
 
     /// Returns the receive.
@@ -1638,7 +1609,7 @@ impl PublishStore {
             Ok(email) => VerificationPage {
                 success: true,
                 title: "Email verified".to_string(),
-                message: "This email address is now attached to the pending reVault key publish. The contact still needs a second independent verification channel before fully trusting the key.".to_string(),
+                message: "You’ve confirmed access to this inbox. The recipient still needs to check that the public key belongs to you.".to_string(),
                 email: Some(email),
             },
             Err(message) => VerificationPage {

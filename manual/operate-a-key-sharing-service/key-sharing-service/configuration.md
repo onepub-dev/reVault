@@ -10,11 +10,26 @@ Production operation requires a separate commercial licence.
 
 ## Install the service
 
+Use the same commands for a fresh installation or an upgrade. Run both as
+your normal user with Cargo's bin directory first on your `PATH`.
+
 ```bash
 cargo install revault_key_server
-sudo revault_key_server install
-sudo revault_key_server doctor
+revault_key_server install
 ```
+
+On Linux, `install` runs the same executable through `sudo` when needed,
+then runs `doctor` automatically. If your shell finds an older system copy
+first, run `~/.cargo/bin/revault_key_server install` for Cargo's default path.
+
+If the service is running, an interactive install asks before changing files
+and restarting it. Press Enter to cancel. With non-interactive input, install
+restarts the service automatically.
+
+After editing `/etc/revault/key-server.toml`, run `sudo revault_key_server doctor`
+to check the settings on disk. It warns if the file is newer than the running
+process. Apply the changes with `sudo systemctl restart revault_key_server`
+and run `doctor` again.
 
 The Linux installer creates:
 
@@ -23,10 +38,15 @@ The Linux installer creates:
 | Executable    | `/usr/local/bin/revault_key_server`              |
 | Configuration | `/etc/revault/key-server.toml`                   |
 | State         | `/var/lib/revault-key-server`                    |
-| Log           | `/var/log/revault-key-server/server.log`         |
+| Log | systemd journal (`sudo journalctl -u revault_key_server`) |
 | systemd unit  | `/etc/systemd/system/revault_key_server.service` |
 
 `install` preserves an existing configuration. `install --force-config` deliberately replaces it with the bootstrap template.
+
+The installed service sends startup messages, errors and runtime events to the
+systemd journal. Run `sudo journalctl -u revault_key_server -f` on the server
+to follow them in server-local time. Reinstalling updates the unit and leaves
+any previous log file on disk.
 
 {% hint style="danger" %}
 Keep the configuration readable only by the service account and administrators. It may contain SMTP, topology and replication credentials.
@@ -153,6 +173,16 @@ Keep `server_id` stable when replacing a machine. Set `origin_epoch` to a stable
 | `rate_limit_burst`            | `40`    | Per-IP burst capacity.                       |
 
 Email settings are `smtp_host`, `smtp_port`, `smtp_username`, `smtp_password`, `smtp_from`, `smtp_tls` and `smtp_timeout_seconds`. Valid TLS modes are `starttls`, `tls` and `none`; do not use `none` across an untrusted network.
+
+Run `sudo revault_key_server doctor` to check the SMTP connection and any
+configured login without sending email. A failed connection or login makes
+the check fail. A missing host or sender skips the check and leaves email
+verification unavailable.
+
+Publication waits up to eight seconds, or the configured timeout if shorter,
+for the relay to accept the verification email. Acceptance does not guarantee
+inbox delivery. If the relay rejects the message, check the service journal,
+correct the configuration and restart the service before publishing again.
 
 The subject and body support `{email}`, `{publish_code}` and `{verification_url}`. Configure them with `verification_email_subject` and `verification_email_template`. The per-address and per-IP hourly controls are `verification_email_rate_limit_per_hour` and `verification_email_ip_rate_limit_per_hour`; `0` disables the corresponding limit.
 

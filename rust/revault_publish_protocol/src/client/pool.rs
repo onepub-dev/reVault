@@ -557,6 +557,9 @@ fn verification_owner_unreachable() -> ClientError {
 }
 
 fn retry_verification_email_backup_error(err: &ClientError) -> bool {
+    if super::helpers::verification_send_failed(err) {
+        return false;
+    }
     matches!(
         err,
         ClientError::Io(_)
@@ -569,6 +572,9 @@ fn retry_verification_email_backup_error(err: &ClientError) -> bool {
 }
 
 fn verification_owner_publish_error(err: ClientError) -> ClientError {
+    if super::helpers::verification_send_failed(&err) {
+        return err;
+    }
     match err {
         ClientError::Io(_) | ClientError::Http(_) => verification_owner_unreachable(),
         ClientError::Server {
@@ -634,6 +640,29 @@ mod tests {
                 .clone()
                 .map_err(|err| ClientError::Http(err.to_string()))
         }
+    }
+
+    #[test]
+    fn explicit_smtp_failure_reaches_publisher_without_repeating_delivery() {
+        let message = "could not send verification email";
+        let server = MockTransport::success(protocol::encode_error(
+            Operation::Publish,
+            Status::StoreUnavailable,
+            message,
+        ));
+        let pool = topology_pool(two_server_topology(), server.clone(), server.clone(), None);
+        let result = pool.publish_payload_with_email(
+            900,
+            1,
+            &payload::encode_contact_publish(
+                "runner", b"public", b"signing", &[1; 32], &[2; 24], 1, 2,
+            ),
+            Some("alice@example.test"),
+        );
+        assert!(matches!(result, Err(ClientError::Server {
+            status: Status::StoreUnavailable, message: actual,
+        }) if actual == message));
+        assert_eq!(server.calls(), 1);
     }
 
     #[test]

@@ -2,6 +2,8 @@
 
 //! Storage and HTTP services for the reVault publish key server.
 
+const LOGO: &[u8] = include_bytes!("../assets/revault.png");
+
 mod acme_native;
 
 /// Persistent, bounded reciprocal invitation storage.
@@ -12,6 +14,8 @@ pub mod install;
 pub mod server;
 /// Represents server log.
 pub mod server_log;
+/// Verification mail transport and operator diagnostics.
+pub mod smtp;
 /// Represents store.
 pub mod store;
 /// Native HTTPS and automatic Let's Encrypt certificate management.

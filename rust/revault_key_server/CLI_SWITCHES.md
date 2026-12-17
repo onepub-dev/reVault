@@ -16,8 +16,7 @@ cargo build -p revault_key_server --release
 Run as a system service:
 
 ```bash
-sudo ./target/release/revault_key_server install
-sudo ./target/release/revault_key_server doctor
+./target/release/revault_key_server install
 ```
 
 Useful one-off flags:
@@ -130,7 +129,7 @@ topology members and routes use TOML arrays of tables.
 | `smtp_password` | string | none | SMTP password or Gmail app password. |
 | `smtp_from` | email | none | Sender address. Defaults to `smtp_username` when empty. |
 | `smtp_tls` | string | `starttls` | `starttls`, `tls`, or `none`. |
-| `smtp_timeout_seconds` | integer | `30` | SMTP send timeout used by the bounded background email worker. |
+| `smtp_timeout_seconds` | integer | `30` | SMTP transport timeout in seconds. Publication waits at most eight seconds including queue time. |
 | `verification_email_subject` | string | `Verify your reVault publish` | Subject template. Supports `{email}`, `{publish_code}`, and `{verification_url}`. |
 | `verification_email_template` | string | built-in text | Plain text body template. Supports `{email}`, `{publish_code}`, and `{verification_url}`. |
 | `verification_email_rate_limit_per_hour` | integer | `5` | Per-email verification email rate limit per hour on the deterministic primary and backup servers. |
@@ -139,6 +138,10 @@ topology members and routes use TOML arrays of tables.
 ## `install`, `uninstall`, `start`, `stop`, `doctor`
 
 ### `install [--force-config]`
+
+On Linux, run this command as your normal user. The installer invokes
+`sudo` with its absolute path when needed and runs `doctor` after restarting
+the service. Running as root skips the elevation step.
 
 - `--force-config`  
   Re-write `/etc/revault/key-server.toml` during install even when it already exists.
@@ -149,12 +152,14 @@ topology members and routes use TOML arrays of tables.
   Remove persisted data/cache/config paths on uninstall:
   - `/var/lib/revault-key-server`
   - `/var/cache/revault-key-server`
-  - `/var/log/revault-key-server`
   - `/etc/revault/key-server.toml`
 
 ### `start`, `stop`, and `doctor`
 
 - `start` and `stop` control the system service. `doctor` prints a human-readable service, configuration, storage, topology, SMTP, and startup diagnostic report.
+- When a relay and sender are configured, `doctor` connects, authenticates
+  if credentials are set, and sends NOOP. A failed probe returns a nonzero
+  exit status. Installation runs the same check after restarting the service.
 
 ## `resync-peer`
 

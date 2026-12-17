@@ -18,6 +18,138 @@ use revault_publish_protocol::{
 const REPLICATION_TOKEN: &str = "integration-replication-token";
 
 #[test]
+#[ignore = "requires local TCP sockets"]
+fn service_profile_relay_between_independent_vaults() {
+    service_profile_relay(false);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires local TCP sockets, user-scoped systemd credentials and a TPM"]
+fn machine_service_profile_relay_between_independent_vaults() {
+    service_profile_relay(true);
+}
+
+fn service_profile_relay(machine: bool) {
+    let root = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let relay = RunningServer::start(
+        listener,
+        ServerConfig {
+            state_dir: root.path().join("relay"),
+            bind_addr: addr.to_string(),
+            public_url: Some(publish_url(addr)),
+            developer_mode: true,
+            ..ServerConfig::default()
+        },
+    );
+    let url = relay.publish_url();
+    let service = root.path().join("service");
+    let owner = root.path().join("owner");
+    let _service_guard = common::TestAgentGuard::new(&root.path().join("sa"), Some(&service));
+    let _owner_guard = common::TestAgentGuard::new(&root.path().join("oa"), Some(&owner));
+    let run = |runner: bool, args: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_lbx"));
+        cmd.current_dir(root.path())
+            .args(args)
+            .env_remove("LOCKBOX_KEY")
+            .env_remove("LOCKBOX_PASSWORD")
+            .env_remove("LOCKBOX_VAULT_PASSWORD")
+            .env("LOCKBOX_AGENT_PREVENT_SLEEP", "false")
+            .env("LOCKBOX_AGENT_TERMINATE_ON_SUSPEND", "false")
+            .env("LOCKBOX_VAULT_DIR", if runner { &service } else { &owner })
+            .env(
+                "LOCKBOX_SESSION_AGENT_DIR",
+                root.path().join(if runner { "sa" } else { "oa" }),
+            );
+        if !runner || !machine {
+            cmd.env("LOCKBOX_PLATFORM_SECRET_STORE", "disabled").env(
+                "LOCKBOX_VAULT_PASSWORD",
+                if runner {
+                    "test service passphrase"
+                } else {
+                    "test owner passphrase"
+                },
+            );
+        }
+        let output = cmd.output().unwrap();
+        assert_success(&output);
+        output.stdout
+    };
+    run(false, &["vault", "init"]);
+    if machine {
+        run(true, &["vault", "init", "--machine"]);
+    } else {
+        run(true, &["vault", "init"]);
+    }
+    run(true, &["vault", "profiles", "runner", "create"]);
+    run(
+        true,
+        &[
+            "vault",
+            "profiles",
+            "runner",
+            "email",
+            "runner@example.test",
+        ],
+    );
+    let output = run(
+        true,
+        &[
+            "vault",
+            "profiles",
+            "runner",
+            "publish",
+            "--server",
+            &url,
+            "--format",
+            "key-value",
+        ],
+    );
+    let published = parse_publish_output(&String::from_utf8(output).unwrap());
+    // Only the development server can stand in for the email inbox. Follow
+    // the link through the public HTTP endpoint just as the operator would.
+    let link = relay
+        .store
+        .pending_verification_url_for_development(&published.publish_code)
+        .unwrap();
+    revault_publish_protocol::HttpTransport::get(&link, 65536).unwrap();
+    run(
+        false,
+        &[
+            "vault",
+            "contacts",
+            "receive",
+            &published.publish_code,
+            "runner",
+            "--server",
+            &url,
+            "--fingerprint",
+            &published.contact_fingerprint,
+            "--fingerprint-channel",
+            "in-person",
+        ],
+    );
+    let probe = b"service relay probe\n";
+    fs::write(root.path().join("probe.txt"), probe).unwrap();
+    run(false, &["owner.lbox", "create", "--profile", "default"]);
+    run(false, &["owner.lbox", "open"]);
+    run(false, &["owner.lbox", "add", "probe.txt"]);
+    run(false, &["owner.lbox", "access", "grant", "contact:runner"]);
+    fs::copy(
+        root.path().join("owner.lbox"),
+        root.path().join("service.lbox"),
+    )
+    .unwrap();
+    run(true, &["session", "stop"]);
+    run(true, &["vault", "init", "--verify"]);
+    run(true, &["vault", "lockboxes", "remember", "./service.lbox"]);
+    run(true, &["service.lbox", "open"]);
+    assert_eq!(run(true, &["service.lbox", "cat", "probe.txt"]), probe);
+}
+
+#[test]
 #[ignore = "requires local TCP sockets; run explicitly on a host with loopback networking"]
 fn cli_publish_and_receive_with_two_servers() {
     if !has_loopback_sockets() {
