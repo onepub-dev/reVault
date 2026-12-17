@@ -21,8 +21,13 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("{} ERROR {err}", log_timestamp());
-            log_server_event(format!("ERROR command failed: {err}"));
+            if server_log::uses_service_journal() {
+                // Journald adds the timestamp and reads the syslog priority prefix.
+                eprintln!("<3>ERROR {err}");
+            } else {
+                eprintln!("{} ERROR {err}", log_timestamp());
+                log_server_event(format!("ERROR command failed: {err}"));
+            }
             ExitCode::FAILURE
         }
     }
@@ -56,7 +61,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .try_get_matches_from(argv)
     {
         Ok(matches) => matches,
-        Err(err) if err.kind() == ErrorKind::DisplayHelp => {
+        Err(err)
+            if matches!(
+                err.kind(),
+                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
+            ) =>
+        {
             err.print()?;
             return Ok(());
         }
@@ -97,7 +107,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 revault_key_server::tls::run_https(&bind, acme, store)?;
             }
         }
-        Some(("install", command)) => install_systemd(command.get_flag("force-config"))?,
+        Some(("install", command)) => {
+            let force_config = command.get_flag("force-config");
+            #[cfg(target_os = "linux")]
+            elevate_install_if_needed(force_config)?;
+            install_systemd(force_config)?;
+        }
         Some(("uninstall", command)) => uninstall_systemd(command.get_flag("purge-data"))?,
         Some(("start", _)) => start_systemd()?,
         Some(("stop", _)) => stop_systemd()?,
@@ -157,7 +172,7 @@ fn key_server_command(show_developer_help: bool) -> Command {
         ))
         .subcommand(
             Command::new("install")
-                .about("Install the system service")
+                .about("Install or upgrade the system service using sudo when needed")
                 .arg(
                     Arg::new("force-config")
                         .long("force-config")
@@ -221,6 +236,37 @@ fn key_server_command(show_developer_help: bool) -> Command {
         ))
 }
 
+#[cfg(target_os = "linux")]
+fn elevate_install_if_needed(force_config: bool) -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::process::CommandExt;
+
+    // SAFETY: geteuid takes no arguments and has no preconditions.
+    if unsafe { libc::geteuid() } == 0 {
+        return Ok(());
+    }
+    // Resolve before sudo changes PATH. Replace this process so prompts,
+    // signals and the installer's exit status pass through unchanged.
+    let executable = env::current_exe()?;
+    let err = install_command(&executable, force_config).exec();
+    Err(format!(
+        "could not start sudo to install {}: {err}. Run this executable as root.",
+        executable.display()
+    )
+    .into())
+}
+
+#[cfg(target_os = "linux")]
+fn install_command(executable: &Path, force_config: bool) -> std::process::Command {
+    let mut sudo = std::process::Command::new("sudo");
+    sudo.args(["-u", "root", "--"])
+        .arg(executable)
+        .arg("install");
+    if force_config {
+        sudo.arg("--force-config");
+    }
+    sudo
+}
+
 fn print_doctor() -> Result<(), Box<dyn std::error::Error>> {
     print_status()?;
 
@@ -228,17 +274,14 @@ fn print_doctor() -> Result<(), Box<dyn std::error::Error>> {
     if !config_path.exists() {
         println!();
         println!("Configuration details unavailable: the configuration file is missing.");
-        println!("Next step: run `sudo revault_key_server install` to create it.");
+        println!("Next step: run `revault_key_server install` to create it.");
         return Ok(());
     }
 
     let config = config_from_args(vec!["--config".to_string(), CONFIG_PATH.to_string()])?;
-    let smtp_configured = config.smtp_host.is_some()
-        && config.smtp_username.is_some()
-        && config.smtp_password.is_some();
 
     println!();
-    println!("Application configuration");
+    println!("Application configuration on disk");
     println!("  Configuration is valid: YES");
     println!("  Bind address: {}", config.bind_addr);
     if !config.acme.domain.is_empty() {
@@ -265,7 +308,6 @@ fn print_doctor() -> Result<(), Box<dyn std::error::Error>> {
     );
     println!("  Topology servers: {}", config.topology_servers.len());
     println!("  Topology routes: {}", config.topology_routes.len());
-    println!("  SMTP complete: {}", doctor_yes_no(smtp_configured));
     println!("  Exchange owner: {}", config.exchange_owner_id);
     if !config.promoted_owner_ids.is_empty() {
         print_fencing_help();
@@ -276,15 +318,32 @@ fn print_doctor() -> Result<(), Box<dyn std::error::Error>> {
             "  Warning: public URL is not configured; external clients cannot route reliably."
         );
     }
-    if !smtp_configured {
-        println!("  Warning: SMTP is incomplete; email verification will not work.");
-    }
     if !config.state_dir.exists() {
         println!("  Warning: the state directory will be created when the service starts.");
     }
     if config.state_dir != Path::new("/var/lib/revault-key-server") {
         println!("  Warning: this is a legacy state directory. The current default is /var/lib/revault-key-server.");
         println!("  Migrate its data and update state_dir before starting the renamed service.");
+    }
+    println!("\nVerification email (using settings on disk)");
+    if config.smtp_host.is_none() || (config.smtp_from.is_none() && config.smtp_username.is_none())
+    {
+        println!(
+            "  SMTP check skipped. Configure smtp_host and a sender to enable verification email."
+        );
+        return Ok(());
+    }
+    println!(
+        "  Checking SMTP connection ({:?}, port {}) without sending mail.",
+        config.smtp_tls, config.smtp_port
+    );
+    revault_key_server::smtp::check(&config)
+        .map_err(|reason| format!("SMTP check failed: {reason}"))?;
+    println!("  SMTP connection: OK");
+    if config.smtp_username.is_some() {
+        println!("  SMTP authentication: OK");
+    } else {
+        println!("  SMTP authentication: not configured (unauthenticated relay)");
     }
     Ok(())
 }
@@ -1089,10 +1148,24 @@ fn apply_config_file(
     config: &mut ServerConfig,
     path: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let text = fs::read_to_string(path)?;
-    let parsed: TomlConfigFile = toml::from_str(&text).map_err(|err| format!("{path}: {err}"))?;
+    let text = fs::read_to_string(path)
+        .map_err(|err| format!("could not read server configuration {path}: {err}"))?;
+    // The TOML error's Display includes source lines which can contain credentials.
+    let parsed: TomlConfigFile = toml::from_str(&text).map_err(|err| {
+        let line = err.span().map_or(String::new(), |span| {
+            let number = text
+                .bytes()
+                .take(span.start)
+                .filter(|&b| b == b'\n')
+                .count()
+                + 1;
+            format!(" line {number}")
+        });
+        format!("{path}{line}: invalid TOML: {}", err.message())
+    })?;
     for (key, value) in parsed.values {
-        apply_toml_config_value(config, &key, value).map_err(|err| format!("{path}: {err}"))?;
+        apply_toml_config_value(config, &key, value)
+            .map_err(|err| format!("{path}: {key}: {err}"))?;
     }
     for server in parsed.topology_server {
         let id = server.id.ok_or("topology_server.id is required")?;
@@ -1367,6 +1440,21 @@ mod tests {
 
     static TEST_FILE_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn install_elevates_the_exact_path_and_only_requested_options() {
+        let path = "/home/alice/cargo bin/revault_key_server";
+        for force in [false, true] {
+            let command = super::install_command(std::path::Path::new(path), force);
+            assert_eq!(command.get_program(), "sudo");
+            let mut expected = vec!["-u", "root", "--", path, "install"];
+            if force {
+                expected.push("--force-config");
+            }
+            assert!(command.get_args().eq(expected));
+        }
+    }
+
     #[test]
     fn ordinary_help_hides_benchmarks_and_shows_version() {
         let mut command = key_server_command(false);
@@ -1537,6 +1625,25 @@ verification_email_template = "Line one\n{verification_url}"
             "Line one\n{verification_url}"
         );
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn config_errors_identify_location_without_printing_source_lines() {
+        let path = temp_config_path("startup-errors");
+        let file = path.to_str().unwrap();
+        let read_error = || {
+            apply_config_file(&mut ServerConfig::default(), file)
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(read_error().contains(file));
+        fs::write(&path, "# test\nsmtp_password = \"private-value\" !").unwrap();
+        let error = read_error();
+        assert!(error.contains(&format!("{file} line 2")));
+        assert!(!error.contains("private-value"));
+        fs::write(&path, "smtp_port = \"invalid\"").unwrap();
+        assert!(read_error().contains("smtp_port"));
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

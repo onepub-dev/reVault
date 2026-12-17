@@ -18,7 +18,19 @@ impl TopologyVersionExt for u64 {
     }
 }
 
+// The server already attempted delivery. Repeating the same publication
+// consumes the email quota and can issue multiple verification links.
+pub(super) fn verification_send_failed(err: &ClientError) -> bool {
+    matches!(err, ClientError::Server {
+        status: Status::StoreUnavailable,
+        message,
+    } if message == "could not send verification email")
+}
+
 pub(crate) fn retry_publish_error(err: &ClientError) -> bool {
+    if verification_send_failed(err) {
+        return false;
+    }
     matches!(
         err,
         ClientError::Io(_)
@@ -43,6 +55,9 @@ pub(crate) fn retry_receive_or_delete_error(err: &ClientError) -> bool {
 }
 
 pub(crate) fn retry_single_client_error(err: &ClientError) -> bool {
+    if verification_send_failed(err) {
+        return false;
+    }
     matches!(
         err,
         ClientError::Http(_)

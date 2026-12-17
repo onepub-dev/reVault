@@ -24,7 +24,12 @@ const MAX_WIRE_OVERHEAD: usize = 128;
 
 /// Returns the run server.
 pub fn run_server(bind: &str, store: Arc<PublishStore>) -> std::io::Result<()> {
-    let listener = TcpListener::bind(bind)?;
+    let listener = TcpListener::bind(bind).map_err(|err| {
+        std::io::Error::new(
+            err.kind(),
+            format!("could not bind HTTP listener on {bind}: {err}"),
+        )
+    })?;
     run_listener(listener, store)
 }
 
@@ -133,6 +138,18 @@ impl AppState {
 pub(crate) fn make_app(store: Arc<PublishStore>) -> Router {
     let body_limit = store.max_payload_bytes() + MAX_WIRE_OVERHEAD;
     Router::new()
+        .route(
+            "/revault.png",
+            get(|| async {
+                (
+                    [
+                        (header::CONTENT_TYPE, "image/png"),
+                        (header::CACHE_CONTROL, "public, max-age=86400"),
+                    ],
+                    crate::LOGO,
+                )
+            }),
+        )
         .route("/exchange", get(exchange_landing))
         .route(
             "/v2/exchange",
@@ -165,7 +182,8 @@ async fn exchange_landing() -> Html<&'static str> {
         r#"<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>reVault key exchange invitation</title>
-<main><h1>Exchange public keys with reVault</h1>
+<main><img src="/revault.png" width="180" height="60" alt="reVault">
+<h1>Exchange public keys with reVault</h1>
 <p>Copy the complete address, including the part after #, then select your profile:</p>
 <pre>lbx vault contacts accept '&lt;complete invitation URL&gt;' --profile &lt;your profile&gt;</pre>
 <p>This exchanges encryption and signing public keys. Private keys stay in your vault.
@@ -833,10 +851,16 @@ fn verify_error(title: &str, message: &str) -> crate::store::VerificationPage {
 
 fn render_verify_page(page: &crate::store::VerificationPage) -> String {
     let color = if page.success { "#146C2E" } else { "#B3261E" };
-    let icon = if page.success {
-        "check_circle"
+    let next_steps = if page.success {
+        r#"<h2 style="font-size:19px;margin:26px 0 10px">What to do next</h2>
+<ol style="padding-left:22px;line-height:1.55;margin:0">
+<li>Send the recipient <strong>only the publish code</strong> shown in your terminal. Keep the fingerprint separate.</li>
+<li style="margin-top:10px">Ask them to call you on a number they already know, or meet in person. Wait for them to contact you.</li>
+<li style="margin-top:10px">Read them the full fingerprint from your terminal. They enter it in reVault, which checks it against the key before saving your contact.</li>
+</ol>
+<p style="margin-bottom:0;line-height:1.5">If the fingerprints don’t match, stop and check whose key was published.</p>"#
     } else {
-        "error"
+        ""
     };
     let email = page
         .email
@@ -855,9 +879,9 @@ fn render_verify_page(page: &crate::store::VerificationPage) -> String {
 <body style=\"margin:0;background:#FFFBFE;color:#1D1B20;font-family:Arial,sans-serif;\">\
 <main style=\"min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;\">\
 <section style=\"max-width:520px;width:100%;border:1px solid #CAC4D0;border-radius:8px;padding:32px;background:#FFFBFE;box-sizing:border-box;\">\
-<div style=\"width:48px;height:48px;border-radius:24px;background:{color};color:white;display:flex;align-items:center;justify-content:center;font:700 24px Arial,sans-serif;margin-bottom:20px;\">{icon}</div>\
-<h1 style=\"margin:0 0 12px;font:500 28px Arial,sans-serif;color:#1D1B20;\">{}</h1>\
-<p style=\"margin:0;color:#49454F;font:400 16px/1.5 Arial,sans-serif;\">{}</p>{email}\
+<img src=\"/revault.png\" referrerpolicy=\"no-referrer\" width=\"168\" height=\"56\" alt=\"reVault\">\
+<h1 style=\"margin:20px 0 12px;font:600 28px Arial,sans-serif;color:{color};\">{}</h1>\
+<p style=\"margin:0;color:#49454F;font:400 16px/1.5 Arial,sans-serif;\">{}</p>{email}{next_steps}\
 </section></main></body></html>",
         escape_html(&page.title),
         escape_html(&page.title),
@@ -865,10 +889,24 @@ fn render_verify_page(page: &crate::store::VerificationPage) -> String {
     )
 }
 
-fn escape_html(value: &str) -> String {
+pub(crate) fn escape_html(value: &str) -> String {
     value
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
+}
+
+#[test]
+fn only_verified_publishers_see_fingerprint_instructions() {
+    let mut page = verify_error("Not verified", "Invalid link");
+    assert!(!render_verify_page(&page).contains("What to do next"));
+    page.success = true;
+    page.email = Some("example&test@example.com".into());
+    let html = render_verify_page(&page);
+    assert!(html.contains("example&amp;test@example.com"));
+    assert!(html.contains("only the publish code"));
+    assert!(html.contains("Wait for them to contact you"));
+    assert!(html.contains("full fingerprint"));
+    assert!(html.contains("/revault.png"));
 }

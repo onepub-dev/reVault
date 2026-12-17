@@ -2,10 +2,13 @@ use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
-use time::OffsetDateTime;
 
 const LOG_ENV: &str = "REVAULT_KEY_SERVER_LOG";
+
+/// The installed unit sends both output streams to the same journal.
+pub fn uses_service_journal() -> bool {
+    env::var("REVAULT_KEY_SERVER_JOURNAL").as_deref() == Ok("1")
+}
 
 /// Returns the server log path.
 pub fn server_log_path() -> PathBuf {
@@ -17,15 +20,30 @@ pub fn server_log_path() -> PathBuf {
 
 /// Returns the server log destination.
 pub fn server_log_destination() -> String {
+    if uses_service_journal() {
+        return "systemd journal".to_string();
+    }
     if let Ok(path) = env::var(LOG_ENV) {
         return PathBuf::from(path).display().to_string();
     }
     platform_log_destination().to_string()
 }
 
+pub(crate) fn log_server_error(message: impl AsRef<str>) {
+    if uses_service_journal() {
+        let _ = writeln!(std::io::stderr().lock(), "<3>ERROR {}", message.as_ref());
+    } else {
+        log_server_event(format!("ERROR {}", message.as_ref()));
+    }
+}
+
 /// Returns the log server event.
 pub fn log_server_event(message: impl AsRef<str>) {
     let message = message.as_ref();
+    if uses_service_journal() {
+        let _ = writeln!(std::io::stdout().lock(), "{message}");
+        return;
+    }
     if let Ok(path) = env::var(LOG_ENV) {
         write_file_log(PathBuf::from(path), message);
         return;
@@ -36,16 +54,11 @@ pub fn log_server_event(message: impl AsRef<str>) {
     write_file_log(fallback_log_path(), message);
 }
 
-/// Returns the log timestamp.
+/// Use the server's local clock and include the offset across DST changes.
 pub fn log_timestamp() -> String {
-    OffsetDateTime::now_utc()
-        .format(
-            &time::format_description::parse_borrowed::<2>(
-                "[year]-[month]-[day] [hour]:[minute]:[second] UTC",
-            )
-            .expect("valid fixed log timestamp format"),
-        )
-        .unwrap_or_else(|_| format!("unix-{}", unix_time_seconds()))
+    chrono::Local::now()
+        .format("%Y-%m-%d %H:%M:%S %:z")
+        .to_string()
 }
 
 fn write_file_log(path: PathBuf, message: &str) {
@@ -55,14 +68,12 @@ fn write_file_log(path: PathBuf, message: &str) {
     let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) else {
         return;
     };
-    let _ = writeln!(file, "{} INFO {}", log_timestamp(), message);
-}
-
-fn unix_time_seconds() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or_default()
+    let level = if message.starts_with("ERROR ") {
+        ""
+    } else {
+        "INFO "
+    };
+    let _ = writeln!(file, "{} {level}{message}", log_timestamp());
 }
 
 fn fallback_log_path() -> PathBuf {
@@ -223,10 +234,8 @@ mod tests {
 
     #[test]
     fn env_override_writes_file_log() {
-        let path = env::temp_dir().join(format!(
-            "revault_key_server-log-test-{}.log",
-            unix_time_seconds()
-        ));
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("server.log");
         env::set_var(LOG_ENV, &path);
         log_server_event("test message");
         env::remove_var(LOG_ENV);
@@ -234,11 +243,14 @@ mod tests {
         let log = fs::read_to_string(&path).unwrap();
         assert!(log.contains("test message"));
         assert!(log.starts_with("20"));
-        assert!(log.contains(" UTC INFO test message"));
-        let timestamp = log.split(" UTC ").next().unwrap();
+        let timestamp = log.split_once(" INFO test message").unwrap().0;
+        let parsed = chrono::DateTime::parse_from_str(timestamp, "%Y-%m-%d %H:%M:%S %:z").unwrap();
+        assert_eq!(
+            parsed.offset(),
+            parsed.with_timezone(&chrono::Local).offset()
+        );
         assert!(!timestamp.contains('T'));
         assert!(!timestamp.contains('.'));
         assert!(!log.contains('Z'));
-        let _ = fs::remove_file(path);
     }
 }

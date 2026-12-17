@@ -128,12 +128,30 @@ pub fn run_https(bind: &str, settings: AcmeSettings, store: Arc<PublishStore>) -
     let https_addr = settings.validate(bind)?;
     let http_addr = SocketAddr::new(https_addr.ip(), settings.http_port);
     // Bind both sockets before starting issuance or background workers.
-    let https_listener = TcpListener::bind(https_addr)?;
-    let http_listener = TcpListener::bind(http_addr)?;
+    let https_listener = TcpListener::bind(https_addr).map_err(|err| {
+        io::Error::new(
+            err.kind(),
+            format!("could not bind HTTPS listener on {https_addr}: {err}"),
+        )
+    })?;
+    let http_listener = TcpListener::bind(http_addr).map_err(|err| {
+        io::Error::new(
+            err.kind(),
+            format!("could not bind ACME HTTP listener on {http_addr}: {err}"),
+        )
+    })?;
     https_listener.set_nonblocking(true)?;
     http_listener.set_nonblocking(true)?;
     let cache_path = settings.cache_path();
-    private_cache(&cache_path)?;
+    private_cache(&cache_path).map_err(|err| {
+        io::Error::new(
+            err.kind(),
+            format!(
+                "could not prepare ACME cache at {}: {err}",
+                cache_path.display()
+            ),
+        )
+    })?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;

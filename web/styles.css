@@ -33,6 +33,13 @@ h1 {
     margin-bottom: 10px;
 }
 
+header h1 img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 0 auto 12px;
+}
+
 header p {
     color: #666;
     font-size: 1.1em;

@@ -699,7 +699,6 @@ Default paths:
 /etc/revault/key-server.toml
 /var/lib/revault-key-server/
 /var/cache/revault-key-server/
-/var/log/revault-key-server/
 ```
 
 The binary should not require a separate package manager script to be usable.
@@ -722,6 +721,9 @@ ExecStart=/usr/local/bin/revault_key_server run \
   --config /etc/revault/key-server.toml
 Restart=always
 RestartSec=2
+Environment=REVAULT_KEY_SERVER_JOURNAL=1
+StandardOutput=journal
+StandardError=journal
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
@@ -731,8 +733,7 @@ RestrictSUIDSGID=true
 LockPersonality=true
 MemoryDenyWriteExecute=true
 ReadWritePaths=/var/lib/revault-key-server \
-  /var/cache/revault-key-server \
-  /var/log/revault-key-server
+  /var/cache/revault-key-server
 LimitNOFILE=1048576
 
 [Install]
