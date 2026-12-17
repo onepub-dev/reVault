@@ -225,7 +225,7 @@ fn password_profile_default_allows_recipient_writes_without_owner_vault() {
         ],
     );
     f.ok(false, &["shared.lbox", "create", "--for", "recipient"]);
-    let status = f.ok(false, &["shared.lbox", "doctor"]);
+    let status = f.ok(false, &["vault", "lockboxes", "doctor", "shared.lbox"]);
     assert!(String::from_utf8_lossy(&status).contains("signing: none"));
     let access = f.ok(
         false,

@@ -470,7 +470,7 @@ fn help_is_grouped_and_commands_have_specific_help() {
     assert_success(&doctor_help);
     let doctor_help = String::from_utf8_lossy(&doctor_help.stdout);
     assert!(doctor_help.contains("Diagnose and maintain vaults and lockboxes."));
-    assert!(doctor_help.contains("lockbox secrets.lbox doctor"));
+    assert!(doctor_help.contains("lockbox vault lockboxes doctor secrets.lbox"));
     assert!(doctor_help.contains("recover"));
 
     let open_help = run_output(bin, &["open", "--help"]);
@@ -2362,7 +2362,7 @@ fn doctor_lockbox_reports_closed_metadata_and_open_guidance() {
 
     let doctor = run_output_without_lockbox_password(
         bin,
-        &[lockbox.to_str().unwrap(), "doctor"],
+        &["vault", "lockboxes", "doctor", lockbox.to_str().unwrap()],
         &vault_root,
         &agent_root,
     )
@@ -2386,13 +2386,19 @@ fn doctor_lockbox_reports_closed_metadata_and_open_guidance() {
     assert!(doctor.contains("state: not checked (lockbox is closed)"));
     assert!(doctor.contains("next: open the lockbox, then run doctor again to check its health:"));
     assert!(doctor.contains(&format!("lbx {} open", lockbox.display())));
-    assert!(doctor.contains(&format!("lbx {} doctor", lockbox.display())));
+    assert!(doctor.contains(&format!("lbx vault lockboxes doctor {}", lockbox.display())));
     assert!(!doctor.contains("no cached content key"));
     assert!(!doctor.contains("key directory:"));
 
     let verbose_doctor = run_output_without_lockbox_password(
         bin,
-        &[lockbox.to_str().unwrap(), "doctor", "--verbose"],
+        &[
+            "vault",
+            "lockboxes",
+            "doctor",
+            lockbox.to_str().unwrap(),
+            "--verbose",
+        ],
         &vault_root,
         &agent_root,
     )
@@ -2480,7 +2486,7 @@ fn doctor_lockbox_adds_open_checks_when_opened() {
 
     let doctor = run_output_without_lockbox_password(
         bin,
-        &[lockbox.to_str().unwrap(), "doctor"],
+        &["vault", "lockboxes", "doctor", lockbox.to_str().unwrap()],
         &vault_root,
         &agent_root,
     )
@@ -3329,7 +3335,10 @@ fn doctor_recover_detects_and_completes_interrupted_cleanup() {
     // resulting content checks below use separate public CLI invocations.
     revault_lockbox_api::write_interrupted_transaction_fixture(&lockbox, b"test-key").unwrap();
 
-    let diagnosis = run_output(bin, &[lockbox.to_str().unwrap(), "doctor"]);
+    let diagnosis = run_output(
+        bin,
+        &["vault", "lockboxes", "doctor", lockbox.to_str().unwrap()],
+    );
     assert_success(&diagnosis);
     let diagnosis_stdout = String::from_utf8_lossy(&diagnosis.stdout);
     assert!(
@@ -3364,7 +3373,10 @@ fn doctor_recover_detects_and_completes_interrupted_cleanup() {
     assert!(preview.contains("\"field\":\"recovery_directory\""));
     assert!(preview.contains("\"field\":\"dry_run\",\"value\":\"true\""));
 
-    let still_pending = run_output(bin, &[lockbox.to_str().unwrap(), "doctor"]);
+    let still_pending = run_output(
+        bin,
+        &["vault", "lockboxes", "doctor", lockbox.to_str().unwrap()],
+    );
     assert_success(&still_pending);
     assert!(String::from_utf8_lossy(&still_pending.stdout).contains("state: cleanup required"));
 
@@ -4911,7 +4923,7 @@ fn vault_lockbox_list_reports_owner_size_and_path() {
     );
     let inspection = run_output_without_content_key(
         bin,
-        &[unsigned.to_str().unwrap(), "doctor"],
+        &["vault", "lockboxes", "doctor", unsigned.to_str().unwrap()],
         &vault_root,
         &agent_root,
     );

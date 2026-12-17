@@ -10,11 +10,17 @@ Run the general diagnostic first:
 lbx doctor
 ```
 
-Without a session default, it reports the CLI version, Vault state, Session Agent, Auto Open support and relevant platform capabilities. With a default, it inspects that Lockbox. Supply a path or alias to select a different archive:
+Without a session default, it reports the CLI version, Vault state, Session Agent, Auto Open support and relevant platform capabilities. With a default, it inspects that Lockbox.
+
+Use `lbx vault lockboxes doctor` to inspect one Lockbox. Supply a path or alias, or omit it to use the session default. A closed Lockbox still reports its format version, encryption and configured access.
 
 ```bash
-lbx secrets.lbox doctor
+lbx vault lockboxes doctor secrets.lbox
+lbx vault lockboxes doctor a@work
+lbx vault lockboxes doctor
 ```
+
+For a deeper check, open the Lockbox and run `lbx vault lockboxes doctor secrets.lbox --deep`. This verifies storage allocation and checks that reusable space is zeroed without changing the Lockbox.
 
 The global report identifies the local Vault file and its Lockbox container
 format version separately from its internal Vault structure version. For
@@ -55,9 +61,7 @@ Do not paste Vault passphrases, Profile backups, fingerprints that have not yet 
 
 See [Troubleshooting](../troubleshooting.md) for symptom-based recovery steps.
 
-## Recovery and deferred maintenance
+## Recovery
 
 If cleanup is required, preview `lbx secrets.lbox doctor recover --dry-run`
-before proceeding. The format-3 line retains its existing cleanup and salvage
-commands. The v4-only `doctor --deep` and `doctor compact` commands remain
-on the performance branch and are not available in this line.
+before proceeding.

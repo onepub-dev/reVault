@@ -83,7 +83,7 @@ fn independent_creation_choices_persist_through_cli_lifecycle() {
                             let status = String::from_utf8(success(run(
                                 dir,
                                 encrypted,
-                                &[&archive, "doctor"],
+                                &["vault", "lockboxes", "doctor", &archive],
                             )))
                             .unwrap();
                             assert!(status.contains(&format!("encryption: {encryption}")));
@@ -149,7 +149,7 @@ fn independent_creation_choices_persist_through_cli_lifecycle() {
                             let status = String::from_utf8(success(run(
                                 dir,
                                 encrypted,
-                                &[&archive, "doctor"],
+                                &["vault", "lockboxes", "doctor", &archive],
                             )))
                             .unwrap();
                             assert!(status.contains(if no_size_padding {
@@ -259,7 +259,13 @@ fn password_default_supports_vaultless_write_lifecycle() {
     assert!(!run_password(&["password.lbox", "create", "--password"])
         .status
         .success());
-    let status = String::from_utf8(success(run_password(&["password.lbox", "doctor"]))).unwrap();
+    let status = String::from_utf8(success(run_password(&[
+        "vault",
+        "lockboxes",
+        "doctor",
+        "password.lbox",
+    ])))
+    .unwrap();
     assert!(status.contains("signing: none"));
     fs::write(dir.join("input"), b"original bytes").unwrap();
     success(run_password(&[

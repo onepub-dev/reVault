@@ -26,6 +26,8 @@ vault profiles create
 vault profiles rotate
 vault contacts receive
 vault lockboxes move
+vault lockboxes doctor
+vault lockboxes doctor secrets.lbox --deep
 vault lockboxes aliases list
 vault forms define
 doctor migrate vault

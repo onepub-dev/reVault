@@ -2239,7 +2239,7 @@ fn doctor_shows_local_credential_names_only_after_unlocking() {
     let listed = fixture.success(&[path(&archive), "access", "list"]);
     assert!(String::from_utf8_lossy(&listed.stdout).contains("doctor-owner"));
     let before = std::fs::read(&archive).unwrap();
-    let doctor = fixture.success(&[path(&archive), "doctor"]);
+    let doctor = fixture.success(&["vault", "lockboxes", "doctor", path(&archive)]);
     let report = String::from_utf8_lossy(&doctor.stdout);
     let (public, encrypted) = report.split_once("Encrypted content\n").unwrap();
     assert!(!public.contains("doctor-owner"), "{report}");
@@ -2271,7 +2271,7 @@ fn doctor_reports_vault_versions_and_future_vault_errors_identify_the_path() {
     assert_eq!(std::fs::read(&container).unwrap(), original);
 
     let closed = fixture
-        .command(&[path(&archive), "doctor"])
+        .command(&["vault", "lockboxes", "doctor", path(&archive)])
         .env_remove("LOCKBOX_VAULT_PASSWORD")
         .test_output()
         .unwrap();
@@ -2332,7 +2332,7 @@ fn doctor_reports_vault_versions_and_future_vault_errors_identify_the_path() {
             "{report}"
         );
         assert!(!report.contains("migrate lockbox"), "{report}");
-        let selected = fixture.success(&[path(&archive), "doctor"]);
+        let selected = fixture.success(&["vault", "lockboxes", "doctor", path(&archive)]);
         let selected = String::from_utf8_lossy(&selected.stdout);
         assert!(
             selected.starts_with("Lockbox\n  format version: 6\n"),
@@ -2537,7 +2537,7 @@ fn vault_v3_container_upgrade_preserves_profiles_and_enables_compaction() {
         fixture.success(&["a@retained", "cat", "/notes.txt"]).stdout,
         b"migration content"
     );
-    let deep = fixture.success(&[path(&archive), "doctor", "--deep"]);
+    let deep = fixture.success(&["vault", "lockboxes", "doctor", path(&archive), "--deep"]);
     assert!(String::from_utf8_lossy(&deep.stdout)
         .contains("Deep storage check: all allocations accounted for"));
     fixture.success(&["doctor", "migrate", "vault", "--replace"]);

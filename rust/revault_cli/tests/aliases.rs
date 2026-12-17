@@ -614,7 +614,7 @@ fn lockbox_alias_creation_refuses_existing_target_including_extensionless_name()
 #[test]
 fn representative_archive_routes_accept_alias_selector() {
     let f = Fixture::new();
-    f.ok(&["a@dev", "doctor"]);
+    f.ok(&["vault", "lockboxes", "doctor", "a@dev"]);
     f.ok(&["a@dev", "list"]);
     f.ok(&["a@dev", "access", "list"]);
     let variables = f.ok(&["a@dev", "variable", "list"]);

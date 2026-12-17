@@ -48,7 +48,7 @@ The v4 core changes storage behavior without adding C ABI operations or changing
 | Rust core API change | Shared binding status |
 | --- | --- |
 | New `Lockbox::compact()` | Rust/CLI only. Rebuilds and verifies live state, commits pending changes, replaces storage and discards history. Use `lockbox <path> doctor compact` outside foreign library calls. |
-| New `LockboxInspector::verify_storage()` | Rust/CLI only. Deep physical ownership and free-zero validation; CLI `doctor --deep`. |
+| New `LockboxInspector::verify_storage()` | Rust/CLI only. Deep physical ownership and free-zero validation; CLI `vault lockboxes doctor [LOCKBOX] --deep`. |
 | `TransactionRecoveryPhase` gains `Rollback` and `Truncate` | Rust recovery orchestration only; Rust consumers with exhaustive matches must handle the new variants. |
 | Existing `Lockbox::abort()` gains durable physical rollback | Rust only. Not an undo of a published commit. |
 | Form record/value types gain `PartialEq` and `Eq` | Additive Rust comparison traits used by verification; serialized binding models are unchanged. |

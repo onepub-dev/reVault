@@ -49,6 +49,31 @@ impl Fixture {
 }
 
 #[test]
+fn vault_lockboxes_doctor_selects_one_lockbox_and_replaces_file_first_inspection() {
+    let fixture = Fixture::new();
+    fixture.ok(&["second.lbox", "create"]);
+    let default = fixture.ok(&["vault", "lockboxes", "doctor"]);
+    assert!(String::from_utf8_lossy(&default.stdout).contains("first.lbox"));
+    let explicit = fixture.ok(&["vault", "lockboxes", "doctor", "second.lbox", "--deep"]);
+    let report = String::from_utf8_lossy(&explicit.stdout);
+    assert!(report.contains("second.lbox"));
+    assert!(report.contains("Deep storage check:"));
+    let old = fixture
+        .command(&["second.lbox", "doctor"])
+        .test_output()
+        .unwrap();
+    assert!(!old.status.success());
+    assert!(String::from_utf8_lossy(&old.stderr).contains("vault lockboxes doctor"));
+    fixture.ok(&["session", "default", "--clear"]);
+    let missing = fixture
+        .command(&["vault", "lockboxes", "doctor"])
+        .test_output()
+        .unwrap();
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("missing lockbox"));
+}
+
+#[test]
 fn maintenance_uses_default_and_explicit_selection_wins() {
     let fixture = Fixture::new();
     let diagnostic = fixture.ok(&["doctor"]);

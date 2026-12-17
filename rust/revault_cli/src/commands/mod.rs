@@ -99,6 +99,24 @@ pub(crate) fn run() -> CliResult<()> {
             "{command} is not a lockbox-scoped command; place the command immediately after `lockbox`"
         )));
     }
+    if command == "doctor"
+        && command_matches.subcommand_name().is_none()
+        && command_lockbox.is_some()
+    {
+        return Err(cli_error(
+            "to inspect a lockbox, use `lbx vault lockboxes doctor LOCKBOX`",
+        ));
+    }
+    // Resolve the trailing operand through the same identity and access checks
+    // as a leading lockbox, including aliases and the session default.
+    let inspection = match (command, command_matches.subcommand()) {
+        ("vault", Some(("lockboxes", group))) => group.subcommand_matches("doctor"),
+        _ => None,
+    };
+    let (command, command_matches, command_lockbox) = match inspection {
+        Some(sub) => ("doctor", sub, sub.get_one::<String>("lockbox").cloned()),
+        None => (command, command_matches, command_lockbox),
+    };
     COMMAND_LOCKBOX_REFERENCE.with(|reference| {
         *reference.borrow_mut() = command_lockbox
             .as_ref()
@@ -127,6 +145,7 @@ pub(crate) fn run() -> CliResult<()> {
                 None | Some("stop" | "close-all" | "default" | "protection")
             )
         || command == "doctor"
+            && inspection.is_none()
             && command_matches.subcommand_name().is_none()
             && self::command_lockbox().is_none();
     let secret_activity = if control_only {
@@ -157,6 +176,7 @@ pub(crate) fn run() -> CliResult<()> {
 
     let result = match command {
         "create" => keys::create_matches(command_matches, &access),
+        "doctor" if inspection.is_some() => doctor::inspect(command_matches, &access),
         "doctor" => doctor::run_matches(command_matches, &access),
         "open" => keys::open_matches(command_matches),
         "close" => keys::close_matches(command_matches),

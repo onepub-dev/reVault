@@ -318,10 +318,9 @@ pub(crate) fn command(verbose: bool) -> Command {
             completion_command(),
             access_command(verbose),
             archive_command("doctor", "Diagnose and maintain vaults and lockboxes.")
-                .arg(Arg::new("deep").long("deep").action(ArgAction::SetTrue).help("Verify physical allocation ownership and zeroed free space without modifying the lockbox."))
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lockbox doctor\n  lockbox secrets.lbox doctor\n  lockbox damaged.lbox doctor recover --dry-run\n  lockbox doctor migrate vault --replace\n  lockbox doctor migrate lockbox secrets.lbox --replace",
+                    "Examples:\n  lockbox doctor\n  lockbox vault lockboxes doctor secrets.lbox\n  lockbox damaged.lbox doctor recover --dry-run\n  lockbox doctor migrate vault --replace\n  lockbox doctor migrate lockbox secrets.lbox --replace",
                     "Context:\n  Doctor is the maintenance namespace for Vault and Lockbox health. It uses the session default when no Lockbox path is supplied; with neither a path nor a default, it reports local configuration and runtime state. With a Lockbox selected, it inspects public metadata and performs deeper checks when the Lockbox can be opened. Recover repairs or salvages damaged Lockboxes; migrate upgrades valid Vaults and Lockboxes between native format versions.",
                 ))
                 .subcommands([
@@ -1990,6 +1989,13 @@ fn vault_command(verbose: bool) -> Command {
             Command::new("lockboxes")
                 .alias("lockbox")
                 .about("Manage lockboxes remembered by the vault.")
+                .subcommand(Command::new("doctor")
+                    .about("Inspect lockbox metadata and check the health of an open lockbox.")
+                    .arg(required("lockbox", "Lockbox path or alias. Defaults to the session lockbox.")
+                        .required(false))
+                    .arg(Arg::new("deep").long("deep").action(ArgAction::SetTrue)
+                        .help("Verify physical allocation ownership and zeroed free space without modifying the lockbox."))
+                    .after_help("Examples:\n  lockbox vault lockboxes doctor\n  lockbox vault lockboxes doctor secrets.lbox --deep"))
                 .subcommand(Command::new("aliases")
                     .alias("alias")
                     .about("Manage stable lockbox aliases selected with NAME or a@NAME.")
@@ -2004,7 +2010,7 @@ fn vault_command(verbose: bool) -> Command {
                 .disable_help_subcommand(true)
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lockbox vault lockboxes list\n  lockbox vault lockboxes remember ./existing.lbox\n  lockbox vault lockboxes move ./old.lbox ./archive/new.lbox\n  lockbox vault lockboxes forget ./old-project.lbox",
+                    "Examples:\n  lockbox vault lockboxes list\n  lockbox vault lockboxes doctor secrets.lbox\n  lockbox vault lockboxes remember ./existing.lbox\n  lockbox vault lockboxes move ./old.lbox ./archive/new.lbox\n  lockbox vault lockboxes forget ./old-project.lbox",
                     "Context:\n  The vault remembers lockboxes it has created, opened, or modified so bulk maintenance commands can find them later. Move coordinates the file, session cache, default path, lock sidecar, and vault record. Forget removes only the vault reference; it does not delete the lockbox file.",
                 ))
                 .subcommand_required(true)

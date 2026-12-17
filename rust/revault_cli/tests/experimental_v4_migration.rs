@@ -161,7 +161,7 @@ fn historical_v4_vault_and_password_archive_migrate_through_public_cli() {
     assert!(String::from_utf8(successful(run(
         current_cli,
         &new_vault,
-        &["new.lbox", "doctor"]
+        &["vault", "lockboxes", "doctor", "new.lbox"]
     )))
     .unwrap()
     .contains("signing: owner"));

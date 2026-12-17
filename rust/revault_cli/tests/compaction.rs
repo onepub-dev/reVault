@@ -112,14 +112,15 @@ fn compaction_lifecycle_preserves_bytes_and_reclaims_space_in_every_format_mode(
                         .status
                         .success()
                 );
-                call(&[&archive, "doctor", "--deep"]);
+                call(&["vault", "lockboxes", "doctor", &archive, "--deep"]);
                 call(&[&archive, "doctor", "compact"]);
                 assert_eq!(fs::metadata(dir.join(&archive)).unwrap().len(), after);
                 assert_eq!(
                     call(&[&archive, "cat", "/keep.txt"]),
                     b"replacement survivor"
                 );
-                let status = String::from_utf8(call(&[&archive, "doctor"])).unwrap();
+                let status =
+                    String::from_utf8(call(&["vault", "lockboxes", "doctor", &archive])).unwrap();
                 assert!(status.contains(if encrypted {
                     "encryption: chacha20-poly1305"
                 } else {
@@ -213,7 +214,7 @@ fn compaction_preserves_secret_records_and_mirror_lifecycle() {
         .unwrap()
         .contains("compaction fixture"));
     call(&["box.lbox", "mirror", "home", "update"]);
-    call(&["box.lbox", "doctor", "--deep"]);
+    call(&["vault", "lockboxes", "doctor", "box.lbox", "--deep"]);
     let original = fs::read(dir.join("box.lbox")).unwrap();
     assert!(!run(
         dir,

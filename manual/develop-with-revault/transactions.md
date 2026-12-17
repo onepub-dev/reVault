@@ -62,7 +62,7 @@ The CLI detects the required phase automatically:
 ```bash
 lockbox secrets.lbox doctor recover --dry-run
 lockbox secrets.lbox doctor recover
-lockbox secrets.lbox doctor --deep
+lockbox vault lockboxes doctor secrets.lbox --deep
 ```
 
 Run the second command after confirming the preview identifies a pending transaction. When no transaction is pending, `doctor recover` follows its separate salvage workflow and writes a recovered archive. See [recovery](../maintain-and-recover/recovery.md).

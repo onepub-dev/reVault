@@ -317,7 +317,7 @@ remain non-mutating and can report recovery required. A commit error may occur
 after publication: reopen and inspect persisted state before retrying. Do not
 implement archive rollback or replacement using language-owned filesystem I/O.
 For explicit maintenance use `lockbox <path> doctor compact` or
-`lockbox <path> doctor --deep`, with library handles closed first.
+`lockbox vault lockboxes doctor <path> --deep`, with library handles closed first.
 
 See [the transaction protocol](../manual/develop-with-revault/transactions.md)
 and [migration instructions](../manual/maintain-and-recover/migrating-between-versions.md).

@@ -1,4 +1,3 @@
-use super::command_lockbox;
 use super::context::{cli_error, open_existing_read_only, Access, CliResult};
 use super::output::human_size;
 use clap::ArgMatches;
@@ -39,26 +38,21 @@ pub(crate) fn run_matches(matches: &ArgMatches, access: &Access) -> CliResult<()
             }
         }
     }
-    let selected = match command_lockbox() {
-        Some(path) => Some(path),
-        None if super::session::default_lockbox_or_none()?.is_some() => {
-            Some(super::default_lockbox_for_command()?)
-        }
-        None => None,
-    };
-    match selected {
-        Some(lockbox) => {
-            if matches.get_flag("deep") {
-                let opened = open_existing_read_only(&lockbox, access)?;
-                opened.inspector().verify_storage()?;
-                println!(
-                    "Deep storage check: all allocations accounted for; reusable space is zero."
-                );
-            }
-            run_lockbox(&lockbox, access, matches.get_flag("verbose"))
-        }
-        None => run_global(),
+    if super::session::default_lockbox_or_none()?.is_some() {
+        let lockbox = super::default_lockbox_for_command()?;
+        return run_lockbox(&lockbox, access, matches.get_flag("verbose"));
     }
+    run_global()
+}
+
+pub(crate) fn inspect(matches: &ArgMatches, access: &Access) -> CliResult<()> {
+    let lockbox = super::default_lockbox_for_command()?;
+    if matches.get_flag("deep") {
+        let opened = open_existing_read_only(&lockbox, access)?;
+        opened.inspector().verify_storage()?;
+        println!("Deep storage check: all allocations accounted for; reusable space is zero.");
+    }
+    run_lockbox(&lockbox, access, matches.get_flag("verbose"))
 }
 
 fn run_global() -> CliResult<()> {
@@ -440,7 +434,7 @@ fn print_encrypted_content(
                 println!("  state: not checked (lockbox is closed)");
                 println!("  next: open the lockbox, then run doctor again to check its health:");
                 println!("    lbx {lockbox_path} open");
-                println!("    lbx {lockbox_path} doctor");
+                println!("    lbx vault lockboxes doctor {lockbox_path}");
                 return;
             }
             println!("  checks failed: {err}");

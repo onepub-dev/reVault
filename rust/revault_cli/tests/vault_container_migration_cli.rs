@@ -259,7 +259,7 @@ fn current_vault_structure_in_old_container_preserves_metadata_and_rotates_keys(
         "{report}"
     );
     assert!(report.contains("upgrade required"), "{report}");
-    let selected = success(root, &[archive_path, "doctor"]);
+    let selected = success(root, &["vault", "lockboxes", "doctor", archive_path]);
     let selected = String::from_utf8_lossy(&selected.stdout);
     assert!(
         selected.contains("Local vault\n  container format version: 2"),

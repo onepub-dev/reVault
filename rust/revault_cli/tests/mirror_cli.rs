@@ -1426,7 +1426,11 @@ fn changed_source_after_preparation_rolls_back_appended_and_reused_payload() {
                 .any(|window| window == marker),
             "abandoned payload survived abort"
         );
-        success(&run(bin, dir, &["test.lbox", "doctor", "--deep"]));
+        success(&run(
+            bin,
+            dir,
+            &["vault", "lockboxes", "doctor", "test.lbox", "--deep"],
+        ));
         // The refused update must not poison later legitimate updates.
         success(&run(
             bin,
@@ -1436,7 +1440,11 @@ fn changed_source_after_preparation_rolls_back_appended_and_reused_payload() {
         let stored = run(bin, dir, &["test.lbox", "cat", "/mirror/new"]);
         success(&stored);
         assert_eq!(stored.stdout, b"changed after preparation");
-        success(&run(bin, dir, &["test.lbox", "doctor", "--deep"]));
+        success(&run(
+            bin,
+            dir,
+            &["vault", "lockboxes", "doctor", "test.lbox", "--deep"],
+        ));
         success(&run(bin, dir, &["session", "stop"]));
     }
 }

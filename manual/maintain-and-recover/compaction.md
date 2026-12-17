@@ -11,9 +11,9 @@ Deleting or replacing content zeros its retired storage after publication and ma
 With a v4-capable CLI and an identity allowed to write the Lockbox:
 
 ```bash
-lockbox secrets.lbox doctor --deep
+lockbox vault lockboxes doctor secrets.lbox --deep
 lockbox secrets.lbox doctor compact
-lockbox secrets.lbox doctor --deep
+lockbox vault lockboxes doctor secrets.lbox --deep
 lockbox secrets.lbox cat /path/to/important-file
 ```
 
