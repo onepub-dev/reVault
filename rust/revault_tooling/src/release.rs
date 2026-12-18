@@ -1569,6 +1569,7 @@ fn go_platform(target: &str) -> Result<(&'static str, &'static str, &'static str
 }
 
 pub(crate) const CLI_PUBLISH_PACKAGES: &[&str] = &[
+    "revault_authenticator",
     "revault_secure_memory",
     "revault_lockbox_api",
     "revault_migration_format",
@@ -2431,6 +2432,7 @@ mod tests {
     fn cli_publication_excludes_binding_implementation_crates() {
         assert!(!CLI_PUBLISH_PACKAGES.contains(&"revault_archive_v1_legacy_reader"));
         assert!(CLI_PUBLISH_PACKAGES.contains(&"revault_cli"));
+        assert!(CLI_PUBLISH_PACKAGES.contains(&"revault_authenticator"));
         assert!(!CLI_PUBLISH_PACKAGES.contains(&"revault_bindings"));
         assert!(!CLI_PUBLISH_PACKAGES.contains(&"revault_wasm_bindings"));
         assert_eq!(
