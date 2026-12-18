@@ -206,6 +206,19 @@ impl Editor {
         self.input.write_all(bytes).unwrap();
     }
 
+    // ConPTY requests Win32 input mode (CSI ? 9001 h). A terminal sends
+    // pasted Unicode as UTF-16 key events in that mode, including both
+    // halves of a supplementary character. Keep the bracketed paste
+    // boundaries separate from the pasted data.
+    pub(super) fn paste(&mut self, text: &str) {
+        let mut bytes = b"\x1b[200~".to_vec();
+        for unit in text.encode_utf16() {
+            write!(bytes, "\x1b[0;0;{unit};1;0;1_\x1b[0;0;{unit};0;0;1_").unwrap();
+        }
+        bytes.extend_from_slice(b"\x1b[201~");
+        self.send(&bytes);
+    }
+
     pub(super) fn expect(&mut self, marker: &[u8]) -> Vec<u8> {
         let until = Instant::now() + Duration::from_secs(15);
         loop {

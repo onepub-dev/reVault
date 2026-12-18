@@ -402,7 +402,9 @@ fn windows_console_edits_and_saves_a_multiline_unicode_secret() {
     editor.send(b"\r");
     // The cursor highlights the first character with a separate VT sequence.
     editor.expect(b"synthetic fixture");
-    editor.send("\x15\x1b[200~{\"message\":\n  \"café 🙂\"}\x1b[201~\x13".as_bytes());
+    editor.send(b"\x15");
+    editor.paste("{\"message\":\n  \"café 🙂\"}");
+    editor.send(b"\x13");
     editor.expect(b"Value staged.");
     editor.send(b"\x13");
     editor.expect(b"Save all staged changes?");
