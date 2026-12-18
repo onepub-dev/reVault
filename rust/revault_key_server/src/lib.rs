@@ -5,6 +5,8 @@
 const LOGO: &[u8] = include_bytes!("../assets/revault.png");
 
 mod acme_native;
+mod protection;
+pub use protection::StorageKey;
 
 /// Persistent, bounded reciprocal invitation storage.
 pub mod exchange_store;

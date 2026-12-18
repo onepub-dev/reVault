@@ -23,7 +23,7 @@ Useful one-off flags:
 
 ```bash
 ./target/release/revault_key_server run --bind 0.0.0.0:8089
-./target/release/revault_key_server install --force-config
+./target/release/revault_key_server install --owner "$OWNER"
 ./target/release/revault_key_server uninstall --purge-data
 ./target/release/revault_key_server resync-peer --peer-url https://peer.example/v1/replicate
 ```
@@ -31,7 +31,7 @@ Useful one-off flags:
 Config file bootstrap:
 
 ```bash
-./target/release/revault_key_server run --config /etc/revault/key-server.toml
+./target/release/revault_key_server run --config /etc/revault/key-server.lbox
 ```
 
 ## Command forms
@@ -39,9 +39,10 @@ Config file bootstrap:
 - `revault_key_server`
   Equivalent to `revault_key_server run`.
 - `revault_key_server run [options]`
-- `revault_key_server install [--force-config]`
+- `revault_key_server install [--config PATH] [--profile NAME] [--owner FINGERPRINT]`
 - `revault_key_server uninstall [--purge-data]`
-- `revault_key_server doctor`
+- `revault_key_server doctor [--config PATH] [--profile NAME] [--owner FINGERPRINT]`
+- `revault_key_server encrypt-state [--config PATH] [--profile NAME] [--owner FINGERPRINT] --from STOPPED_PLAINTEXT_DIRECTORY`
 - `revault_key_server resync-peer --peer-url URL [options]`
 - `revault_key_server bench-store --dev [options]`
 - `revault_key_server bench-http --dev [options]`
@@ -49,6 +50,8 @@ Config file bootstrap:
 - `revault_key_server bench-http-flow --dev [options]`
 - `revault_key_server help`
 - `revault_key_server --help` / `-h`
+
+See [protected storage](KEY_SERVER_CONFIG.md#protected-storage) before converting an existing installation.
 
 ## Global flags
 
@@ -59,10 +62,11 @@ Config file bootstrap:
 
 ## Public `run` options
 
-Most server configuration belongs in the TOML config file. The public command
-line surface is intentionally small:
+The service reads uppercase variables from a signed Lockbox.
 
-- `--config PATH`
+- `--config PATH` defaults to `/etc/revault/key-server.lbox`
+- `--profile NAME` defaults to `default`
+- `--owner FINGERPRINT` checks the configuration signer
 - `--bind ADDR`
 - `--dev`
 - `--peer-url URL` for `resync-peer`
@@ -73,8 +77,7 @@ developer-only configuration overrides.
 
 ## Config file keys
 
-These keys are read from `--config PATH`. Scalar settings use `key = value`;
-topology members and routes use TOML arrays of tables.
+Use uppercase versions of these settings as Lockbox variables. See [configuration](KEY_SERVER_CONFIG.md) for repeated fields. Lowercase keys and TOML arrays of tables apply to explicit legacy TOML files.
 
 ### Core server configuration
 
@@ -137,14 +140,9 @@ topology members and routes use TOML arrays of tables.
 
 ## `install`, `uninstall`, `start`, `stop`, `doctor`
 
-### `install [--force-config]`
+### `install`
 
-On Linux, run this command as your normal user. The installer invokes
-`sudo` with its absolute path when needed and runs `doctor` after restarting
-the service. Running as root skips the elevation step.
-
-- `--force-config`  
-  Re-write `/etc/revault/key-server.toml` during install even when it already exists.
+Install from an existing signed Lockbox. See [configuration](KEY_SERVER_CONFIG.md) for provisioning with lbx, options and recovery.
 
 ### `uninstall [--purge-data]`
 
@@ -152,7 +150,8 @@ the service. Running as root skips the elevation step.
   Remove persisted data/cache/config paths on uninstall:
   - `/var/lib/revault-key-server`
   - `/var/cache/revault-key-server`
-  - `/etc/revault/key-server.toml`
+
+The independently managed Lockbox and Vault are retained.
 
 ### `start`, `stop`, and `doctor`
 

@@ -719,6 +719,111 @@ fn delete_request_rejects_bad_message_version() {
 }
 
 #[test]
+fn encrypted_migration_replay_and_compaction_preserve_receive_limits() {
+    let (_guard, original) = temp_config("encrypted-migration");
+    let payload = contact_payload("private-profile");
+    let code = {
+        let store = PublishStore::open(original.clone()).unwrap();
+        let created = create_publish(&store, 900, 3, &payload, "private-contact@example.test");
+        verify_publish(&store, &created);
+        assert_eq!(
+            store
+                .receive(&created.publish_code)
+                .unwrap()
+                .remaining_receives,
+            2
+        );
+        created.publish_code
+    };
+    let mut config = original.clone();
+    config.storage_key = revault_key_server::StorageKey::new(&[7; 32]);
+    config.state_dir = original.state_dir.join("encrypted");
+    revault_key_server::store::encrypt_state(config.clone(), &original.state_dir).unwrap();
+    assert!(revault_key_server::store::encrypt_state(config.clone(), &original.state_dir).is_err());
+    let source = PublishStore::open(original).unwrap();
+    assert_eq!(source.receive(&code).unwrap().remaining_receives, 1);
+    let store = PublishStore::open(config.clone()).unwrap();
+    store.compact().unwrap();
+    drop(store);
+    for key in [
+        Default::default(),
+        revault_key_server::StorageKey::new(&[8; 32]),
+    ] {
+        assert!(PublishStore::open(ServerConfig {
+            storage_key: key,
+            ..config.clone()
+        })
+        .is_err());
+    }
+    let reopened = PublishStore::open(config.clone()).unwrap();
+    let received = reopened.receive(&code).unwrap();
+    assert_eq!(received.payload, payload);
+    assert_eq!(received.remaining_receives, 1);
+    drop(reopened);
+    let segment = fs::read_dir(&config.state_dir)
+        .unwrap()
+        .flatten()
+        .find(|entry| {
+            entry.path().extension().is_some_and(|s| s == "seg")
+                && entry.metadata().unwrap().len() > 0
+        })
+        .unwrap()
+        .path();
+    let mut data = fs::read(&segment).unwrap();
+    for needle in [
+        code.as_bytes(),
+        b"private-contact@example.test",
+        b"private-profile",
+        b"public-key-material",
+    ] {
+        assert!(!data.windows(needle.len()).any(|w| w == needle));
+    }
+    data[25] ^= 1;
+    fs::write(&segment, &data).unwrap();
+    assert!(PublishStore::open(config).is_err());
+}
+
+#[test]
+fn encrypted_bucket_reads_authenticate_uncached_records() {
+    let (_guard, mut config) = temp_config("encrypted-bucket");
+    config.storage_key = revault_key_server::StorageKey::new(&[6; 32]);
+    config.index_cache_entries = 0;
+    let store = PublishStore::open(config.clone()).unwrap();
+    let payload = contact_payload("encrypted");
+    let created = create_publish(&store, 900, 2, &payload, "encrypted@example.test");
+    verify_publish(&store, &created);
+    assert_eq!(
+        store.receive(&created.publish_code).unwrap().payload,
+        payload
+    );
+    drop(store);
+    let store = PublishStore::open(config.clone()).unwrap();
+    let dir = fs::read_dir(config.state_dir.join("index"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let path = fs::read_dir(dir).unwrap().next().unwrap().unwrap().path();
+    let mut data = fs::read(&path).unwrap();
+    *data.last_mut().unwrap() ^= 1;
+    fs::write(path, &data).unwrap();
+    assert!(matches!(
+        store.receive(&created.publish_code),
+        Err(StoreError::Io(_))
+    ));
+    drop(store);
+    let reopened = PublishStore::open(config).unwrap();
+    assert_eq!(
+        reopened
+            .receive(&created.publish_code)
+            .unwrap()
+            .remaining_receives,
+        0
+    );
+}
+
+#[test]
 fn store_replays_live_records_from_disk() {
     let (guard, config) = temp_config("replay");
     let payload = contact_payload("replay");
@@ -1045,6 +1150,7 @@ fn temp_config(name: &str) -> (TempGuard, ServerConfig) {
     ));
     fs::create_dir_all(&path).unwrap();
     let config = ServerConfig {
+        storage_key: Default::default(),
         exchange_owner_id: 0,
         bind_addr: "127.0.0.1:0".to_string(),
         acme: Default::default(),

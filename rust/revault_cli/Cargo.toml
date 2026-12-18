@@ -77,7 +77,7 @@ clap_complete = { version = "4.6.9", default-features = false, features = [
 ] }
 revault_lockbox_api = { version = "0.0.69", path = "../revault_lockbox_api" }
 revault_publish_protocol = { version = "0.0.63", path = "../revault_publish_protocol" }
-revault_vault_api = { version = "0.0.70", path = "../revault_vault_api", features = ["exchange-http"] }
+revault_vault_api = { version = "0.0.70", path = "../revault_vault_api", features = ["exchange-http", "revault_authenticator"] }
 revault_migration = { version = "0.0.58", path = "../revault_migration" }
 
 getrandom = "0.4"

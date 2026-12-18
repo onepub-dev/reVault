@@ -1,3 +1,4 @@
+mod lockbox_config;
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
@@ -73,8 +74,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Err(err) => return Err(err.into()),
     };
     match matches.subcommand() {
-        Some(("run", _)) => {
-            let config = config_from_args(args[1..].to_vec())?;
+        Some(("encrypt-state", cmd)) => {
+            let (config, _) = service_config(cmd, false)?;
+            store::encrypt_state(config, Path::new(cmd.get_one::<String>("from").unwrap()))?;
+            println!("Encrypted state verified. The original directory is unchanged.");
+        }
+        Some(("run", cmd)) => {
+            let mut options = args[1..].to_vec();
+            if !cmd.get_flag("dev") && !cmd.contains_id("config") {
+                options.splice(0..0, ["--config".to_string(), CONFIG_PATH.to_string()]);
+            }
+            let config = config_from_args(options)?;
             if config
                 .promoted_owner_ids
                 .contains(&config.exchange_owner_id)
@@ -108,19 +118,30 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         Some(("install", command)) => {
-            let force_config = command.get_flag("force-config");
             #[cfg(target_os = "linux")]
-            elevate_install_if_needed(force_config)?;
-            install_systemd(force_config)?;
+            elevate_install_if_needed(&args[1..])?;
+            let (config, (path, profile, owner)) = service_config(command, true)?;
+            PublishStore::check_storage_key(&config)?;
+            install_systemd(&path, &profile, &owner)?;
         }
         Some(("uninstall", command)) => uninstall_systemd(command.get_flag("purge-data"))?,
         Some(("start", _)) => start_systemd()?,
         Some(("stop", _)) => stop_systemd()?,
-        Some(("doctor", _)) => print_doctor()?,
+        Some(("doctor", cmd)) => print_doctor(cmd)?,
         Some(("fencing-help", _)) => print_fencing_help(),
-        Some(("resync-peer", _)) => {
+        Some(("resync-peer", cmd)) => {
             let (mut config_args, peer_url) = split_peer_url_args(args[1..].to_vec())?;
-            let config = config_from_args(std::mem::take(&mut config_args))?;
+            if !cmd.get_flag("dev") && !cmd.contains_id("config") {
+                let (path, profile, owner) = selection(cmd);
+                config_args.splice(0..0, ["--config".to_string(), path]);
+                if !cmd.contains_id("profile") {
+                    config_args.extend(["--profile".into(), profile]);
+                }
+                if !cmd.contains_id("owner") && !owner.is_empty() {
+                    config_args.extend(["--owner".into(), owner]);
+                }
+            }
+            let config = config_from_args(config_args)?;
             let store = PublishStore::open(config)?;
             let sent = store.resync_peer(&peer_url)?;
             println!("resynced_live_publishes={sent}");
@@ -166,20 +187,21 @@ fn key_server_command(show_developer_help: bool) -> Command {
                 .action(ArgAction::SetTrue)
                 .help("Show developer and benchmark commands in help output"),
         )
+        .subcommand(
+            selection_args(
+                Command::new("encrypt-state")
+                    .about("Copy stopped plaintext state to a new protected state_dir"),
+            )
+            .arg(Arg::new("from").long("from").required(true)),
+        )
         .subcommand(add_config_args(
             Command::new("run").about("Run the key server"),
             show_developer_help,
         ))
-        .subcommand(
+        .subcommand(selection_args(
             Command::new("install")
-                .about("Install or upgrade the system service using sudo when needed")
-                .arg(
-                    Arg::new("force-config")
-                        .long("force-config")
-                        .action(ArgAction::SetTrue)
-                        .help("Rewrite the default config during install"),
-                ),
-        )
+                .about("Install or upgrade using a signed configuration Lockbox"),
+        ))
         .subcommand(
             Command::new("uninstall")
                 .about("Uninstall the system service")
@@ -192,7 +214,9 @@ fn key_server_command(show_developer_help: bool) -> Command {
         )
         .subcommand(Command::new("start").about("Start the system service"))
         .subcommand(Command::new("stop").about("Stop the system service"))
-        .subcommand(Command::new("doctor").about("Check the installed service and configuration"))
+        .subcommand(selection_args(
+            Command::new("doctor").about("Check the installed service and configuration"),
+        ))
         .subcommand(
             Command::new("fencing-help")
                 .about("Show the required steps to fence an old relay before promotion"),
@@ -237,7 +261,7 @@ fn key_server_command(show_developer_help: bool) -> Command {
 }
 
 #[cfg(target_os = "linux")]
-fn elevate_install_if_needed(force_config: bool) -> Result<(), Box<dyn std::error::Error>> {
+fn elevate_install_if_needed(options: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     use std::os::unix::process::CommandExt;
 
     // SAFETY: geteuid takes no arguments and has no preconditions.
@@ -247,7 +271,7 @@ fn elevate_install_if_needed(force_config: bool) -> Result<(), Box<dyn std::erro
     // Resolve before sudo changes PATH. Replace this process so prompts,
     // signals and the installer's exit status pass through unchanged.
     let executable = env::current_exe()?;
-    let err = install_command(&executable, force_config).exec();
+    let err = install_command(&executable, options).exec();
     Err(format!(
         "could not start sudo to install {}: {err}. Run this executable as root.",
         executable.display()
@@ -256,33 +280,88 @@ fn elevate_install_if_needed(force_config: bool) -> Result<(), Box<dyn std::erro
 }
 
 #[cfg(target_os = "linux")]
-fn install_command(executable: &Path, force_config: bool) -> std::process::Command {
+fn install_command(executable: &Path, options: &[String]) -> std::process::Command {
     let mut sudo = std::process::Command::new("sudo");
     sudo.args(["-u", "root", "--"])
         .arg(executable)
         .arg("install");
-    if force_config {
-        sudo.arg("--force-config");
-    }
+    sudo.args(options);
     sudo
 }
 
-fn print_doctor() -> Result<(), Box<dyn std::error::Error>> {
-    print_status()?;
+fn selection_args(command: Command) -> Command {
+    command
+        .arg(
+            Arg::new("config")
+                .long("config")
+                .help("Configuration Lockbox (default /etc/revault/key-server.lbox)"),
+        )
+        .arg(
+            Arg::new("profile")
+                .long("profile")
+                .help("Machine Vault Profile (default default)"),
+        )
+        .arg(
+            Arg::new("owner")
+                .long("owner")
+                .help("Expected Lockbox owner signing fingerprint"),
+        )
+}
 
-    let config_path = PathBuf::from(CONFIG_PATH);
-    if !config_path.exists() {
-        println!();
-        println!("Configuration details unavailable: the configuration file is missing.");
-        println!("Next step: run `revault_key_server install` to create it.");
-        return Ok(());
+type Selection = (String, String, String);
+fn selection(cmd: &ArgMatches) -> Selection {
+    let (mut path, mut profile, mut owner) = install::installed_options()
+        .unwrap_or_else(|| (CONFIG_PATH.into(), "default".into(), String::new()));
+    for (key, target) in [
+        ("config", &mut path),
+        ("profile", &mut profile),
+        ("owner", &mut owner),
+    ] {
+        if let Some(arg) = cmd.get_one::<String>(key) {
+            target.clone_from(arg);
+        }
     }
+    (path, profile, owner)
+}
 
-    let config = config_from_args(vec!["--config".to_string(), CONFIG_PATH.to_string()])?;
+fn service_config(
+    cmd: &ArgMatches,
+    installing: bool,
+) -> Result<(ServerConfig, Selection), Box<dyn std::error::Error>> {
+    let (path, profile, pin) = selection(cmd);
+    if installing
+        && env::var_os("LOCKBOX_VAULT_DIR")
+            .is_some_and(|dir| Path::new(&dir) != Path::new(install::VAULT_DIR))
+    {
+        return Err(
+            "the installed service requires its dedicated Vault in /etc/revault/vault".into(),
+        );
+    }
+    let mut config = ServerConfig::default();
+    let owner = lockbox_config::load(
+        &mut config,
+        &path,
+        &profile,
+        (!pin.is_empty()).then_some(pin.as_str()),
+    )?;
+    println!("Configuration Lockbox: {path}\nMachine Profile: {profile}\nOwner: {owner}");
+    Ok((config, (path, profile, owner)))
+}
+
+fn print_doctor(cmd: &ArgMatches) -> Result<(), Box<dyn std::error::Error>> {
+    print_status(&selection(cmd).0)?;
+    let (config, _) = service_config(cmd, false)?;
 
     println!();
     println!("Application configuration on disk");
     println!("  Configuration is valid: YES");
+    println!("  Configuration protection: signed Lockbox unlocked");
+    println!("  Database encryption configured: XChaCha20-Poly1305");
+    if PublishStore::check_storage_key(&config)? {
+        println!("  Database key matches existing state: YES");
+    } else {
+        println!("  Database key check: no existing state");
+    }
     println!("  Bind address: {}", config.bind_addr);
     if !config.acme.domain.is_empty() {
         config.acme.validate(&config.bind_addr)?;
@@ -321,7 +400,7 @@ fn print_doctor() -> Result<(), Box<dyn std::error::Error>> {
     if !config.state_dir.exists() {
         println!("  Warning: the state directory will be created when the service starts.");
     }
-    if config.state_dir != Path::new("/var/lib/revault-key-server") {
+    if !config.state_dir.starts_with("/var/lib/revault-key-server") {
         println!("  Warning: this is a legacy state directory. The current default is /var/lib/revault-key-server.");
         println!("  Migrate its data and update state_dir before starting the renamed service.");
     }
@@ -392,8 +471,7 @@ fn config_command(dev_help: bool) -> Command {
 }
 
 fn add_config_args(command: Command, dev_help: bool) -> Command {
-    command
-        .arg(config_arg("config", "config", "PATH", false, dev_help))
+    selection_args(command)
         .arg(config_arg("bind", "bind", "ADDR", false, dev_help))
         .arg(
             Arg::new("dev")
@@ -704,7 +782,7 @@ fn require_dev_command(
 fn print_help(dev: bool) {
     println!("Usage:");
     println!("  revault_key_server run [--config PATH] [--bind ADDR] [--dev]");
-    println!("  revault_key_server install [--force-config]");
+    println!("  revault_key_server install [--config PATH] [--profile NAME] [--owner FINGERPRINT]");
     println!("  revault_key_server uninstall [--purge-data]");
     println!("  revault_key_server start");
     println!("  revault_key_server stop");
@@ -718,7 +796,9 @@ fn print_help(dev: bool) {
     }
     println!();
     println!("Options:");
-    println!("  --config PATH         Read server config file");
+    println!("  --config PATH         Configuration Lockbox (default {CONFIG_PATH})");
+    println!("  --profile NAME        Machine Vault Profile (default default)");
+    println!("  --owner FINGERPRINT   Expected signing fingerprint");
     println!("  --bind ADDR          Bind address for the HTTP server");
     println!("  --dev                Enable developer/test command-line overrides");
     println!("  --peer-url URL        Peer /v1/replicate URL for resync-peer");
@@ -793,6 +873,9 @@ fn split_peer_url_args(
 
 fn config_from_args(args: Vec<String>) -> Result<ServerConfig, Box<dyn std::error::Error>> {
     validate_config_args_with_clap(&args)?;
+    let option_value = |key: &str| args.windows(2).find(|a| a[0] == key).map(|a| a[1].as_str());
+    let profile = option_value("--profile");
+    let pin = option_value("--owner");
     let mut config = ServerConfig::default();
     let dev_options = args.iter().any(|arg| arg == "--dev");
     let mut index = 0;
@@ -818,7 +901,18 @@ fn config_from_args(args: Vec<String>) -> Result<ServerConfig, Box<dyn std::erro
             }
             "--config" => {
                 index += 1;
-                apply_config_file(&mut config, args.get(index).ok_or("missing value")?)?;
+                let path = args.get(index).ok_or("missing value")?;
+                if path.ends_with(".toml") {
+                    if profile.is_some() || pin.is_some() {
+                        return Err("Profile and owner require a Lockbox".into());
+                    }
+                    apply_config_file(&mut config, path)?;
+                } else {
+                    lockbox_config::load(&mut config, path, profile.unwrap_or("default"), pin)?;
+                }
+            }
+            "--profile" | "--owner" => {
+                index += 1;
             }
             "--dev" => config.developer_mode = true,
             "--server-id" => {
@@ -1150,8 +1244,16 @@ fn apply_config_file(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let text = fs::read_to_string(path)
         .map_err(|err| format!("could not read server configuration {path}: {err}"))?;
+    apply_config_text(config, path, &text)
+}
+
+fn apply_config_text(
+    config: &mut ServerConfig,
+    path: &str,
+    text: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
     // The TOML error's Display includes source lines which can contain credentials.
-    let parsed: TomlConfigFile = toml::from_str(&text).map_err(|err| {
+    let parsed: TomlConfigFile = toml::from_str(text).map_err(|err| {
         let line = err.span().map_or(String::new(), |span| {
             let number = text
                 .bytes()
@@ -1444,15 +1546,20 @@ mod tests {
     #[test]
     fn install_elevates_the_exact_path_and_only_requested_options() {
         let path = "/home/alice/cargo bin/revault_key_server";
-        for force in [false, true] {
-            let command = super::install_command(std::path::Path::new(path), force);
-            assert_eq!(command.get_program(), "sudo");
-            let mut expected = vec!["-u", "root", "--", path, "install"];
-            if force {
-                expected.push("--force-config");
-            }
-            assert!(command.get_args().eq(expected));
-        }
+        let command = super::install_command(
+            std::path::Path::new(path),
+            &["--profile".into(), "worker".into()],
+        );
+        assert_eq!(command.get_program(), "sudo");
+        assert!(command.get_args().eq([
+            "-u",
+            "root",
+            "--",
+            path,
+            "install",
+            "--profile",
+            "worker"
+        ]));
     }
 
     #[test]

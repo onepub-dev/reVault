@@ -30,6 +30,7 @@ struct Pending {
 pub(super) struct Accounting {
     directory: PathBuf,
     records: PathBuf,
+    key: crate::StorageKey,
 }
 
 fn invalid() -> io::Error {
@@ -57,11 +58,18 @@ fn checkpoint(point: u8) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 fn read<T: serde::de::DeserializeOwned>(path: &Path) -> io::Result<T> {
-    if std::fs::metadata(path)?.len() > 16384 {
+    read_protected(&crate::StorageKey::default(), path)
+}
+fn read_protected<T: serde::de::DeserializeOwned>(
+    key: &crate::StorageKey,
+    path: &Path,
+) -> io::Result<T> {
+    if std::fs::metadata(path)?.len() > 16384 + key.overhead() as u64 {
         return Err(invalid());
     }
-    serde_json::from_slice(&std::fs::read(path)?).map_err(|_| invalid())
+    serde_json::from_slice(&key.read(path)?).map_err(|_| invalid())
 }
 
 pub(super) fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -84,8 +92,15 @@ fn sync_directory(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 fn save<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
-    atomic_write(path, &serde_json::to_vec(value).map_err(|_| invalid())?)
+    save_protected(&crate::StorageKey::default(), path, value)
+}
+fn save_protected<T: Serialize>(key: &crate::StorageKey, path: &Path, value: &T) -> io::Result<()> {
+    atomic_write(
+        path,
+        &key.encode(path, &serde_json::to_vec(value).map_err(|_| invalid())?)?,
+    )
 }
 
 /// The held handle protects against other processes and duplicate store instances.
@@ -115,7 +130,15 @@ pub(super) fn lock_directory(directory: &Path) -> io::Result<File> {
 }
 
 impl Accounting {
+    #[cfg(test)]
     pub(super) fn open(records: &Path, now: u64) -> io::Result<Self> {
+        Self::open_protected(records, now, &crate::StorageKey::default())
+    }
+    pub(super) fn open_protected(
+        records: &Path,
+        now: u64,
+        key: &crate::StorageKey,
+    ) -> io::Result<Self> {
         let directory = records.join("accounting");
         let marker = records.join(".exchange-accounting-initialized");
         if marker.exists() && !directory.is_dir() {
@@ -125,7 +148,8 @@ impl Accounting {
             // Publish a complete initial state; a crash must not strand an
             // empty accounting directory that resembles damaged history.
             let initial = tempfile::tempdir_in(records)?;
-            save(
+            save_protected(
+                key,
                 &initial.path().join("aggregate"),
                 &ExchangeStats {
                     schema_version: 1,
@@ -142,6 +166,7 @@ impl Accounting {
         let value = Self {
             directory,
             records: records.to_owned(),
+            key: key.clone(),
         };
         value.recover()?;
         if !marker.exists() {
@@ -151,7 +176,7 @@ impl Accounting {
     }
 
     fn aggregate(&self) -> io::Result<ExchangeStats> {
-        let stats: ExchangeStats = read(&self.directory.join("aggregate"))?;
+        let stats: ExchangeStats = read_protected(&self.key, &self.directory.join("aggregate"))?;
         if stats.schema_version != 1 || stats.scope != "local_state_directory" {
             return Err(invalid());
         }
@@ -166,7 +191,7 @@ impl Accounting {
     pub(super) fn recover(&self) -> io::Result<()> {
         let current = self.aggregate()?;
         let path = self.directory.join("pending");
-        let pending: Pending = match read(&path) {
+        let pending: Pending = match read_protected(&self.key, &path) {
             Ok(value) => value,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(error),
@@ -207,12 +232,13 @@ impl Accounting {
             .sync_all()?;
         checkpoint(9)?;
         sync_directory(&self.directory)?;
-        save(
+        save_protected(
+            &self.key,
             &self.records.join(format!("{}.json", pending.receipt.id)),
             &Stored::Receipt(pending.receipt),
         )?;
         checkpoint(2)?;
-        save(&self.directory.join("aggregate"), &pending.after)?;
+        save_protected(&self.key, &self.directory.join("aggregate"), &pending.after)?;
         checkpoint(3)?;
         std::fs::remove_file(path)?;
         checkpoint(5)?;
@@ -229,7 +255,8 @@ impl Accounting {
             .checked_add(1)
             .ok_or_else(|| io::Error::other("exchange accounting counter exhausted"))?;
         checkpoint(0)?;
-        save(
+        save_protected(
+            &self.key,
             &self.directory.join("pending"),
             &Pending {
                 before,

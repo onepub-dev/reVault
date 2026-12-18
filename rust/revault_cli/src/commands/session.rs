@@ -266,7 +266,8 @@ fn auto_open_status(format: super::output::OutputFormat) -> CliResult<()> {
     let mut status = platform_secret_store_status()?;
     let machine = super::machine::configured()?;
     if machine {
-        status.backend = revault_authenticator::machine::PROVIDER;
+        status.backend =
+            revault_vault_api::machine::provider(&revault_vault_api::default_vault_path()?)?;
         status.item = revault_vault_api::default_vault_path()?
             .display()
             .to_string();

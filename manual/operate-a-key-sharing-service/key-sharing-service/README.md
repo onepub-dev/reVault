@@ -33,4 +33,4 @@ revault_key_server run --help
 
 The [Configuration](configuration.md) and [Topology server](topology-server.md) pages describe clustered deployments. Keep replication tokens out of source control and use HTTPS between every public or replication endpoint.
 
-The service holds public keys and short-lived exchange state, not private Profile keys or Lockbox contents. Even so, monitor it as an internet-facing security service and keep it patched.
+The service exchanges public Profiles. It also uses its own private machine Profile to open the configuration Lockbox. See [provisioning and recovery](configuration.md) before upgrading. Protect the service account, monitor the public endpoint and keep the server patched.

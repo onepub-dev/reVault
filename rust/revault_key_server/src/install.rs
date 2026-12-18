@@ -10,23 +10,46 @@ use std::time::Duration;
 const UNIT_PATH: &str = "/etc/systemd/system/revault_key_server.service";
 const INSTALL_BINARY_PATH: &str = "/usr/local/bin/revault_key_server";
 const CONFIG_DIR: &str = "/etc/revault";
-/// Represents the path constant case.
-pub const CONFIG_PATH: &str = "/etc/revault/key-server.toml";
+/// Default signed configuration Lockbox.
+pub const CONFIG_PATH: &str = "/etc/revault/key-server.lbox";
+/// Dedicated root-provisioned machine Vault for the system service.
+pub const VAULT_DIR: &str = "/etc/revault/vault";
+
+/// Recover the settings chosen when installing this unit, including the pinned signer.
+pub fn installed_options() -> Option<(String, String, String)> {
+    let unit = fs::read_to_string(UNIT_PATH).ok()?;
+    unit_options(&unit)
+}
+
+fn unit_options(unit: &str) -> Option<(String, String, String)> {
+    let line = unit
+        .lines()
+        .find_map(|line| line.strip_prefix("ExecStart="))?;
+    match line.split_ascii_whitespace().collect::<Vec<_>>().as_slice() {
+        [_, "run", "--config", file, "--profile", profile, "--owner", owner] => {
+            Some((file.to_string(), profile.to_string(), owner.to_string()))
+        }
+        _ => None,
+    }
+}
 const LEGACY_CONFIG_PATH: &str = "/etc/lockbox/key-server.toml";
 const STATE_DIR: &str = "/var/lib/revault-key-server";
 const CACHE_DIR: &str = "/var/cache/revault-key-server";
 const USER: &str = "revault-publish";
 
 /// Install the service and restart it with the selected binary and configuration.
-pub fn install_systemd(force_config: bool) -> Result<(), Box<dyn std::error::Error>> {
+pub fn install_systemd(
+    path: &str,
+    profile: &str,
+    owner: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
     require_root("install")?;
+    let args = service_arguments(path, profile, owner)?;
+    let credential = revault_vault_api::machine::system_directive(Path::new(VAULT_DIR))?;
     // Ask before modifying the binary, configuration, permissions or unit.
     if std::io::stdin().is_terminal()
         && systemctl_state(&["is-active", "revault_key_server.service"]) == "active"
     {
-        if force_config {
-            eprintln!("--force-config will replace {CONFIG_PATH} with the default configuration.");
-        }
         eprint!("The key server is running. Install and restart it now? [y/N] ");
         std::io::stderr().flush()?;
         let mut answer = String::new();
@@ -52,19 +75,28 @@ pub fn install_systemd(force_config: bool) -> Result<(), Box<dyn std::error::Err
     chown_tree(STATE_DIR)?;
     chown_tree(CACHE_DIR)?;
     install_binary()?;
-    if force_config || !Path::new(CONFIG_PATH).exists() {
-        fs::write(CONFIG_PATH, default_config())?;
-        println!("Wrote default configuration to {CONFIG_PATH}");
-    } else {
-        println!("Using existing configuration from {CONFIG_PATH}");
+    let group = format!("root:{USER}");
+    for file in [
+        path,
+        "/etc/revault/vault/local-vault.lbox",
+        "/etc/revault/vault/local-vault.machine",
+    ] {
+        if !fs::symlink_metadata(file)?.is_file() {
+            return Err(format!("expected a regular file: {file}").into());
+        }
+        chown_owner_group(&group, file)?;
+        set_file_permissions(file, 0o640)?;
     }
-    set_file_permissions(CONFIG_PATH, 0o640)?;
-    chown_config()?;
-    fs::write(UNIT_PATH, unit_file(INSTALL_BINARY_PATH))?;
+    chown_owner_group(&group, VAULT_DIR)?;
+    set_dir_permissions(VAULT_DIR, 0o750)?;
+    fs::write(
+        UNIT_PATH,
+        unit_file(INSTALL_BINARY_PATH, &credential, &args),
+    )?;
     run("systemctl", &["daemon-reload"])?;
     run("systemctl", &["enable", "revault_key_server.service"])?;
     run("systemctl", &["reset-failed", "revault_key_server.service"])?;
-    println!("Restarting revault_key_server with {CONFIG_PATH}...");
+    println!("Restarting revault_key_server with {path}...");
     if let Err(err) = run("systemctl", &["restart", "revault_key_server.service"]) {
         return Err(format!(
             "{err}\nRun `sudo {INSTALL_BINARY_PATH} doctor` for an English diagnostic, then inspect logs with:\n  sudo journalctl -u revault_key_server -n 50 --no-pager"
@@ -163,7 +195,7 @@ pub fn uninstall_systemd(purge_data: bool) -> Result<(), Box<dyn std::error::Err
     if purge_data {
         let _ = fs::remove_dir_all(STATE_DIR);
         let _ = fs::remove_dir_all(CACHE_DIR);
-        let _ = fs::remove_file(CONFIG_PATH);
+        // Keep the independently managed Lockbox and Vault for recovery.
     }
     println!("uninstalled revault_key_server systemd service");
     Ok(())
@@ -187,7 +219,7 @@ pub fn stop_systemd() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Returns the print status.
-pub fn print_status() -> Result<(), Box<dyn std::error::Error>> {
+pub fn print_status(path: &str) -> Result<(), Box<dyn std::error::Error>> {
     require_root("doctor")?;
     let installed = Path::new(UNIT_PATH).exists();
     let enabled = systemctl_state(&["is-enabled", "revault_key_server.service"]);
@@ -205,17 +237,17 @@ pub fn print_status() -> Result<(), Box<dyn std::error::Error>> {
     println!("  Unit: {UNIT_PATH}");
     if active == "active" {
         println!("  Main PID: {main_pid}");
-        let modified = fs::metadata(CONFIG_PATH).and_then(|m| m.modified()).ok();
+        let modified = fs::metadata(path).and_then(|m| m.modified()).ok();
         println!("{}", config_freshness(service_started_at(), modified));
     }
 
     println!();
     println!("Configuration");
-    println!("  Path: {CONFIG_PATH}");
-    println!("  Present: {}", yes_no(Path::new(CONFIG_PATH).exists()));
+    println!("  Path: {path}");
+    println!("  Present: {}", yes_no(Path::new(path).exists()));
     println!(
         "  Service account can read it: {}",
-        service_can_read_path(CONFIG_PATH)
+        service_can_read_path(path)
     );
     println!("  State directory: {STATE_DIR}");
     println!(
@@ -235,7 +267,7 @@ pub fn print_status() -> Result<(), Box<dyn std::error::Error>> {
         println!();
         println!("Migration warning");
         println!("  Legacy configuration found at {LEGACY_CONFIG_PATH}.");
-        println!("  The current installer uses {CONFIG_PATH}; migrate settings before restarting.");
+        println!("  The current installer uses {path}; migrate settings before restarting.");
     }
 
     if installed {
@@ -509,10 +541,6 @@ fn chown_tree(path: &str) -> Result<(), Box<dyn std::error::Error>> {
     )
 }
 
-fn chown_config() -> Result<(), Box<dyn std::error::Error>> {
-    chown_owner_group(&format!("root:{USER}"), CONFIG_PATH)
-}
-
 fn chown_owner_group(owner_group: &str, path: &str) -> Result<(), Box<dyn std::error::Error>> {
     run("chown", &[owner_group, path])
 }
@@ -539,45 +567,28 @@ fn set_file_permissions(_path: &str, _mode: u32) -> Result<(), Box<dyn std::erro
     Ok(())
 }
 
-fn default_config() -> &'static str {
-    "bind_addr = \"127.0.0.1:8089\"\n\
-state_dir = \"/var/lib/revault-key-server\"\n\
-server_id = 0\n\
-cluster_id = \"default\"\n\
-public_url = \"https://revaultkeyshare0.onepub.dev/v1/publish\"\n\
-topology_version = 1\n\
-origin_epoch = 1\n\
-verification_ttl_seconds = 1800\n\
-default_receive_ttl_seconds = 7200\n\
-max_receive_ttl_seconds = 7200\n\
-max_payload_bytes = 8192\n\
-max_receives_per_publish = 8\n\
-rate_limit_per_minute = 0\n\
-rate_limit_burst = 0\n\
-smtp_host = \"smtp.gmail.com\"\n\
-smtp_port = 587\n\
-smtp_username = \"\"\n\
-smtp_password = \"\"\n\
-smtp_from = \"\"\n\
-smtp_tls = \"starttls\"\n\
-smtp_timeout_seconds = 30\n\
-verification_email_subject = \"Verify your reVault publish\"\n\
-verification_email_template = \"Verify {email} for this reVault publish:\\n\\n{verification_url}\\n\\nThis link expires in 30 minutes.\"\n\
-verification_email_rate_limit_per_hour = 5\n\
-verification_email_ip_rate_limit_per_hour = 0\n\
-\n\
-[[topology_server]]\n\
-id = 0\n\
-url = \"https://revaultkeyshare0.onepub.dev/v1/publish\"\n\
-status = \"active\"\n\
-\n\
-[[route]]\n\
-owner = 0\n\
-primary = 0\n\
-failover = []\n"
+fn service_arguments(
+    path: &str,
+    profile: &str,
+    owner: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    if !Path::new(path).is_absolute()
+        || !path.ends_with(".lbox")
+        || ![path, profile, owner].iter().all(|s| {
+            !s.is_empty()
+                && !s.starts_with('-')
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+        })
+    {
+        return Err("use an absolute .lbox path and simple service identifiers without spaces or special characters".into());
+    }
+    Ok(format!(
+        "--config {path} --profile {profile} --owner {owner}"
+    ))
 }
 
-fn unit_file(binary: &str) -> String {
+fn unit_file(binary: &str, credential: &str, args: &str) -> String {
     format!(
         "[Unit]
 Description=reVault Key Rendezvous Server
@@ -588,7 +599,8 @@ Wants=network-online.target
 Type=simple
 User={USER}
 Group={USER}
-ExecStart={binary} run --config {CONFIG_PATH}
+{credential}
+ExecStart={binary} run {args}
 Restart=always
 RestartSec=2
 Environment=REVAULT_KEY_SERVER_JOURNAL=1
@@ -616,7 +628,7 @@ WantedBy=multi-user.target
 
 #[cfg(test)]
 mod tests {
-    use super::{default_config, sudo_command, unit_file, CONFIG_PATH};
+    use super::{sudo_command, unit_file, CONFIG_PATH};
 
     #[test]
     fn restart_requires_an_explicit_yes_when_prompted() {
@@ -692,7 +704,16 @@ mod tests {
 
     #[test]
     fn unit_runs_from_config_and_restarts_on_boot_failures() {
-        let unit = unit_file("/usr/local/bin/revault_key_server");
+        let args = super::service_arguments(CONFIG_PATH, "default", "abc").unwrap();
+        let unit = unit_file(
+            "/usr/local/bin/revault_key_server",
+            "SetCredentialEncrypted=revault-abc:YWJj",
+            &args,
+        );
+        assert_eq!(
+            super::unit_options(&unit),
+            Some((CONFIG_PATH.into(), "default".into(), "abc".into()))
+        );
         assert!(unit.contains("ExecStart=/usr/local/bin/revault_key_server run --config "));
         assert!(unit.contains(CONFIG_PATH));
         assert!(unit.contains("Restart=always"));
@@ -706,17 +727,8 @@ mod tests {
     }
 
     #[test]
-    fn default_config_includes_public_single_server_topology() {
-        let config = default_config();
-        assert!(config.contains("bind_addr = \"127.0.0.1:8089\""));
-        assert!(config.contains("rate_limit_per_minute = 0"));
-        assert!(config.contains("rate_limit_burst = 0"));
-        assert!(config.contains("verification_email_ip_rate_limit_per_hour = 0"));
-        assert!(config.contains("server_id = 0"));
-        assert!(config.contains("public_url = \"https://revaultkeyshare0.onepub.dev/v1/publish\""));
-        assert!(config.contains("[[topology_server]]"));
-        assert!(config.contains("url = \"https://revaultkeyshare0.onepub.dev/v1/publish\""));
-        assert!(config.contains("[[route]]"));
-        assert!(config.contains("primary = 0"));
+    fn refuse_unit_injection() {
+        assert!(super::service_arguments(CONFIG_PATH, "x\nExecStart=foo", "owner").is_err());
+        assert!(super::service_arguments("/tmp/%n.lbox", "default", "owner").is_err());
     }
 }

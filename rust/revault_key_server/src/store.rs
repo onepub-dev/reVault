@@ -3,12 +3,13 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::server_log::log_server_event;
+use crate::{protection::invalid, StorageKey};
 use getrandom::fill as getrandom;
 use sha2::{Digest, Sha256};
 
@@ -53,6 +54,8 @@ const STATUS_CACHE_TTL: Duration = Duration::from_secs(1);
 const VERIFICATION_ABUSE_BLOCK_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
 type RecordHash = [u8; HASH_LEN];
+mod migration;
+pub use migration::encrypt_state;
 type ExpiryBucket = (u64, Vec<(RecordHash, String)>);
 type PendingOutbox = VecDeque<(u64, Vec<u8>)>;
 
@@ -72,6 +75,8 @@ struct ReplicationOriginState {
 #[derive(Clone, Debug)]
 /// Represents server config.
 pub struct ServerConfig {
+    /// Optional database key obtained from the protected configuration.
+    pub storage_key: StorageKey,
     /// Single active owner of reciprocal exchanges; failover requires explicit promotion.
     pub exchange_owner_id: u8,
     /// Maximum admitted reciprocal invitations; active invitations are never evicted.
@@ -180,6 +185,7 @@ pub enum SmtpTlsMode {
 impl Default for ServerConfig {
     fn default() -> Self {
         Self {
+            storage_key: StorageKey::default(),
             exchange_owner_id: 0,
             exchange_max_invitations: 1_000_000,
             exchange_max_bytes: 1024 * 1024 * 1024,
@@ -341,19 +347,84 @@ struct ReplicaPut<'a> {
     receives: u16,
 }
 
+#[derive(Clone, Debug)]
+struct StateFile {
+    path: PathBuf,
+    key: StorageKey,
+}
+impl StateFile {
+    fn new(path: PathBuf, key: &StorageKey) -> Self {
+        Self {
+            path,
+            key: key.clone(),
+        }
+    }
+}
+impl AsRef<Path> for StateFile {
+    fn as_ref(&self) -> &Path {
+        &self.path
+    }
+}
+
 struct ReplicationQueue<'a> {
     sequence: &'a mut u64,
-    sequence_path: &'a Path,
-    outbox_path: &'a Path,
+    sequence_path: &'a StateFile,
+    outbox_path: &'a StateFile,
     pending: &'a mut PendingOutbox,
     origin_server_id: u8,
     origin_epoch: u64,
     token: &'a [u8],
 }
 
+struct Segment {
+    inner: File,
+    key: StorageKey,
+    id: usize,
+}
+
+impl std::ops::Deref for Segment {
+    type Target = File;
+    fn deref(&self) -> &File {
+        &self.inner
+    }
+}
+impl std::ops::DerefMut for Segment {
+    fn deref_mut(&mut self) -> &mut File {
+        &mut self.inner
+    }
+}
+
+// The physical offset identifies the complete encrypted frame. Authenticate
+// the shard, position and framing before using lengths inside the plaintext.
+impl Segment {
+    fn context(&self, offset: u64, header: &[u8]) -> Vec<u8> {
+        [
+            b"segment/v1".as_slice(),
+            &(self.id as u64).to_be_bytes(),
+            &offset.to_be_bytes(),
+            header,
+        ]
+        .concat()
+    }
+
+    fn frame(&mut self, offset: u64) -> std::io::Result<(u16, Vec<u8>)> {
+        let mut header = [0u8; RECORD_HEADER_LEN];
+        self.read_exact(&mut header)?;
+        let len = u32::from_be_bytes(header[12..16].try_into().unwrap()) as usize;
+        if !(40..=64 * 1024 * 1024).contains(&len) {
+            return Err(invalid());
+        }
+        let mut data = vec![0; len];
+        self.read_exact(&mut data)?;
+        let body = self.key.open(&self.context(offset, &header), &data)?;
+        Ok((u16::from_be_bytes([header[6], header[7]]), body))
+    }
+}
+
 struct Shard {
+    spilled: AtomicBool,
     path: PathBuf,
-    file: Mutex<File>,
+    file: Mutex<Segment>,
     index: Mutex<HashMap<RecordHash, PublishEntry>>,
     expiry_buckets: Mutex<VecDeque<ExpiryBucket>>,
 }
@@ -364,7 +435,9 @@ pub struct PublishStore {
     config: ServerConfig,
     auto_routes: bool,
     secret: [u8; 32],
+    _spill_dir: Option<tempfile::TempDir>,
     bucket_dir: PathBuf,
+    bucket_locks: [Mutex<()>; 64],
     shards: Vec<Shard>,
     verifications: Mutex<HashMap<String, VerificationEntry>>,
     email_rate_limits: Mutex<EmailRateLimits>,
@@ -379,10 +452,10 @@ pub struct PublishStore {
     misses: AtomicU64,
     live: AtomicUsize,
     replication_state: Mutex<ReplicationState>,
-    replication_state_path: PathBuf,
+    replication_state_path: StateFile,
     replication_tx: Option<mpsc::SyncSender<ReplicationEventKind>>,
-    replication_outbox_path: PathBuf,
-    replication_sequence_path: PathBuf,
+    replication_outbox_path: StateFile,
+    replication_sequence_path: StateFile,
     topology: Mutex<ClusterTopology>,
 }
 
@@ -520,7 +593,26 @@ impl PublishStore {
         protocol::put_string(&mut payload, &err.to_string());
         self.encode_response_with_topology(operation, status, &payload)
     }
-    /// Opens an existing lockbox.
+    /// Check that a configured server can authenticate the existing state without changing it.
+    pub fn check_storage_key(config: &ServerConfig) -> Result<bool, StoreError> {
+        let path = config.state_dir.join("server.secret");
+        if path.try_exists()? {
+            load_existing_secret(&path, &config.storage_key)?;
+            return Ok(true);
+        }
+        if config
+            .state_dir
+            .join("published-payloads-000.seg")
+            .try_exists()?
+        {
+            return Err(StoreError::Config(
+                "server.secret is missing from existing state; restore the matching backup".into(),
+            ));
+        }
+        Ok(false)
+    }
+
+    /// Open the server's state and rebuild the live index.
     pub fn open(mut config: ServerConfig) -> Result<Self, StoreError> {
         const MAX_SERVER_ID: u8 = 35;
         if config.developer_mode
@@ -564,16 +656,42 @@ impl PublishStore {
         let auto_routes = config.topology_routes.is_empty();
         let bucket_dir = config.state_dir.join("index");
         fs::create_dir_all(&bucket_dir)?;
-        let replication_state_path = config.state_dir.join("replication-state.bin");
+        // Encrypted segments are authoritative. Rebuild overflow indexes
+        // after restart since compaction can change physical offsets.
+        let spill_dir = if config.storage_key.enabled() {
+            Some(tempfile::tempdir_in(&bucket_dir)?)
+        } else {
+            None
+        };
+        let bucket_dir = spill_dir
+            .as_ref()
+            .map(|dir| dir.path().to_owned())
+            .unwrap_or(bucket_dir);
+        let replication_state_path = StateFile::new(
+            config.state_dir.join("replication-state.bin"),
+            &config.storage_key,
+        );
+        Self::check_storage_key(&config)?;
+        let secret = load_or_create_secret(&config.state_dir, &config.storage_key)?;
         let replication_state = load_replication_state(&replication_state_path)?;
-        let replication_outbox_path = config.state_dir.join("replication-outbox.bin");
-        let replication_sequence_path = config.state_dir.join("replication-origin-sequence");
+        let replication_outbox_path = StateFile::new(
+            config.state_dir.join("replication-outbox.bin"),
+            &config.storage_key,
+        );
+        let replication_sequence_path = StateFile::new(
+            config.state_dir.join("replication-origin-sequence"),
+            &config.storage_key,
+        );
+        if config.storage_key.enabled() {
+            load_outbox_pending(&replication_outbox_path)?;
+            load_replication_sequence(&replication_sequence_path)?;
+        }
         let replication_tx = start_replication_worker(
             &config,
             &replication_outbox_path,
             &replication_sequence_path,
         );
-        let secret = load_or_create_secret(&config.state_dir)?;
+
         let shard_count = config.shard_count.max(1);
         let cache_per_shard = config.index_cache_entries / shard_count;
         let mut shards = Vec::with_capacity(shard_count);
@@ -582,18 +700,25 @@ impl PublishStore {
             let path = config
                 .state_dir
                 .join(format!("published-payloads-{shard_id:03}.seg"));
-            let mut file = OpenOptions::new()
+            let file = OpenOptions::new()
                 .create(true)
                 .read(true)
                 .write(true)
                 .truncate(false)
                 .open(&path)?;
+            let mut file = Segment {
+                inner: file,
+                key: config.storage_key.clone(),
+                id: shard_id,
+            };
             let mut index = replay(&mut file)?;
             live += index.len();
-            if cache_per_shard > 0 && index.len() > cache_per_shard {
+            if !config.storage_key.enabled() && cache_per_shard > 0 && index.len() > cache_per_shard
+            {
                 index = index.into_iter().take(cache_per_shard).collect();
             }
             shards.push(Shard {
+                spilled: AtomicBool::new(false),
                 path,
                 file: Mutex::new(file),
                 index: Mutex::new(index),
@@ -602,7 +727,7 @@ impl PublishStore {
         }
         let email_tx = spawn_verification_email_worker(&config);
         let topology = Self::build_initial_topology(&config);
-        let exchanges = crate::exchange_store::ExchangeStore::open(
+        let exchanges = crate::exchange_store::ExchangeStore::open_protected(
             &config.state_dir.join("exchanges"),
             crate::exchange_store::ExchangeLimits {
                 invitations: config.exchange_max_invitations,
@@ -610,13 +735,16 @@ impl PublishStore {
                 per_identity: config.exchange_per_identity,
             },
             unix_ms(SystemTime::now()),
+            &config.storage_key,
         )?;
-        Ok(Self {
+        let store = Self {
+            _spill_dir: spill_dir,
             exchanges,
             config,
             auto_routes,
             secret,
             bucket_dir,
+            bucket_locks: std::array::from_fn(|_| Mutex::new(())),
             shards,
             verifications: Mutex::new(HashMap::new()),
             email_rate_limits: Mutex::new(EmailRateLimits::default()),
@@ -636,7 +764,25 @@ impl PublishStore {
             replication_outbox_path,
             replication_sequence_path,
             topology: Mutex::new(topology),
-        })
+        };
+        if store.config.storage_key.enabled() {
+            for shard in &store.shards {
+                let mut index = lock_store(&shard.index, "shard index")?;
+                if index.len() > cache_per_shard {
+                    shard.spilled.store(true, Ordering::Release);
+                    let mut cached = HashMap::with_capacity(cache_per_shard);
+                    for (hash, entry) in index.drain() {
+                        if cached.len() < cache_per_shard {
+                            cached.insert(hash, entry);
+                        } else {
+                            store.append_bucket_put(&hash, &entry)?;
+                        }
+                    }
+                    *index = cached;
+                }
+            }
+        }
+        Ok(store)
     }
 
     /// Returns the handle.
@@ -1122,11 +1268,8 @@ impl PublishStore {
             append_put(&mut file, &code_hash, &entry, &publish_payload)?;
         entry.payload_offset = payload_offset;
         entry.payload_len = payload_len;
-        self.append_bucket_put(&code_hash, &entry)?;
         let contact_email = entry.contact_email.clone();
-        if index.len() < self.config.index_cache_entries / self.shards.len().max(1) {
-            index.insert(code_hash, entry);
-        }
+        self.index_put(&mut index, code_hash, entry)?;
         lock_store(&shard.expiry_buckets, "expiry buckets")?.push_back((
             verification_expires_at_ms,
             vec![(code_hash, publish_code.clone())],
@@ -1352,10 +1495,10 @@ impl PublishStore {
         let code_hash = self.code_hash(publish_code);
         let shard = &self.shards[self.shard_for(&code_hash)];
         let mut index = lock_store(&shard.index, "shard index")?;
-        let cached = index.contains_key(&code_hash);
+        let mut prefetched = None;
         let mut entry = match index.get(&code_hash) {
             Some(entry) => entry.clone(),
-            None => match self.lookup_bucket(&code_hash)? {
+            None => match self.lookup_with_payload(&code_hash, &mut prefetched)? {
                 Some(mut entry) => {
                     entry.publish_code = publish_code.to_string();
                     entry
@@ -1379,16 +1522,16 @@ impl PublishStore {
             entry.receive_ttl_ms
         };
         let mut file = lock_store(&shard.file, "shard file")?;
-        let payload = read_payload(&mut file, entry.payload_offset, entry.payload_len)?;
+        let payload = match prefetched {
+            Some(bytes) => bytes,
+            None => read_payload(&mut file, entry.payload_offset, entry.payload_len)?,
+        };
         entry.email_verified_at_ms = verified_at_ms;
         entry.expires_at_ms = verified_at_ms.saturating_add(receive_ttl_ms);
         let (payload_offset, payload_len) = append_put(&mut file, &code_hash, &entry, &payload)?;
         entry.payload_offset = payload_offset;
         entry.payload_len = payload_len;
-        self.append_bucket_put(&code_hash, &entry)?;
-        if cached || index.len() < self.config.index_cache_entries / self.shards.len().max(1) {
-            index.insert(code_hash, entry.clone());
-        }
+        self.index_put(&mut index, code_hash, entry.clone())?;
         lock_store(&shard.expiry_buckets, "expiry buckets")?.push_back((
             entry.expires_at_ms,
             vec![(code_hash, publish_code.to_string())],
@@ -1515,12 +1658,13 @@ impl PublishStore {
         let code_hash = self.code_hash(publish_code);
         let shard = &self.shards[self.shard_for(&code_hash)];
         let mut index = lock_store(&shard.index, "shard index")?;
+        let mut prefetched = None;
         let mut cached = true;
         let mut entry = match index.get(&code_hash) {
             Some(entry) => entry.clone(),
             None => {
                 cached = false;
-                match self.lookup_bucket(&code_hash)? {
+                match self.lookup_with_payload(&code_hash, &mut prefetched)? {
                     Some(entry) => entry,
                     None => {
                         self.misses.fetch_add(1, Ordering::Relaxed);
@@ -1555,10 +1699,14 @@ impl PublishStore {
         if entry.email_verified_at_ms == 0 {
             return Err(StoreError::EmailUnverified);
         }
+        // Authenticate the record before consuming a receive or replicating a tombstone.
+        let mut file = lock_store(&shard.file, "shard file")?;
+        let payload = match prefetched {
+            Some(bytes) => bytes,
+            None => read_payload(&mut file, entry.payload_offset, entry.payload_len)?,
+        };
         entry.receives += 1;
         let remaining = entry.max_receives.saturating_sub(entry.receives);
-        let payload_offset = entry.payload_offset;
-        let payload_len = entry.payload_len;
         let expires_at_ms = entry.expires_at_ms;
         let receives = entry.receives;
         if remaining == 0 {
@@ -1567,7 +1715,6 @@ impl PublishStore {
         } else if cached {
             index.insert(code_hash, entry.clone());
         }
-        let mut file = lock_store(&shard.file, "shard file")?;
         if remaining == 0 {
             append_tombstone(&mut file, &code_hash)?;
             self.append_bucket_tombstone(&code_hash)?;
@@ -1583,7 +1730,7 @@ impl PublishStore {
             });
         }
         drop(index);
-        let payload = read_payload(&mut file, payload_offset, payload_len)?;
+        drop(file);
         let email_verification = self.email_verification_for_receive(&entry);
         if remaining == 0 {
             lock_store(&self.verifications, "email verifications")?.remove(publish_code);
@@ -1844,10 +1991,7 @@ impl PublishStore {
         let (payload_offset, payload_len) = append_put(&mut file, &code_hash, &entry, put.payload)?;
         entry.payload_offset = payload_offset;
         entry.payload_len = payload_len;
-        self.append_bucket_put(&code_hash, &entry)?;
-        if index.len() < self.config.index_cache_entries / self.shards.len().max(1) {
-            index.insert(code_hash, entry);
-        }
+        self.index_put(&mut index, code_hash, entry)?;
         if !existed {
             self.live.fetch_add(1, Ordering::Relaxed);
         }
@@ -1865,10 +2009,8 @@ impl PublishStore {
     ) -> Result<(), StoreError> {
         let code_hash = self.code_hash(publish_code);
         let shard = &self.shards[self.shard_for(&code_hash)];
-        if self.lookup_bucket(&code_hash)?.is_some() {
-            if let Some(cached) = lock_store(&shard.index, "shard index")?.get_mut(&code_hash) {
-                cached.receives = receives;
-            }
+        if let Some(cached) = lock_store(&shard.index, "shard index")?.get_mut(&code_hash) {
+            cached.receives = receives;
         }
         let mut file = lock_store(&shard.file, "shard file")?;
         append_receive_count(&mut file, &code_hash, receives)?;
@@ -2284,6 +2426,26 @@ impl PublishStore {
             .join(format!("bucket-{:03x}.idx", bucket_for_hash(code_hash)))
     }
 
+    fn index_put(
+        &self,
+        index: &mut HashMap<RecordHash, PublishEntry>,
+        hash: RecordHash,
+        entry: PublishEntry,
+    ) -> Result<(), StoreError> {
+        let cached = index.len() < self.config.index_cache_entries / self.shards.len()
+            || index.contains_key(&hash);
+        if !cached {
+            self.shards[self.shard_for(&hash)]
+                .spilled
+                .store(true, Ordering::Release);
+        }
+        self.append_bucket_put(&hash, &entry)?;
+        if cached {
+            index.insert(hash, entry);
+        }
+        Ok(())
+    }
+
     fn append_bucket_put(
         &self,
         code_hash: &RecordHash,
@@ -2327,40 +2489,86 @@ impl PublishStore {
         code_hash: &RecordHash,
         record: &[u8; BUCKET_RECORD_LEN],
     ) -> Result<(), StoreError> {
+        if self.config.storage_key.enabled()
+            && !self.shards[self.shard_for(code_hash)]
+                .spilled
+                .load(Ordering::Acquire)
+        {
+            return Ok(());
+        }
+        let bucket = bucket_for_hash(code_hash);
+        let _guard = lock_store(&self.bucket_locks[bucket % 64], "bucket")?;
         let mut file = OpenOptions::new()
             .create(true)
             .append(true)
             .open(self.bucket_path(code_hash))?;
-        file.write_all(record)?;
+        if self.config.storage_key.enabled() {
+            let offset = file.metadata()?.len();
+            file.write_all(
+                &self
+                    .config
+                    .storage_key
+                    .seal(format!("index/{bucket}/{offset}").as_bytes(), record)?,
+            )?;
+        } else {
+            file.write_all(record)?;
+        }
         Ok(())
     }
 
     fn lookup_bucket(&self, code_hash: &RecordHash) -> Result<Option<PublishEntry>, StoreError> {
+        self.lookup_with_payload(code_hash, &mut None)
+    }
+
+    // An encrypted frame already contains the payload. Reuse the authenticated
+    // bytes for the current operation without retaining them in the index.
+    fn lookup_with_payload(
+        &self,
+        code_hash: &RecordHash,
+        prefetched: &mut Option<Vec<u8>>,
+    ) -> Result<Option<PublishEntry>, StoreError> {
+        if self.config.storage_key.enabled()
+            && !self.shards[self.shard_for(code_hash)]
+                .spilled
+                .load(Ordering::Acquire)
+        {
+            return Ok(None);
+        }
+        let bucket = bucket_for_hash(code_hash);
+        let _guard = lock_store(&self.bucket_locks[bucket % 64], "bucket")?;
         let path = self.bucket_path(code_hash);
         if !path.exists() {
             return Ok(None);
         }
         let mut file = OpenOptions::new().read(true).open(path)?;
-        let records = file.metadata()?.len() as usize / BUCKET_RECORD_LEN;
+        let key = &self.config.storage_key;
+        let size = BUCKET_RECORD_LEN + key.overhead();
+        let bytes = file.metadata()?.len() as usize;
+        if key.enabled() && !bytes.is_multiple_of(size) {
+            return Err(invalid().into());
+        }
+        let records = bytes / size;
         let mut latest_receives = None;
-        let mut record = [0_u8; BUCKET_RECORD_LEN];
+        let mut raw = vec![0; size];
         for index in (0..records).rev() {
-            file.seek(SeekFrom::Start((index * BUCKET_RECORD_LEN) as u64))?;
-            file.read_exact(&mut record)?;
+            let offset = index * size;
+            file.seek(SeekFrom::Start(offset as u64))?;
+            file.read_exact(&mut raw)?;
+            let record = key.open(format!("index/{bucket}/{offset}").as_bytes(), &raw)?;
             if record[1..1 + HASH_LEN] != code_hash[..] {
                 continue;
             }
             match record[0] {
                 BUCKET_TOMBSTONE => return Ok(None),
                 BUCKET_RECEIVE_COUNT => {
-                    latest_receives = Some(u16::from_be_bytes([record[55], record[56]]));
+                    latest_receives.get_or_insert(u16::from_be_bytes([record[55], record[56]]));
                 }
                 BUCKET_PUT => {
                     let mut delete_token_hash = [0_u8; HASH_LEN];
                     delete_token_hash.copy_from_slice(&record[17..17 + HASH_LEN]);
                     let receives =
                         latest_receives.unwrap_or(u16::from_be_bytes([record[55], record[56]]));
-                    return Ok(Some(PublishEntry {
+                    let mut entry = PublishEntry {
                         publish_code: String::new(),
                         delete_token_hash,
                         contact_email: None,
@@ -2385,7 +2593,52 @@ impl PublishStore {
                         ]),
                         max_receives: u16::from_be_bytes([record[53], record[54]]),
                         receives,
-                    }));
+                    };
+                    if key.enabled() {
+                        // The bucket has only a pointer. Recover the email and
+                        // code from the authenticated frame on cache misses.
+                        let id = self.shard_for(code_hash);
+                        let mut segment = Segment {
+                            inner: File::open(&self.shards[id].path)?,
+                            id,
+                            key: key.clone(),
+                        };
+                        segment.seek(SeekFrom::Start(entry.payload_offset))?;
+                        let (kind, body) = segment.frame(entry.payload_offset)?;
+                        if kind != KIND_PUT || body.get(..HASH_LEN) != Some(code_hash.as_slice()) {
+                            return Err(invalid().into());
+                        }
+                        let n = *body.get(HASH_LEN).ok_or_else(invalid)? as usize;
+                        entry.publish_code = std::str::from_utf8(
+                            body.get(HASH_LEN + 1..HASH_LEN + 1 + n)
+                                .ok_or_else(invalid)?,
+                        )
+                        .map_err(|_| invalid())?
+                        .to_owned();
+                        let start = put_record_payload_offset(&entry.publish_code);
+                        let end = start + entry.payload_len as usize;
+                        *prefetched = Some(body.get(start..end).ok_or_else(invalid)?.to_vec());
+                        let tail = body.get(end..).ok_or_else(invalid)?;
+                        if !tail.is_empty() {
+                            entry.contact_email = Some(Reader::new(tail).string()?);
+                        }
+                    } else {
+                        // The legacy fixed-width index omitted the contact email.
+                        // It follows the payload as a length-prefixed string.
+                        let mut segment = File::open(&self.shards[self.shard_for(code_hash)].path)?;
+                        segment.seek(SeekFrom::Start(
+                            entry
+                                .payload_offset
+                                .checked_add(entry.payload_len as u64)
+                                .ok_or_else(invalid)?,
+                        ))?;
+                        let mut tail = Vec::new();
+                        segment.take(4 + 254).read_to_end(&mut tail)?;
+                        if !tail.is_empty() && !tail.starts_with(RECORD_MAGIC) {
+                            entry.contact_email = Some(Reader::new(&tail).string()?);
+                        }
+                    }
+                    return Ok(Some(entry));
                 }
                 _ => {}
             }
@@ -2450,29 +2703,32 @@ fn prune_rate_bucket(bucket: &mut VecDeque<u64>, cutoff_ms: u64) {
     }
 }
 
-fn load_or_create_secret(state_dir: &std::path::Path) -> Result<[u8; 32], StoreError> {
+fn load_or_create_secret(
+    state_dir: &std::path::Path,
+    key: &StorageKey,
+) -> Result<[u8; 32], StoreError> {
     let path = state_dir.join("server.secret");
     if path.exists() {
         restrict_secret_file_permissions(&path)?;
-        return load_existing_secret(&path);
+        return load_existing_secret(&path, key);
     }
     let mut secret = [0_u8; 32];
     getrandom(&mut secret).map_err(|err| StoreError::Io(std::io::Error::other(err.to_string())))?;
-    match write_secret_file(&path, &secret) {
+    match write_secret_file(&path, &key.encode(&path, &secret)?) {
         Ok(()) => Ok(secret),
         Err(StoreError::Io(err)) if err.kind() == std::io::ErrorKind::AlreadyExists => {
             restrict_secret_file_permissions(&path)?;
-            load_existing_secret(&path)
+            load_existing_secret(&path, key)
         }
         Err(err) => Err(err),
     }
 }
 
-fn load_existing_secret(path: &std::path::Path) -> Result<[u8; 32], StoreError> {
-    let mut bytes = fs::read(path)?;
-    if bytes.len() < 32 {
+fn load_existing_secret(path: &std::path::Path, key: &StorageKey) -> Result<[u8; 32], StoreError> {
+    let mut bytes = key.read(path)?;
+    if bytes.len() != 32 {
         return Err(StoreError::Io(std::io::Error::other(
-            "server secret is too short",
+            "invalid server secret or mismatched storage encryption mode",
         )));
     }
     bytes.truncate(32);
@@ -2481,7 +2737,7 @@ fn load_existing_secret(path: &std::path::Path) -> Result<[u8; 32], StoreError> 
     Ok(secret)
 }
 
-fn write_secret_file(path: &std::path::Path, secret: &[u8; 32]) -> Result<(), StoreError> {
+fn write_secret_file(path: &std::path::Path, secret: &[u8]) -> Result<(), StoreError> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -2508,8 +2764,8 @@ fn restrict_secret_file_permissions(path: &std::path::Path) -> Result<(), StoreE
     Ok(())
 }
 
-fn load_replication_state(path: &Path) -> Result<ReplicationState, StoreError> {
-    let bytes = match fs::read(path) {
+fn load_replication_state(path: &StateFile) -> Result<ReplicationState, StoreError> {
+    let bytes = match path.key.read(&path.path) {
         Ok(bytes) => bytes,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             return Ok(ReplicationState::default());
@@ -2543,7 +2799,7 @@ fn load_replication_state(path: &Path) -> Result<ReplicationState, StoreError> {
     Ok(state)
 }
 
-fn store_replication_state(path: &Path, state: &ReplicationState) -> Result<(), StoreError> {
+fn store_replication_state(path: &StateFile, state: &ReplicationState) -> Result<(), StoreError> {
     let mut bytes = Vec::with_capacity(16 + state.origins.len() * 32);
     bytes.extend_from_slice(REPLICATION_STATE_MAGIC);
     bytes.extend_from_slice(&(state.origins.len() as u32).to_be_bytes());
@@ -2556,9 +2812,9 @@ fn store_replication_state(path: &Path, state: &ReplicationState) -> Result<(), 
             bytes.extend_from_slice(&gap.to_be_bytes());
         }
     }
-    let mut tmp_path = path.to_path_buf();
+    let mut tmp_path = path.path.clone();
     tmp_path.set_extension("bin.tmp");
-    fs::write(&tmp_path, bytes)?;
+    fs::write(&tmp_path, path.key.encode(&path.path, &bytes)?)?;
     fs::rename(tmp_path, path)?;
     Ok(())
 }
@@ -2614,8 +2870,8 @@ fn read_u64(bytes: &[u8], offset: &mut usize) -> Result<u64, StoreError> {
 
 fn start_replication_worker(
     config: &ServerConfig,
-    outbox_path: &Path,
-    sequence_path: &Path,
+    outbox_path: &StateFile,
+    sequence_path: &StateFile,
 ) -> Option<mpsc::SyncSender<ReplicationEventKind>> {
     let token = config.replication_token.clone()?;
     if config.replication_peer_urls.is_empty() {
@@ -2625,8 +2881,8 @@ fn start_replication_worker(
     let server_token = config.topology_token.clone();
     let origin_server_id = config.server_id;
     let origin_epoch = config.origin_epoch;
-    let outbox_path = outbox_path.to_path_buf();
-    let sequence_path = sequence_path.to_path_buf();
+    let outbox_path = outbox_path.clone();
+    let sequence_path = sequence_path.clone();
     let (tx, rx) = mpsc::sync_channel::<ReplicationEventKind>(8192);
     thread::Builder::new()
         .name("publish-replication".to_string())
@@ -2711,7 +2967,7 @@ fn queue_replication_event(kind: ReplicationEventKind, queue: ReplicationQueue<'
 }
 
 fn retry_pending_outbox(
-    outbox_path: &Path,
+    outbox_path: &StateFile,
     peer_urls: &[String],
     server_token: Option<&str>,
     pending: &mut VecDeque<(u64, Vec<u8>)>,
@@ -2786,8 +3042,8 @@ fn send_replication_request(
     first_failure.map_or(Ok(()), Err)
 }
 
-fn load_replication_sequence(path: &Path) -> Result<u64, StoreError> {
-    match fs::read(path) {
+fn load_replication_sequence(path: &StateFile) -> Result<u64, StoreError> {
+    match path.key.read(&path.path) {
         Ok(bytes) if bytes.len() >= 8 => Ok(u64::from_be_bytes([
             bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
         ])),
@@ -2797,35 +3053,42 @@ fn load_replication_sequence(path: &Path) -> Result<u64, StoreError> {
     }
 }
 
-fn store_replication_sequence(path: &Path, sequence: u64) -> Result<(), StoreError> {
-    fs::write(path, sequence.to_be_bytes()).map_err(StoreError::Io)
+fn store_replication_sequence(path: &StateFile, sequence: u64) -> Result<(), StoreError> {
+    fs::write(path, path.key.encode(&path.path, &sequence.to_be_bytes())?).map_err(StoreError::Io)
 }
 
-fn append_outbox_event(path: &Path, sequence: u64, request: &[u8]) -> Result<(), StoreError> {
+fn append_outbox_event(path: &StateFile, sequence: u64, request: &[u8]) -> Result<(), StoreError> {
     let mut body = Vec::with_capacity(8 + 4 + request.len());
     body.extend_from_slice(&sequence.to_be_bytes());
     protocol::put_bytes(&mut body, request);
     append_outbox_record(path, OUTBOX_EVENT, &body)
 }
 
-fn append_outbox_ack(path: &Path, sequence: u64) -> Result<(), StoreError> {
+fn append_outbox_ack(path: &StateFile, sequence: u64) -> Result<(), StoreError> {
     append_outbox_record(path, OUTBOX_ACK, &sequence.to_be_bytes())
 }
 
-fn append_outbox_record(path: &Path, kind: u16, body: &[u8]) -> Result<(), StoreError> {
+fn append_outbox_record(path: &StateFile, kind: u16, body: &[u8]) -> Result<(), StoreError> {
     let mut file = OpenOptions::new().create(true).append(true).open(path)?;
     let mut header = Vec::with_capacity(OUTBOX_HEADER_LEN);
     header.extend_from_slice(OUTBOX_MAGIC);
     header.extend_from_slice(&1_u16.to_be_bytes());
     header.extend_from_slice(&kind.to_be_bytes());
-    header.extend_from_slice(&(body.len() as u32).to_be_bytes());
-    header.extend_from_slice(&checksum(body).to_be_bytes());
-    file.write_all(&header)?;
-    file.write_all(body)?;
+    header.extend_from_slice(&((body.len() + path.key.overhead()) as u32).to_be_bytes());
+    if path.key.enabled() {
+        header.extend_from_slice(&0u32.to_be_bytes());
+        let context = [header.as_slice(), &file.metadata()?.len().to_be_bytes()].concat();
+        header.extend(path.key.seal(&context, body)?);
+        file.write_all(&header)?;
+    } else {
+        header.extend_from_slice(&checksum(body).to_be_bytes());
+        file.write_all(&header)?;
+        file.write_all(body)?;
+    }
     Ok(())
 }
 
-fn load_outbox_pending(path: &Path) -> Result<VecDeque<(u64, Vec<u8>)>, StoreError> {
+fn load_outbox_pending(path: &StateFile) -> Result<VecDeque<(u64, Vec<u8>)>, StoreError> {
     let mut file = match OpenOptions::new().read(true).open(path) {
         Ok(file) => file,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(VecDeque::new()),
@@ -2834,23 +3097,37 @@ fn load_outbox_pending(path: &Path) -> Result<VecDeque<(u64, Vec<u8>)>, StoreErr
     let mut events = HashMap::<u64, Vec<u8>>::new();
     let mut acks = HashSet::<u64>::new();
     let mut header = [0_u8; OUTBOX_HEADER_LEN];
+    let end = file.metadata()?.len();
     loop {
-        match file.read_exact(&mut header) {
-            Ok(()) => {}
-            Err(err) if err.kind() == std::io::ErrorKind::UnexpectedEof => break,
-            Err(err) => return Err(StoreError::Io(err)),
-        }
-        if &header[0..4] != OUTBOX_MAGIC {
+        let offset = file.stream_position()?;
+        if offset == end {
             break;
+        }
+        if path.key.enabled() {
+            file.read_exact(&mut header)?;
+        } else {
+            match file.read_exact(&mut header) {
+                Ok(()) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                Err(err) => return Err(StoreError::Io(err)),
+            }
+            if &header[0..4] != OUTBOX_MAGIC {
+                break;
+            }
         }
         let kind = u16::from_be_bytes([header[6], header[7]]);
         let len = u32::from_be_bytes([header[8], header[9], header[10], header[11]]) as usize;
         let expected = u32::from_be_bytes([header[12], header[13], header[14], header[15]]);
-        let mut body = vec![0_u8; len];
-        if file.read_exact(&mut body).is_err() {
-            break;
+        if len > 64 * 1024 * 1024 {
+            return Err(invalid().into());
         }
-        if checksum(&body) != expected {
+        let mut body = vec![0_u8; len];
+        if path.key.enabled() {
+            file.read_exact(&mut body)?;
+            body = path
+                .key
+                .open(&[header.as_slice(), &offset.to_be_bytes()].concat(), &body)?;
+        } else if file.read_exact(&mut body).is_err() || checksum(&body) != expected {
             break;
         }
         match kind {
@@ -2946,7 +3223,7 @@ fn hex_encode(bytes: &[u8]) -> String {
 }
 
 fn append_put(
-    file: &mut File,
+    file: &mut Segment,
     code_hash: &RecordHash,
     entry: &PublishEntry,
     payload: &[u8],
@@ -2969,15 +3246,22 @@ fn append_put(
         protocol::put_string(&mut body, email);
     }
     let body_offset = append_record(file, KIND_PUT, &body)?;
-    Ok((body_offset + prefix_len as u64, payload.len() as u32))
+    Ok((
+        if file.key.enabled() {
+            body_offset
+        } else {
+            body_offset + prefix_len as u64
+        },
+        payload.len() as u32,
+    ))
 }
 
-fn append_tombstone(file: &mut File, code_hash: &RecordHash) -> Result<(), StoreError> {
+fn append_tombstone(file: &mut Segment, code_hash: &RecordHash) -> Result<(), StoreError> {
     append_record(file, KIND_TOMBSTONE, code_hash).map(|_| ())
 }
 
 fn append_receive_count(
-    file: &mut File,
+    file: &mut Segment,
     code_hash: &RecordHash,
     receives: u16,
 ) -> Result<(), StoreError> {
@@ -2987,7 +3271,7 @@ fn append_receive_count(
     append_record(file, KIND_RECEIVE_COUNT, &body).map(|_| ())
 }
 
-fn append_record(file: &mut File, kind: u16, body: &[u8]) -> Result<u64, StoreError> {
+fn append_record(file: &mut Segment, kind: u16, body: &[u8]) -> Result<u64, StoreError> {
     let record_start = file.seek(SeekFrom::End(0))?;
     let mut header = Vec::with_capacity(RECORD_HEADER_LEN);
     header.extend_from_slice(RECORD_MAGIC);
@@ -2995,6 +3279,18 @@ fn append_record(file: &mut File, kind: u16, body: &[u8]) -> Result<u64, StoreEr
     header.extend_from_slice(&kind.to_be_bytes());
     header.extend_from_slice(&(RECORD_HEADER_LEN as u16).to_be_bytes());
     header.extend_from_slice(&0_u16.to_be_bytes());
+    if file.key.enabled() {
+        let len = body.len() + file.key.overhead();
+        if len > 64 * 1024 * 1024 {
+            return Err(invalid().into());
+        }
+        header.extend_from_slice(&(len as u32).to_be_bytes());
+        header.extend_from_slice(&0u32.to_be_bytes());
+        let sealed = file.key.seal(&file.context(record_start, &header), body)?;
+        header.extend_from_slice(&sealed);
+        file.write_all(&header)?;
+        return Ok(record_start);
+    }
     header.extend_from_slice(&(body.len() as u32).to_be_bytes());
     header.extend_from_slice(&checksum(body).to_be_bytes());
     file.write_all(&header)?;
@@ -3002,31 +3298,43 @@ fn append_record(file: &mut File, kind: u16, body: &[u8]) -> Result<u64, StoreEr
     Ok(record_start + RECORD_HEADER_LEN as u64)
 }
 
-fn replay(file: &mut File) -> Result<HashMap<RecordHash, PublishEntry>, StoreError> {
+fn replay(file: &mut Segment) -> Result<HashMap<RecordHash, PublishEntry>, StoreError> {
     file.seek(SeekFrom::Start(0))?;
     let mut index = HashMap::new();
     let mut header = [0_u8; RECORD_HEADER_LEN];
     let now_ms = unix_ms(SystemTime::now());
+    let end = file.metadata()?.len();
     loop {
         let record_start = file.stream_position()?;
-        match file.read_exact(&mut header) {
-            Ok(()) => {}
-            Err(err) if err.kind() == std::io::ErrorKind::UnexpectedEof => break,
-            Err(err) => return Err(StoreError::Io(err)),
-        }
-        if &header[0..4] != RECORD_MAGIC {
+        if record_start == end {
             break;
         }
-        let kind = u16::from_be_bytes([header[6], header[7]]);
-        let len = u32::from_be_bytes([header[12], header[13], header[14], header[15]]) as usize;
-        let expected = u32::from_be_bytes([header[16], header[17], header[18], header[19]]);
-        let mut body = vec![0_u8; len];
-        if file.read_exact(&mut body).is_err() {
-            break;
-        }
-        if checksum(&body) != expected {
-            break;
-        }
+        let (kind, body) = if file.key.enabled() {
+            file.frame(record_start)?
+        } else {
+            match file.read_exact(&mut header) {
+                Ok(()) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                Err(err) => return Err(StoreError::Io(err)),
+            }
+            if &header[0..4] != RECORD_MAGIC {
+                break;
+            }
+            let kind = u16::from_be_bytes([header[6], header[7]]);
+            let len = u32::from_be_bytes([header[12], header[13], header[14], header[15]]) as usize;
+            let expected = u32::from_be_bytes([header[16], header[17], header[18], header[19]]);
+            if len as u64 > end - file.stream_position()? {
+                break;
+            }
+            let mut body = vec![0_u8; len];
+            if file.read_exact(&mut body).is_err() {
+                break;
+            }
+            if checksum(&body) != expected {
+                break;
+            }
+            (kind, body)
+        };
         match kind {
             KIND_PUT => {
                 if body.len() < HASH_LEN + 1 {
@@ -3113,9 +3421,11 @@ fn replay(file: &mut File) -> Result<HashMap<RecordHash, PublishEntry>, StoreErr
                             publish_code: publish_code.to_string(),
                             delete_token_hash,
                             contact_email,
-                            payload_offset: record_start
-                                + RECORD_HEADER_LEN as u64
-                                + payload_offset as u64,
+                            payload_offset: if file.key.enabled() {
+                                record_start
+                            } else {
+                                record_start + RECORD_HEADER_LEN as u64 + payload_offset as u64
+                            },
                             payload_len: payload_len as u32,
                             expires_at_ms,
                             receive_ttl_ms,
@@ -3170,6 +3480,10 @@ fn compact_shard(shard: &Shard) -> Result<CompactionReport, StoreError> {
     let mut index = lock_store(&shard.index, "shard index")?;
     let mut file = lock_store(&shard.file, "shard file")?;
 
+    if file.key.enabled() && shard.spilled.load(Ordering::Acquire) {
+        // A partial in-memory index cannot drive compaction.
+        return Ok(CompactionReport::default());
+    }
     if index.is_empty() {
         file.set_len(0)?;
         file.seek(SeekFrom::Start(0))?;
@@ -3182,13 +3496,18 @@ fn compact_shard(shard: &Shard) -> Result<CompactionReport, StoreError> {
     }
 
     let tmp_path = compact_tmp_path(&shard.path);
-    let mut compacted = OpenOptions::new()
+    let compacted = OpenOptions::new()
         .create(true)
         .write(true)
         .read(true)
         .truncate(true)
         .open(&tmp_path)?;
 
+    let mut compacted = Segment {
+        inner: compacted,
+        key: file.key.clone(),
+        id: file.id,
+    };
     let mut rewritten = Vec::with_capacity(index.len());
     for (code_hash, entry) in index.iter() {
         let payload = read_payload(&mut file, entry.payload_offset, entry.payload_len)?;
@@ -3198,6 +3517,9 @@ fn compact_shard(shard: &Shard) -> Result<CompactionReport, StoreError> {
     for (code_hash, entry, payload) in rewritten {
         let (payload_offset, payload_len) =
             append_put(&mut compacted, &code_hash, &entry, &payload)?;
+        if entry.receives > 0 {
+            append_receive_count(&mut compacted, &code_hash, entry.receives)?;
+        }
         if let Some(current) = index.get_mut(&code_hash) {
             current.payload_offset = payload_offset;
             current.payload_len = payload_len;
@@ -3214,7 +3536,7 @@ fn compact_shard(shard: &Shard) -> Result<CompactionReport, StoreError> {
         .truncate(false)
         .open(&shard.path)?;
     reopened.seek(SeekFrom::End(0))?;
-    *file = reopened;
+    file.inner = reopened;
     let bytes_after = shard.path.metadata().map(|m| m.len()).unwrap_or(0);
     Ok(CompactionReport {
         shards_compacted: 1,
@@ -3230,7 +3552,18 @@ fn compact_tmp_path(path: &Path) -> PathBuf {
     tmp
 }
 
-fn read_payload(file: &mut File, offset: u64, len: u32) -> Result<Vec<u8>, StoreError> {
+fn read_payload(file: &mut Segment, offset: u64, len: u32) -> Result<Vec<u8>, StoreError> {
+    if file.key.enabled() {
+        file.seek(SeekFrom::Start(offset))?;
+        let (kind, body) = file.frame(offset)?;
+        if kind != KIND_PUT {
+            return Err(invalid().into());
+        }
+        let code_len = *body.get(HASH_LEN).ok_or_else(invalid)? as usize;
+        let start = put_record_payload_offset("") + code_len;
+        let bytes = body.get(start..start + len as usize).ok_or_else(invalid)?;
+        return Ok(bytes.to_vec());
+    }
     let mut payload = vec![0_u8; len as usize];
     file.seek(SeekFrom::Start(offset))?;
     file.read_exact(&mut payload)?;
@@ -3262,6 +3595,11 @@ fn verification_abuse_block_expires_at_ms() -> u64 {
 pub fn bench_store(mut config: ServerConfig) -> Result<(), StoreError> {
     config.developer_mode = true;
     let requests = config.benchmark_requests;
+    // Measure storage, without contacting external services or timing rate-limit rejections.
+    config.smtp_host = None;
+    config.replication_peer_urls.clear();
+    config.verification_email_rate_limit_per_hour = u32::try_from(requests).unwrap_or(u32::MAX);
+    config.verification_email_ip_rate_limit_per_hour = 0;
     let payload_bytes = config.benchmark_payload_bytes;
     let store = PublishStore::open(config)?;
     let payload = benchmark_payload(payload_bytes);
@@ -3273,7 +3611,7 @@ pub fn bench_store(mut config: ServerConfig) -> Result<(), StoreError> {
     for _ in 0..requests {
         let response = store.handle(decoded.operation, &decoded.payload);
         if response[6] != 0 || response[7] != 0 {
-            continue;
+            return Err(StoreError::Config("benchmark publish failed".into()));
         }
         let mut reader = Reader::new(&response[14..]);
         reader.message_version()?;
@@ -3288,15 +3626,17 @@ pub fn bench_store(mut config: ServerConfig) -> Result<(), StoreError> {
             })?;
         let (verify_code, token) = verification_query_parts(&verification_url)
             .ok_or_else(|| StoreError::Config("invalid verification URL".to_string()))?;
-        if verify_code == code {
-            let _ = store.verify_email(&verify_code, &token);
+        if verify_code != code || !store.verify_email(&verify_code, &token).success {
+            return Err(StoreError::Config("benchmark verification failed".into()));
         }
         codes.push(code);
     }
     let create_elapsed = start.elapsed();
     let start = Instant::now();
     for code in &codes {
-        let _ = store.receive(code);
+        if store.receive(code)?.payload != payload {
+            return Err(StoreError::Config("benchmark payload mismatch".into()));
+        }
     }
     let receive_elapsed = start.elapsed();
     println!(
@@ -3361,16 +3701,48 @@ mod tests {
     }
 
     #[test]
+    fn encrypted_outbox_rejects_tampering() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = StateFile::new(
+            dir.path().join("replication-outbox.bin"),
+            &StorageKey::new(&[1; 32]),
+        );
+        append_outbox_event(&file, 1, b"private-replication-payload").unwrap();
+        assert_eq!(
+            load_outbox_pending(&file).unwrap()[0].1,
+            b"private-replication-payload"
+        );
+        append_outbox_ack(&file, 1).unwrap();
+        assert!(load_outbox_pending(&file).unwrap().is_empty());
+        let mut bytes = fs::read(&file).unwrap();
+        assert!(!bytes.windows(7).any(|w| w == b"private"));
+        bytes[6] ^= 1;
+        fs::write(&file, bytes).unwrap();
+        assert!(load_outbox_pending(&file).is_err());
+    }
+
+    #[test]
     fn outbox_reloads_only_unacked_events() {
         let path = std::env::temp_dir().join(format!(
             "revault-publish-outbox-test-{}",
             unix_ms(SystemTime::now())
         ));
-        append_outbox_event(&path, 1, b"one").unwrap();
-        append_outbox_event(&path, 2, b"two").unwrap();
-        append_outbox_ack(&path, 1).unwrap();
+        append_outbox_event(
+            &StateFile::new(path.clone(), &StorageKey::default()),
+            1,
+            b"one",
+        )
+        .unwrap();
+        append_outbox_event(
+            &StateFile::new(path.clone(), &StorageKey::default()),
+            2,
+            b"two",
+        )
+        .unwrap();
+        append_outbox_ack(&StateFile::new(path.clone(), &StorageKey::default()), 1).unwrap();
 
-        let pending = load_outbox_pending(&path).unwrap();
+        let pending =
+            load_outbox_pending(&StateFile::new(path.clone(), &StorageKey::default())).unwrap();
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].0, 2);
         assert_eq!(pending[0].1, b"two");
@@ -3448,8 +3820,23 @@ mod tests {
             ..ServerConfig::default()
         };
         let store = PublishStore::open(config).unwrap();
-        store_replication_sequence(&state_dir.join("replication-origin-sequence"), 42).unwrap();
-        append_outbox_event(&state_dir.join("replication-outbox.bin"), 42, b"event").unwrap();
+        store_replication_sequence(
+            &StateFile::new(
+                state_dir.join("replication-origin-sequence"),
+                &StorageKey::default(),
+            ),
+            42,
+        )
+        .unwrap();
+        append_outbox_event(
+            &StateFile::new(
+                state_dir.join("replication-outbox.bin"),
+                &StorageKey::default(),
+            ),
+            42,
+            b"event",
+        )
+        .unwrap();
 
         let status = store.status_document();
         assert_eq!(status.replication_last_sequence, 42);
@@ -3558,7 +3945,7 @@ mod tests {
         let state_dir = temp_state_dir("server-secret-private");
         fs::create_dir_all(&state_dir).unwrap();
 
-        let _ = load_or_create_secret(&state_dir).unwrap();
+        let _ = load_or_create_secret(&state_dir, &StorageKey::default()).unwrap();
 
         let mode = fs::metadata(state_dir.join("server.secret"))
             .unwrap()
@@ -3580,7 +3967,7 @@ mod tests {
         fs::write(&path, [3_u8; 32]).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
 
-        let secret = load_or_create_secret(&state_dir).unwrap();
+        let secret = load_or_create_secret(&state_dir, &StorageKey::default()).unwrap();
 
         assert_eq!(secret, [3_u8; 32]);
         let mode = fs::metadata(path).unwrap().permissions().mode() & 0o777;

@@ -16,6 +16,16 @@ lbx secrets.lbox variables set /accounting/production/DB_PORT 5432
 lbx secrets.lbox variables set /accounting/staging/DB_PORT 5433
 ```
 
+## Generate a secret
+
+```bash
+lbx secrets.lbox variables generate DATABASE_KEY --bits 256
+```
+
+This writes 32 random bytes as 64 hexadecimal characters inside the Lockbox. The command never prints the value and refuses to replace an existing variable. Generated variables are always secret, so `--secret` is optional. Choose 128, 192, 256 (default), 384 or 512 bits. Bulk export omits these variables.
+
+See [running a key server with a machine Vault](../../operate-a-key-sharing-service/key-sharing-service/configuration.md) for an example that keeps the database key available when the server is replaced.
+
 ## Secret variables
 
 Mark passwords, tokens and private credentials as secret:

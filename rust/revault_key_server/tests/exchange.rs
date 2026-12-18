@@ -56,6 +56,44 @@ fn accepted_exchange(store: &ExchangeStore) -> (String, String, String) {
 }
 
 #[test]
+fn encrypted_exchange_survives_restart_and_authenticates_receipts() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = revault_key_server::StorageKey::new(&[42; 32]);
+    let open = || ExchangeStore::open_protected(dir.path(), ExchangeLimits::default(), 1000, &key);
+    let store = open().unwrap();
+    let (id, owner, recipient) = accepted_exchange(&store);
+    drop(store);
+    let path = dir.path().join(format!("{id}.json"));
+    let data = std::fs::read(&path).unwrap();
+    assert!(!data.windows(12).any(|w| w == b"example.test"));
+    let store = open().unwrap();
+    store.handle(
+        Request::Complete {
+            id: id.clone(),
+            token: owner,
+        },
+        1000,
+    );
+    assert!(
+        store
+            .handle(
+                Request::Complete {
+                    id,
+                    token: recipient
+                },
+                1000
+            )
+            .complete
+    );
+    drop(store);
+    assert_eq!(open().unwrap().stats().unwrap().completed_exchanges, 1);
+    let mut receipt = std::fs::read(&path).unwrap();
+    receipt[0] ^= 1;
+    std::fs::write(path, receipt).unwrap();
+    assert!(open().is_err());
+}
+
+#[test]
 fn accounting_counts_both_ack_orders_once_and_excludes_replica_imports() {
     let dir = tempfile::tempdir().unwrap();
     let replica_dir = tempfile::tempdir().unwrap();

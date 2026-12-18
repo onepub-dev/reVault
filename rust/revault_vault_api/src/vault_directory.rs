@@ -19,7 +19,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::key_format::{export_private_key, import_private_key, KeyFormat};
 
-const VAULT_FILE_NAME: &str = "local-vault.lbox";
+pub(crate) const VAULT_FILE_NAME: &str = "local-vault.lbox";
 const VAULT_BACKUP_MAGIC: &[u8; 8] = b"LBVBK001";
 const VAULT_STRUCTURE_VERSION_PATH: &str = "/vault/structure-version";
 const KNOWN_LOCKBOX_MAGIC: &[u8; 4] = b"LBKL";

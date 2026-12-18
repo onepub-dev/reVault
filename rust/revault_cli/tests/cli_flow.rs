@@ -6728,6 +6728,50 @@ fn add_accepts_jobs_option_for_large_files() {
 }
 
 #[test]
+fn cli_generate_secret_persists_without_replacing_or_exporting() {
+    let bin = env!("CARGO_BIN_EXE_lockbox");
+    let dir = unique_dir_named("generate-secret");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("service.lbox");
+    let path = file.to_str().unwrap();
+    run(bin, &[path, "create"]);
+    let generate = [
+        path,
+        "variables",
+        "generate",
+        "--secret",
+        "DATABASE_KEY",
+        "--bits",
+        "256",
+    ];
+    let result = run_output(bin, &generate);
+    assert_success(&result);
+    let read = || {
+        let output = run_output(bin, &[path, "variables", "get", "--secret", "DATABASE_KEY"]);
+        assert_success(&output);
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    let key = read();
+    assert_eq!(key.len(), 64);
+    assert!(key.bytes().all(|b| b.is_ascii_hexdigit()));
+    assert!(!String::from_utf8_lossy(&result.stdout).contains(&key));
+    assert!(!String::from_utf8_lossy(&result.stderr).contains(&key));
+    assert!(!run_output(bin, &generate).status.success());
+    assert_eq!(read(), key);
+    let export = run_output(bin, &[path, "variables", "export"]);
+    assert_success(&export);
+    assert!(!String::from_utf8_lossy(&export.stdout).contains("DATABASE_KEY"));
+    assert!(
+        !run_output(bin, &[path, "variables", "generate", "WEAK", "--bits", "8"])
+            .status
+            .success()
+    );
+    run(bin, &[path, "variables", "remove", "DATABASE_KEY"]);
+    run(bin, &generate);
+    assert_ne!(read(), key);
+}
+
+#[test]
 fn cli_secret_variables_require_explicit_source_and_redact_export() {
     let bin = env!("CARGO_BIN_EXE_lockbox");
     let dir = unique_dir_named("secret-variables");

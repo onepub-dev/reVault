@@ -21,6 +21,31 @@ pub(crate) fn run_matches(matches: &ArgMatches, access: &Access) -> CliResult<()
         "description" => {
             super::item_descriptions::run(sub, access, super::item_descriptions::Target::Variable)?
         }
+        "generate" => {
+            let args = optional_lockbox_positionals(positional_values(sub, "args"), 1)?;
+            let name = VariableName::new(require_arg(&args, 1, "name")?)?;
+            let bits = sub.get_one::<String>("bits").unwrap().parse::<usize>()?;
+            let mut lb = open_existing(&args[0], access)?;
+            if lb.variable_sensitivity(&name)?.is_some() {
+                return Err(Error::AlreadyExists(format!(
+                    "variable {} already exists",
+                    name.as_str()
+                ))
+                .into());
+            }
+            let mut random = zeroize::Zeroizing::new(vec![0u8; bits / 8]);
+            getrandom::fill(&mut random)
+                .map_err(|_| Error::Io("random generation failed".into()))?;
+            let mut hex = zeroize::Zeroizing::new(Vec::with_capacity(bits / 4));
+            let digits = b"0123456789abcdef";
+            for &byte in random.iter() {
+                hex.push(digits[(byte >> 4) as usize]);
+                hex.push(digits[(byte & 15) as usize]);
+            }
+            lb.set_secret_variable(&name, &SecretString::try_from_slice(&hex)?)?;
+            lb.commit()?;
+            println!("Generated secret variable {}", name.as_str());
+        }
         "set" => {
             let args = optional_lockbox_positionals(positional_values(sub, "args"), 1)?;
             let request = VariableSetRequest::from_matches(sub, &args[1..])?;

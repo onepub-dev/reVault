@@ -2,11 +2,7 @@
 use super::context::{cli_error, CliResult};
 use revault_authenticator::machine::{MachineProtector, PROVIDER};
 use revault_vault_api::{default_vault_path, SecretString, VaultDirectory};
-use std::{
-    fs,
-    io::{Read, Write},
-    path::PathBuf,
-};
+use std::{fs, io::Write, path::PathBuf};
 
 fn envelope() -> CliResult<PathBuf> {
     Ok(default_vault_path()?.with_extension("machine"))
@@ -25,15 +21,12 @@ pub(super) fn password() -> CliResult<Option<SecretString>> {
     if !configured()? {
         return Ok(None);
     }
-    let mut data = Vec::new();
-    fs::File::open(envelope()?)?
-        .take(65537)
-        .read_to_end(&mut data)?;
-    let secret = MachineProtector::unlock(&data)?;
-    Ok(Some(SecretString::try_from_slice(&*secret)?))
+    Ok(Some(revault_vault_api::machine::password(
+        &default_vault_path()?,
+    )?))
 }
 
-pub(super) fn create() -> CliResult<VaultDirectory> {
+pub(super) fn create(system: bool) -> CliResult<VaultDirectory> {
     let path = default_vault_path()?;
     let destination = envelope()?;
     if path.try_exists()? || configured()? {
@@ -41,7 +34,11 @@ pub(super) fn create() -> CliResult<VaultDirectory> {
             "machine protection requires a new Vault directory",
         ));
     }
-    let blob = MachineProtector::provision()?;
+    let blob = if system {
+        MachineProtector::provision_system()?
+    } else {
+        MachineProtector::provision()?
+    };
     let secret = MachineProtector::unlock(&blob)?;
     let password = SecretString::try_from_slice(&*secret)?;
     let dir = destination
@@ -69,6 +66,10 @@ pub(super) fn create() -> CliResult<VaultDirectory> {
             return Err(error.into());
         }
     };
-    eprintln!("Machine Vault bound to the current account through {PROVIDER}. No portable unlock password. Keep an independent owner for every production Lockbox.");
+    if system {
+        eprintln!("System machine Vault created for host + TPM2. Keep an independent owner for every production Lockbox.");
+    } else {
+        eprintln!("Machine Vault bound to the current account through {PROVIDER}. No portable unlock password. Keep an independent owner for every production Lockbox.");
+    }
     Ok(vault)
 }

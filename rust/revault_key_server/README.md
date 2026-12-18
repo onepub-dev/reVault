@@ -53,7 +53,7 @@ topology document supplies the complete current server and failover list.
 Production operation requires the separate commercial license described in
 [LICENSE](LICENSE).
 
-Install from crates.io:
+First [provision a machine Vault and signed configuration Lockbox](KEY_SERVER_CONFIG.md) using a build with system credentials support.
 
 Use the same commands for a fresh installation or an upgrade. Run both as
 your normal user with Cargo's bin directory first on your `PATH`.
@@ -71,7 +71,7 @@ If the service is running, an interactive install asks before changing files
 and restarting it. Press Enter to cancel. With non-interactive input, install
 restarts the service automatically.
 
-After editing `/etc/revault/key-server.toml`, run `sudo revault_key_server doctor`
+After editing `/etc/revault/key-server.lbox`, run `sudo revault_key_server doctor`
 to check the settings on disk. It warns if the file is newer than the running
 process. Apply the changes with `sudo systemctl restart revault_key_server`
 and run `doctor` again.
@@ -88,19 +88,18 @@ Installation creates:
 
 - service: `revault_key_server.service`
 - executable: `/usr/local/bin/revault_key_server`
-- configuration: `/etc/revault/key-server.toml`
+- configuration: `/etc/revault/key-server.lbox`
 - state: `/var/lib/revault-key-server`
 - cache: `/var/cache/revault-key-server`
 
 Follow startup messages, errors and runtime events in the systemd journal
 with `sudo journalctl -u revault_key_server -f`.
 
-The installer preserves an existing configuration. Use `--force-config` only
-when you deliberately want to replace it with the bootstrap template.
+The installer requires an existing signed Lockbox and never creates or replaces keys.
 
 ## Configure
 
-For a production node, at minimum set:
+Use the corresponding uppercase variable names for these legacy settings. For a production node, at minimum set the following.
 
 - a unique, stable `server_id`;
 - the same `cluster_id` on all members;

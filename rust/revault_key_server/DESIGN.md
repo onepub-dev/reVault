@@ -696,7 +696,7 @@ group: revault-publish
 Default paths:
 
 ```text
-/etc/revault/key-server.toml
+/etc/revault/key-server.lbox
 /var/lib/revault-key-server/
 /var/cache/revault-key-server/
 ```
@@ -718,7 +718,7 @@ Type=simple
 User=revault-publish
 Group=revault-publish
 ExecStart=/usr/local/bin/revault_key_server run \
-  --config /etc/revault/key-server.toml
+  --config /etc/revault/key-server.lbox
 Restart=always
 RestartSec=2
 Environment=REVAULT_KEY_SERVER_JOURNAL=1
@@ -740,10 +740,9 @@ LimitNOFILE=1048576
 WantedBy=multi-user.target
 ```
 
-The install command should preserve existing configuration and secrets. It may
-replace the unit file when the generated unit changes, but it must not overwrite
-`/etc/revault/key-server.toml` unless an explicit `--force-config` option is
-provided.
+The installer reads the signed Lockbox, pins the owner fingerprint and supplies
+the machine Vault credential through systemd. The operator manages the
+Lockbox and Vault separately through lbx.
 
 `uninstall` should stop and disable the service, remove the systemd unit, and
 run `systemctl daemon-reload`. It should not delete persisted publish data,

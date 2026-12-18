@@ -22,9 +22,11 @@ Machine protection applies to the entire Vault. The CLI creates a random credent
 
 | Platform | Check before deployment |
 | --- | --- |
-| Linux | A TPM 2.0 and a systemd credentials service supporting user-scoped `systemd-creds` with `host+tpm2`. |
+| Linux (user scope) | A TPM 2.0 and a systemd credentials service supporting user-scoped `systemd-creds` with `host+tpm2`. |
 | Windows | A TPM and the Microsoft Platform Crypto Provider accessible to the service account with its user profile loaded. |
 | macOS | A Secure Enclave and access to the data protection Keychain. Check signing, entitlements and availability after reboot before relying on unattended startup. |
+
+For a Linux system service on Ubuntu 24.04, provision a dedicated Vault as root with `lbx vault init --machine --system`. The service needs its encrypted credential directive installed in the system unit. See the [key server example](../operate-a-key-sharing-service/key-sharing-service/configuration.md) for a complete setup. The system provider uses the host secret and TPM 2.0, with no automatic fallback between scopes.
 
 For cloud deployments, check the actual instance and virtual TPM configuration. Test startup after reboot, including before interactive sign-in. Treat access to VM snapshots and the virtual TPM as sensitive. The provider binds access to the account and machine. Other programs running as that account may have the same access.
 

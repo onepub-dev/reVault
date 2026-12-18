@@ -601,6 +601,66 @@ fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
         ],
     );
     f.ok(false, &["vault", "profiles", "fingerprint", "ordinary"]);
+    // A protected owner can grant a public file, revoke, and recover the
+    // generated database key after the Lockbox content key has rotated.
+    f.ok(
+        false,
+        &["vault", "profiles", "ordinary", "export", "worker.pub"],
+    );
+    run(
+        &[
+            "second.lbox",
+            "variables",
+            "generate",
+            "DATABASE_KEY",
+            "--profile",
+            "prod",
+        ],
+        old,
+        true,
+    );
+    let get_key = [
+        "second.lbox",
+        "variables",
+        "get",
+        "--secret",
+        "DATABASE_KEY",
+        "--profile",
+        "prod",
+    ];
+    let original = run(&get_key, old, true);
+    assert_eq!(original.len(), 65);
+    run(
+        &[
+            "second.lbox",
+            "access",
+            "grant",
+            "worker",
+            "worker.pub",
+            "--profile",
+            "prod",
+        ],
+        old,
+        true,
+    );
+    run(
+        &[
+            "second.lbox",
+            "access",
+            "revoke",
+            "worker",
+            "--profile",
+            "prod",
+        ],
+        old,
+        true,
+    );
+    run(
+        &["second.lbox", "access", "list", "--profile", "prod"],
+        old,
+        true,
+    );
+    assert_eq!(run(&get_key, old, true), original);
     run(
         &[
             "first.lbox",
@@ -789,10 +849,36 @@ fn invalid_machine_envelope_refuses_password_fallback() {
     let f = Fixture::new();
     f.ok(false, &["vault", "init"]);
     f.fail(false, &["vault", "init", "--machine"]);
+    f.fail(false, &["vault", "init", "--system"]);
+    f.fail(false, &["vault", "init", "--machine", "--system"]);
     f.ok(false, &["vault", "profiles", "list"]);
     // No public command creates a corrupted binding.
     std::fs::write(f.root.path().join("vault/local-vault.machine"), b"invalid").unwrap();
     f.fail(false, &["vault", "profiles", "list"]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires root in an isolated Linux VM with TPM2 and systemd-creds"]
+fn system_machine_vault_exports_stable_default_public_key() {
+    let f = Fixture::new();
+    f.ok(true, &["vault", "init", "--machine", "--system"]);
+    f.ok(
+        true,
+        &["vault", "profiles", "default", "export", "before.pub"],
+    );
+    f.ok(true, &["session", "stop"]);
+    f.ok(true, &["vault", "init", "--verify"]);
+    f.ok(
+        true,
+        &["vault", "profiles", "default", "export", "after.pub"],
+    );
+    let public = std::fs::read(f.root.path().join("before.pub")).unwrap();
+    assert!(!public.is_empty());
+    assert_eq!(
+        public,
+        std::fs::read(f.root.path().join("after.pub")).unwrap()
+    );
 }
 
 #[cfg(target_os = "linux")]

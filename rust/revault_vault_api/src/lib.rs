@@ -45,6 +45,8 @@
 pub use revault_lockbox_api::{SecretString, SecretVec};
 #[cfg(feature = "exchange-http")]
 mod contact_exchange;
+#[cfg(feature = "revault_authenticator")]
+pub mod machine;
 #[cfg(feature = "exchange-http")]
 pub use contact_exchange::{
     contact_exchange, ComparisonChannel, ContactExchangeCommand, ContactExchangeStatus,

@@ -5,6 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 mod accounting;
+pub(crate) fn lock_for_migration(directory: &Path) -> std::io::Result<std::fs::File> {
+    accounting::lock_directory(directory)
+}
 pub use accounting::ExchangeStats;
 
 use revault_publish_protocol::exchange::{
@@ -180,6 +183,7 @@ impl Index {
 
 /// Persistent invitation relay. Payloads are read from disk on demand.
 pub struct ExchangeStore {
+    key: crate::StorageKey,
     directory: PathBuf,
     limits: ExchangeLimits,
     index: Mutex<Index>,
@@ -334,9 +338,18 @@ impl ExchangeStore {
 
     /// Opens a store and checks all retained records. Corruption fails startup.
     pub fn open(directory: &Path, limits: ExchangeLimits, now: u64) -> std::io::Result<Self> {
+        Self::open_protected(directory, limits, now, &crate::StorageKey::default())
+    }
+    /// Opens an invitation store using the supplied at-rest key.
+    pub fn open_protected(
+        directory: &Path,
+        limits: ExchangeLimits,
+        now: u64,
+        key: &crate::StorageKey,
+    ) -> std::io::Result<Self> {
         std::fs::create_dir_all(directory)?;
         let directory_lock = accounting::lock_directory(directory)?;
-        let accounting = accounting::Accounting::open(directory, now)?;
+        let accounting = accounting::Accounting::open_protected(directory, now, key)?;
         let mut index = Index::default();
         for item in std::fs::read_dir(directory)? {
             let item = item?;
@@ -344,10 +357,10 @@ impl ExchangeStore {
             if path.extension().and_then(|v| v.to_str()) != Some("json") {
                 continue;
             }
-            if item.metadata()?.len() > MAX_MESSAGE_BYTES as u64 {
+            if item.metadata()?.len() > (MAX_MESSAGE_BYTES + key.overhead()) as u64 {
                 return Err(std::io::Error::other("oversized invitation record"));
             }
-            let bytes = std::fs::read(&path)?;
+            let bytes = key.read(&path)?;
             let record: Stored = decode(&bytes).map_err(std::io::Error::other)?;
             let id = record.id();
             if !valid_token(id) || path.file_stem().and_then(|v| v.to_str()) != Some(id) {
@@ -375,6 +388,7 @@ impl ExchangeStore {
         }
         Ok(Self {
             directory: directory.to_owned(),
+            key: key.clone(),
             limits,
             index: Mutex::new(index),
             accounting,
@@ -399,11 +413,14 @@ impl ExchangeStore {
         if std::fs::metadata(self.path(id))
             .map_err(|_| "invitation unavailable")?
             .len()
-            > MAX_MESSAGE_BYTES as u64
+            > (MAX_MESSAGE_BYTES + self.key.overhead()) as u64
         {
             return Err("oversized invitation record".to_owned());
         }
-        let bytes = std::fs::read(self.path(id)).map_err(|_| "invitation unavailable")?;
+        let bytes = self
+            .key
+            .read(&self.path(id))
+            .map_err(|_| "invitation unavailable")?;
         decode(&bytes).map_err(|_| "invalid stored invitation".to_owned())
     }
 
@@ -413,8 +430,12 @@ impl ExchangeStore {
 
     fn write_stored(&self, record: &Stored) -> std::result::Result<(), String> {
         let bytes = encode(record).map_err(|_| "invitation too large")?;
-        accounting::atomic_write(&self.path(record.id()), &bytes)
-            .map_err(|_| "storage commit failed")?;
+        let path = self.path(record.id());
+        let bytes = self
+            .key
+            .encode(&path, &bytes)
+            .map_err(|_| "invitation encryption failed")?;
+        accounting::atomic_write(&path, &bytes).map_err(|_| "storage commit failed")?;
         Ok(())
     }
 

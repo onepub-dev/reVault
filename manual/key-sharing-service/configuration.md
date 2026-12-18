@@ -10,51 +10,12 @@ Production operation requires a separate commercial licence.
 
 ## Install the service
 
-Use the same commands for a fresh installation or an upgrade. Run both as
-your normal user with Cargo's bin directory first on your `PATH`.
+Use the [machine Vault provisioning and recovery guide](../operate-a-key-sharing-service/key-sharing-service/configuration.md).
+The service defaults to `/etc/revault/key-server.lbox`. Set uppercase variables with `lbx`.
 
-```bash
-cargo install revault_key_server
-revault_key_server install
-```
+## Legacy TOML examples
 
-On Linux, `install` runs the same executable through `sudo` when needed,
-then runs `doctor` automatically. If your shell finds an older system copy
-first, run `~/.cargo/bin/revault_key_server install` for Cargo's default path.
-
-If the service is running, an interactive install asks before changing files
-and restarting it. Press Enter to cancel. With non-interactive input, install
-restarts the service automatically.
-
-After editing `/etc/revault/key-server.toml`, run `sudo revault_key_server doctor`
-to check the settings on disk. It warns if the file is newer than the running
-process. Apply the changes with `sudo systemctl restart revault_key_server`
-and run `doctor` again.
-
-The Linux installer creates:
-
-| Purpose | Path |
-| --- | --- |
-| Executable | `/usr/local/bin/revault_key_server` |
-| Configuration | `/etc/revault/key-server.toml` |
-| State | `/var/lib/revault-key-server` |
-| Log | systemd journal (`sudo journalctl -u revault_key_server`) |
-| systemd unit | `/etc/systemd/system/revault_key_server.service` |
-
-`install` preserves an existing configuration. `install --force-config` deliberately replaces it with the bootstrap template.
-
-The installed service sends startup messages, errors and runtime events to the
-systemd journal. Run `sudo journalctl -u revault_key_server -f` on the server
-to follow them in server-local time. Reinstalling updates the unit and leaves
-any previous log file on disk.
-
-{% hint style="danger" %}
-Keep the configuration readable only by the service account and administrators. It may contain SMTP, topology and replication credentials.
-{% endhint %}
-
-## Bootstrap configuration
-
-The installed template listens on loopback so that a production TLS reverse proxy can expose it deliberately:
+The examples below describe the former settings for migration.
 
 ```toml
 bind_addr = "127.0.0.1:8089"

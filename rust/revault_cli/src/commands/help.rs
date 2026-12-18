@@ -918,6 +918,11 @@ fn variables_command(verbose: bool) -> Command {
     ))
     .subcommand_required(true)
     .arg_required_else_help(true)
+    .subcommand(Command::new("generate")
+        .about("Generate a new secret variable as lowercase hexadecimal. Never replaces an existing variable.")
+        .arg(Arg::new("args").value_name("NAME").required(true).action(ArgAction::Append).num_args(1))
+        .arg(Arg::new("secret").long("secret").action(ArgAction::SetTrue).help("Generated values are always secret"))
+        .arg(Arg::new("bits").long("bits").default_value("256").value_parser(["128","192","256","384","512"]).help("Random bits before hexadecimal encoding")))
     .subcommand(
         Command::new("set")
             .about("Store a variable value.")
@@ -1725,6 +1730,8 @@ fn vault_command(verbose: bool) -> Command {
         .subcommand(
             Command::new("init")
                 .about("Create or open the local vault.")
+                .arg(Arg::new("system").long("system").requires("machine").action(ArgAction::SetTrue)
+                    .help("Provision a Linux system service Vault as root using host + TPM2 system credentials"))
                 .arg(Arg::new("machine").long("machine").action(ArgAction::SetTrue)
                     .conflicts_with_all(["overwrite","verify"])
                     .help("Create a new hardware-bound Vault for the current OS account. No portable recovery password."))

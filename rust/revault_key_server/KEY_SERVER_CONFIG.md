@@ -1,34 +1,126 @@
 # Key Server Configuration
 
-The reVault key server reads its server configuration from a TOML-style config
-file. Each process is simultaneously a publish/receive service, a topology
-endpoint, and (when configured) a replication peer. There is no separate
-topology-server process.
+The installed service reads uppercase root variables from a signed Lockbox.
+The defaults are `/etc/revault/key-server.lbox`, `/etc/revault/vault` and
+Profile `default`. Supply `--config` and `--profile` to override the Lockbox
+and recipient. Provide a verified `--owner` fingerprint during installation.
+Production operation requires a separate commercial license.
 
-Default path:
+## Scenario — run a key server with a TPM and an offline owner
 
-```text
-/etc/revault/key-server.toml
-```
+An administrator manages the configuration from a workstation using a FIDO2 Profile. The Linux service opens the same Lockbox automatically after a restart. Each has its own access slot. Neither needs the other machine's private key.
 
-When installed with:
+Use a build of both tools that includes `variables generate` and `vault init --machine --system`. Check `lbx vault init --help` on the server before starting. The example assumes an existing workstation Vault and an Ubuntu 24.04 system service with TPM 2.0 or a vTPM. The example binds to loopback behind an HTTPS reverse proxy. Adapt the hostname, mail settings and public URL before use.
+
+### Provision the server
+
+On the server, use the absolute path to the trusted `lbx` executable. The following commands create a dedicated Vault, including the `default` Profile, and export only the public key. Use a fresh Vault directory.
 
 ```bash
-revault_key_server install
+sudo install -d -m 0755 /etc/revault
+sudo env LOCKBOX_VAULT_DIR=/etc/revault/vault "$(command -v lbx)" vault init --machine --system
+sudo env LOCKBOX_VAULT_DIR=/etc/revault/vault "$(command -v lbx)" vault profiles default export /etc/revault/server.pub
+sudo sha256sum /etc/revault/server.pub
 ```
 
-the installer creates the config file if it does not already exist. Use
-`--force-config` only when you intentionally want to replace the existing
-bootstrap config.
+Transfer `server.pub` to the workstation through an authenticated channel. Compare its SHA-256 digest with the server console before granting access.
 
-Production operation of the key server requires a separate commercial
-license.
+The explicit `--system` option uses systemd system credentials. The host secret and TPM seal the Vault unlock secret against PCR 7. The service receives that secret from systemd. Root and the running service can read decrypted data. A changed Secure Boot policy, lost host secret or replacement TPM may require recovery. Ordinary `--machine` continues to use the current account's provider.
 
-For architecture and operational context, start with the [server
-introduction](README.md), then use this reference while preparing the config.
-See [Troubleshooting](TROUBLESHOOTING.md) for runtime diagnosis.
+### Prepare the Lockbox on the workstation
 
-## Default Config
+```bash
+lbx vault profiles keyserver-owner create --fido2
+lbx key-server.lbox create --profile keyserver-owner
+lbx key-server.lbox variables generate DATABASE_KEY --bits 256 --secret --profile keyserver-owner
+lbx key-server.lbox variables set BIND_ADDR 127.0.0.1:8089 --profile keyserver-owner
+lbx key-server.lbox variables set STATE_DIR /var/lib/revault-key-server/encrypted --profile keyserver-owner
+lbx key-server.lbox variables set SERVER_ID 0 --profile keyserver-owner
+lbx key-server.lbox variables set CLUSTER_ID production --profile keyserver-owner
+lbx key-server.lbox variables set PUBLIC_URL https://keyshare0.example.com/v1/publish --profile keyserver-owner
+lbx key-server.lbox variables set TOPOLOGY_SERVER_0 '0=https://keyshare0.example.com/v1/publish,active' --profile keyserver-owner
+lbx key-server.lbox variables set ROUTE_0 '0=0' --profile keyserver-owner
+lbx key-server.lbox variables set SMTP_HOST smtp.example.com --profile keyserver-owner
+lbx key-server.lbox variables set SMTP_PORT 587 --profile keyserver-owner
+lbx key-server.lbox variables set SMTP_TLS starttls --profile keyserver-owner
+lbx key-server.lbox variables set SMTP_FROM publisher@example.com --profile keyserver-owner
+lbx key-server.lbox variables set SMTP_USERNAME --secret --interactive --profile keyserver-owner
+lbx key-server.lbox variables set SMTP_PASSWORD --secret --interactive --profile keyserver-owner
+lbx key-server.lbox access grant server ./server.pub --profile keyserver-owner
+lbx key-server.lbox access list --profile keyserver-owner
+```
+
+Enter the username and password at their prompts. Record the signing fingerprint in the `owner` column through a trusted channel. The warning that another slot can open the Lockbox is expected for unattended access. Copy only the signed Lockbox to the server.
+
+Use uppercase root variables for the scalar settings in the reference below. For example, `acme_domain` becomes `ACME_DOMAIN`. Use numbered variables for repeated settings, such as `TOPOLOGY_SERVER_1`, `ROUTE_1`, `REPLICATION_PEER_URL_1` and `PROMOTED_OWNER_1`. Each topology value is `ID=URL,STATUS` and each route is `OWNER=PRIMARY,FAILOVER,...`. Mark `SMTP_PASSWORD`, `TOPOLOGY_TOKEN`, `REPLICATION_TOKEN` and `DATABASE_KEY` secret. Keep unrelated variables in a different Lockbox.
+
+
+Generate `DATABASE_KEY` once. It is independent of the Lockbox content key so revoking a machine can rotate access without breaking database recovery. Keep a backup of the signed Lockbox, the owner's Vault, the Vault unlock credentials and a tested spare FIDO2 device or Profile recovery method. Protect the backups separately. Losing all access to the key makes the encrypted state unrecoverable.
+
+
+### Install or migrate on the server
+
+Put the Lockbox in the default location and set `OWNER` to the fingerprint verified on the workstation.
+
+```bash
+sudo install -o root -m 0600 key-server.lbox /etc/revault/key-server.lbox
+OWNER='replace-with-verified-owner-fingerprint'
+```
+
+**Only when migrating plaintext state**, first back up the original configuration, state and ACME cache. Preserve existing IDs, shard count, routes, relay settings and cache path. Choose a new, absent absolute `STATE_DIR` under the service's writable directory. Drain pending verification requests, then stop the service before copying data.
+
+```bash
+sudo systemctl stop revault_key_server
+sudo "$(command -v revault_key_server)" encrypt-state --owner "$OWNER" --from /var/lib/revault-key-server
+```
+
+Wait for successful verification. The source remains intact. If migration fails, keep the original configuration and state together. Retire old plaintext files and snapshots securely after checking the new installation. Avoid rolling back after accepting traffic because this can restore consumed codes.
+
+For both fresh and migrated installations, run the following.
+
+```bash
+revault_key_server install --owner "$OWNER"
+sudo revault_key_server doctor
+sudo journalctl -u revault_key_server -n 50 --no-pager
+```
+
+The installer uses `/etc/revault/key-server.lbox` and Profile `default` on first installation. Override either with `--config /etc/revault/other.lbox` or `--profile worker`. Export and grant the matching Profile first. The installed unit remembers the path, Profile and signing fingerprint. Supplying the fingerprint on first install checks the signer before pinning it. Without that option the installer trusts the first signed Lockbox it opens.
+
+Check SMTP delivery, a publish and receive cycle, and unattended startup after a reboot. For later edits, change variables on the workstation and replace the server copy with owner `root:revault-publish` and mode `0640`. Run `sudo revault_key_server doctor` and restart the service. Reinstall after changing the machine credential.
+
+### Recover on a replacement VM
+
+1. Restore the encrypted state and matching Lockbox backup. Keep the old server offline.
+2. Provision a fresh system Vault on the new VM and verify its exported public key. Save it as `replacement.pub` on the workstation.
+3. Use the existing owner Profile to revoke the old machine while the owner is the sole remaining recipient. Grant the replacement access to that same Lockbox.
+
+```bash
+lbx key-server.lbox access revoke server --profile keyserver-owner
+lbx key-server.lbox access grant replacement ./replacement.pub --profile keyserver-owner
+lbx key-server.lbox access list --profile keyserver-owner
+```
+
+Copy the updated Lockbox to the replacement, install with the verified owner fingerprint and run `doctor`. Skip generation and plaintext migration. Verify that the database key matches the restored state before accepting traffic. Revocation cannot invalidate old copies. Treat suspected compromise as a separate incident requiring rotation of exposed credentials and database re-encryption.
+
+## Protection and limits
+
+XChaCha20-Poly1305 protects publish records, indexes, the server secret,
+replication state and outbox, invitations, receipts and exchange accounting.
+File names, sizes, timing, logs and the separate TLS cache remain outside
+this protection. Individual record authentication cannot detect restoration
+of an older valid snapshot or every deletion. A running server can read
+its own data. Continue to verify fingerprints independently.
+
+Encrypted shards rebuild their index from authenticated records at startup.
+Entries beyond the per-shard share of `index_cache_entries` use encrypted
+temporary bucket files. A shard that has overflowed defers compaction until
+a restart with enough cache to hold its live entries. Monitor disk usage
+and size the cache for the expected peak. Startup replay temporarily needs
+memory for the live records' metadata before applying the cache limit.
+
+## Example settings for conversion from legacy TOML
+
+For installed services use the equivalent uppercase variables. Explicit `run --config FILE.toml` supports legacy plaintext operation.
 
 ```toml
 bind_addr = "127.0.0.1:8089"

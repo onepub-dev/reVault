@@ -3111,6 +3111,7 @@ dependencies = [
  "base64 0.22.1",
  "blocking",
  "bytes",
+ "chacha20poly1305",
  "chrono",
  "clap",
  "futures",
@@ -3125,6 +3126,7 @@ dependencies = [
  "rcgen",
  "revault_lockbox_api 0.0.69",
  "revault_publish_protocol",
+ "revault_vault_api 0.0.70",
  "rind",
  "rind-rcgen",
  "rind-rustls",
@@ -3143,6 +3145,7 @@ dependencies = [
  "webpki-roots",
  "windows-sys 0.61.2",
  "x509-parser",
+ "zeroize",
 ]
 
 [[package]]
@@ -3708,6 +3711,7 @@ dependencies = [
  "libc",
  "objc2-core-foundation",
  "objc2-io-kit",
+ "revault_authenticator",
  "revault_lockbox_api 0.0.69",
  "revault_publish_protocol",
  "rind",

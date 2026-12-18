@@ -17,7 +17,7 @@ sudo journalctl -u revault_key_server -n 100 --no-pager
 writable state directory, at least one topology member and route, and complete
 SMTP configuration. Treat warnings as configuration failures for production.
 
-After editing `/etc/revault/key-server.toml`, restart and repeat the checks:
+After updating the variables and replacing `/etc/revault/key-server.lbox`, restart and repeat the checks. Reinstall if the machine credential changed so systemd receives the current encrypted credential.
 
 ```bash
 sudo systemctl restart revault_key_server

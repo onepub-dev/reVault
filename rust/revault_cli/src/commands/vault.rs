@@ -61,7 +61,7 @@ pub(crate) fn run_matches(matches: &ArgMatches, access: &Access) -> CliResult<()
         .ok_or_else(|| Error::InvalidInput("missing vault command".to_string()))?;
     match command {
         "init" if sub.get_flag("machine") => {
-            let vault = super::machine::create()?;
+            let vault = super::machine::create(sub.get_flag("system"))?;
             ensure_default_private_key(&vault)?;
             vault.seed_default_form_definitions()?;
             set_auto_open_scope(AutoOpenScope::Lockboxes)?;
