@@ -1016,6 +1016,7 @@ pub(crate) fn mirror_key_directory_with_vault<State>(
     }
     let backup = VaultOpen::export_key_directory_backup(lockbox)?;
     vault.store_key_directory_backup(lockbox.lockbox_id(), &backup)?;
+    vault.remember_verified_owner(lockbox)?;
     vault.remember_known_lockbox(lockbox.lockbox_id(), path)?;
     Ok(())
 }

@@ -359,7 +359,7 @@ pub(crate) fn command(verbose: bool) -> Command {
         ]).mut_subcommands(|sub|{
             if super::protected::supports(sub.get_name()) {
                 sub.arg(Arg::new("selected-profile").long("profile").global(true).value_name("NAME")
-                    .help("Select a local Profile. Inferred for known protected recipients."))
+                    .help("Select a local Profile. Signed writes prefer the known owner."))
             }else{sub}
         });
     if verbose {

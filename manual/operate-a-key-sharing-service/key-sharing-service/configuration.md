@@ -21,7 +21,7 @@ On the server, use the absolute path to the trusted `lbx` executable. The follow
 ```bash
 sudo install -d -m 0755 /etc/revault
 sudo env LOCKBOX_VAULT_DIR=/etc/revault/vault "$(command -v lbx)" vault init --machine --system
-sudo env LOCKBOX_VAULT_DIR=/etc/revault/vault "$(command -v lbx)" vault profiles default export /etc/revault/server.pub
+sudo env LOCKBOX_VAULT_DIR=/etc/revault/vault "$(command -v lbx)" vault profiles default keys export /etc/revault/server.pub
 sudo sha256sum /etc/revault/server.pub
 ```
 
@@ -32,25 +32,27 @@ The explicit `--system` option uses [systemd system credentials](https://manpage
 ### Prepare the Lockbox on the workstation
 
 ```bash
-lbx vault profiles keyserver-owner create --fido2
+lbx vault profiles keyserver-owner create --protect device
 lbx key-server.lbox create --profile keyserver-owner
-lbx key-server.lbox variables generate DATABASE_KEY --bits 256 --secret --profile keyserver-owner
-lbx key-server.lbox variables set BIND_ADDR 127.0.0.1:8089 --profile keyserver-owner
-lbx key-server.lbox variables set STATE_DIR /var/lib/revault-key-server/encrypted --profile keyserver-owner
-lbx key-server.lbox variables set SERVER_ID 0 --profile keyserver-owner
-lbx key-server.lbox variables set CLUSTER_ID production --profile keyserver-owner
-lbx key-server.lbox variables set PUBLIC_URL https://keyshare0.example.com/v1/publish --profile keyserver-owner
-lbx key-server.lbox variables set TOPOLOGY_SERVER_0 '0=https://keyshare0.example.com/v1/publish,active' --profile keyserver-owner
-lbx key-server.lbox variables set ROUTE_0 '0=0' --profile keyserver-owner
-lbx key-server.lbox variables set SMTP_HOST smtp.example.com --profile keyserver-owner
-lbx key-server.lbox variables set SMTP_PORT 587 --profile keyserver-owner
-lbx key-server.lbox variables set SMTP_TLS starttls --profile keyserver-owner
-lbx key-server.lbox variables set SMTP_FROM publisher@example.com --profile keyserver-owner
-lbx key-server.lbox variables set SMTP_USERNAME --secret --interactive --profile keyserver-owner
-lbx key-server.lbox variables set SMTP_PASSWORD --secret --interactive --profile keyserver-owner
-lbx key-server.lbox access grant server ./server.pub --profile keyserver-owner
-lbx key-server.lbox access list --profile keyserver-owner
+lbx key-server.lbox variables generate DATABASE_KEY --bits 256 --secret
+lbx key-server.lbox variables set BIND_ADDR 127.0.0.1:8089
+lbx key-server.lbox variables set STATE_DIR /var/lib/revault-key-server/encrypted
+lbx key-server.lbox variables set SERVER_ID 0
+lbx key-server.lbox variables set CLUSTER_ID production
+lbx key-server.lbox variables set PUBLIC_URL https://keyshare0.example.com/v1/publish
+lbx key-server.lbox variables set TOPOLOGY_SERVER_0 '0=https://keyshare0.example.com/v1/publish,active'
+lbx key-server.lbox variables set ROUTE_0 '0=0'
+lbx key-server.lbox variables set SMTP_HOST smtp.example.com
+lbx key-server.lbox variables set SMTP_PORT 587
+lbx key-server.lbox variables set SMTP_TLS starttls
+lbx key-server.lbox variables set SMTP_FROM publisher@example.com
+lbx key-server.lbox variables set SMTP_USERNAME --secret --interactive
+lbx key-server.lbox variables set SMTP_PASSWORD --secret --interactive
+lbx key-server.lbox access grant server ./server.pub
+lbx key-server.lbox access list
 ```
+
+Choose the signing owner once with `create --profile keyserver-owner`. For later writes, `lbx` selects the owner automatically when it can identify that Profile in the local Vault. Granting access to the server’s public key leaves the workstation as the only local recipient in this example. Each command still requires device approval.
 
 Enter the username and password at their prompts. Record the signing fingerprint in the `owner` column through a trusted channel. The warning that another slot can open the Lockbox is expected for unattended access. Copy only the signed Lockbox to the server.
 
@@ -99,9 +101,9 @@ XChaCha20-Poly1305 protects the stored publish and exchange data. File sizes, ti
 3. Use the existing owner Profile to revoke the old machine while the owner is the sole remaining recipient. Grant the replacement access to that same Lockbox.
 
 ```bash
-lbx key-server.lbox access revoke server --profile keyserver-owner
-lbx key-server.lbox access grant replacement ./replacement.pub --profile keyserver-owner
-lbx key-server.lbox access list --profile keyserver-owner
+lbx key-server.lbox access revoke server
+lbx key-server.lbox access grant replacement ./replacement.pub
+lbx key-server.lbox access list
 ```
 
 Copy the updated Lockbox to the replacement, install with the verified owner fingerprint and run `doctor`. Skip generation and plaintext migration. Verify that the database key matches the restored state before accepting traffic. Revocation cannot invalidate old copies. Treat suspected compromise as a separate incident requiring rotation of exposed credentials and database re-encryption.

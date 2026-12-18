@@ -129,7 +129,9 @@ lbx release.lbox access list
 lbx release.lbox cat manifest.txt --use-label backup
 ```
 
-When the CLI can read the Vault and recognises a single protected recipient, it selects that Profile automatically. If several local Profiles match and one is protected, choose with `--profile NAME`. Use the same names for every protection method. In a grant, use `profile:production` or `contact:production` to resolve a name collision.
+Use `--profile production` at creation to choose the signing owner. When the CLI can read the Vault and recognises one protected recipient, it selects that Profile automatically. If several local Profiles match and one is protected, signed writes prefer the unique recipient whose signing key matches the owner previously verified by the Vault. The Lockbox checks the signer again on write.
+
+Use `--profile NAME` to test a particular recipient, to resolve an ambiguous read or when the Vault has no matching owner record. This can happen with a Lockbox created on another computer. Selecting another recipient does not transfer ownership. In a grant, use `profile:production` or `contact:production` to resolve a name collision.
 
 Omit `--use-label` to use any enrolled key. reVault remembers the PIN or touch policy. It keeps the protected keys and resulting content key out of the [Session Agent](../../sessions-and-automation/session-management/revault-session-agent.md).
 

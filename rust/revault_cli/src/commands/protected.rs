@@ -28,7 +28,24 @@ pub(super) fn supports(command: &str) -> bool {
     )
 }
 
-pub(super) fn discover(path: &str) -> CliResult<Option<String>> {
+pub(super) fn writes_lockbox(command: &str, args: &ArgMatches) -> bool {
+    let sub = args.subcommand_name().unwrap_or_default();
+    match command {
+        "add" | "remove" | "move" => true,
+        "description" => matches!(sub, "set" | "clear"),
+        "access" => matches!(sub, "grant" | "revoke"),
+        "variables" | "forms" if sub.ends_with("description") => args
+            .subcommand()
+            .is_some_and(|(_, nested)| matches!(nested.subcommand_name(), Some("set" | "clear"))),
+        "variables" | "forms" => matches!(
+            sub,
+            "set" | "generate" | "edit" | "remove" | "move" | "define" | "use" | "add"
+        ),
+        _ => false,
+    }
+}
+
+pub(super) fn discover(path: &str, write: bool) -> CliResult<Option<String>> {
     let Ok(file) = revault_lockbox_api::Lockbox::inspect_file(path) else {
         return Ok(None);
     };
@@ -70,6 +87,11 @@ pub(super) fn discover(path: &str) -> CliResult<Option<String>> {
     let (mut names, protected) = vault.recipient_profiles(file.lockbox_id, &slots)?;
     if !protected {
         return Ok(None);
+    }
+    if write && file.owner_signed && names.len() > 1 {
+        if let Some(owner) = vault.known_owner_recipient(file.lockbox_id, &names)? {
+            names = vec![owner];
+        }
     }
     if names.len() != 1 {
         return Err(cli_error(

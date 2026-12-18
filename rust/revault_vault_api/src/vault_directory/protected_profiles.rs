@@ -428,7 +428,59 @@ fn binding(name: &str, vault_id: LockboxId, header: &[u8]) -> String {
     )
 }
 
+fn signer_path(id: LockboxId) -> Result<LockboxPath> {
+    LockboxPath::new(format!("/owner_hints/{id}.fingerprint"))
+}
+
+impl ReadOnlyVaultDirectory {
+    /// Select a unique local recipient matching a previously verified signer.
+    /// This hint never substitutes for checking the signature on writable open.
+    pub fn known_owner_recipient(&self, id: LockboxId, names: &[String]) -> Result<Option<String>> {
+        let vault = self.lockbox.borrow();
+        let hint = signer_path(id)?;
+        if vault.stat(&hint).is_none() {
+            return Ok(None);
+        }
+        let expected = vault.get_file(&hint)?;
+        let mut owner = None;
+        for name in names {
+            let record = path(name)?;
+            let fingerprint = if vault.stat(&record).is_some() {
+                let info = Record::parse(vault.get_file(&record)?)?.info;
+                if info.contact.is_none() {
+                    continue;
+                }
+                OwnerSigningPublicKey::from_bytes(&info.signing)?.fingerprint()?
+            } else {
+                match self.load_owner_signing_key(name) {
+                    Ok(key) => key.fingerprint()?,
+                    Err(Error::NotFound(_)) => continue,
+                    Err(e) => return Err(e),
+                }
+            };
+            if fingerprint.as_bytes() == expected {
+                if owner.is_some() {
+                    return Ok(None);
+                }
+                owner = Some(name.clone());
+            }
+        }
+        Ok(owner)
+    }
+}
+
 impl VaultDirectory {
+    /// Remember only the public fingerprint from an authenticated, opened Lockbox.
+    pub fn remember_verified_owner<State>(&self, lb: &Lockbox<State>) -> Result<()> {
+        if let Some(fingerprint) = lb.owner_inspection()?.fingerprint {
+            let path = signer_path(lb.lockbox_id())?;
+            if self.lockbox.borrow().stat(&path).is_none() {
+                self.put_record(&path, fingerprint.as_bytes())?;
+            }
+        }
+        Ok(())
+    }
+
     /// Check for a protected identity without unlocking it.
     pub fn protected_profile_exists(&self, name: &str) -> Result<bool> {
         Ok(self.lockbox.borrow().stat(&path(name)?).is_some())

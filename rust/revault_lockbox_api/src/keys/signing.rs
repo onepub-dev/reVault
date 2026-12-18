@@ -115,18 +115,7 @@ impl OwnerSigningKeyPair {
     }
 
     pub(crate) fn empty_signatures(&self) -> Vec<CommitSignature> {
-        vec![
-            CommitSignature {
-                algorithm: SIGNATURE_ALGORITHM_ED25519,
-                public_key: self.public_key.ed25519_public_key.to_vec(),
-                signature: Vec::new(),
-            },
-            CommitSignature {
-                algorithm: SIGNATURE_ALGORITHM_ML_DSA_87,
-                public_key: self.public_key.ml_dsa87_public_key.clone(),
-                signature: Vec::new(),
-            },
-        ]
+        self.public_key.empty_signatures()
     }
 
     pub(crate) fn sign(&self, message: &[u8]) -> Vec<CommitSignature> {
@@ -156,6 +145,26 @@ impl fmt::Debug for OwnerSigningKeyPair {
 }
 
 impl OwnerSigningPublicKey {
+    /// Stable owner fingerprint, available without unlocking the signing key.
+    pub fn fingerprint(&self) -> Result<String> {
+        crate::lockbox::owner_signature_fingerprint(&self.empty_signatures())
+    }
+
+    fn empty_signatures(&self) -> Vec<CommitSignature> {
+        vec![
+            CommitSignature {
+                algorithm: SIGNATURE_ALGORITHM_ED25519,
+                public_key: self.ed25519_public_key.to_vec(),
+                signature: Vec::new(),
+            },
+            CommitSignature {
+                algorithm: SIGNATURE_ALGORITHM_ML_DSA_87,
+                public_key: self.ml_dsa87_public_key.clone(),
+                signature: Vec::new(),
+            },
+        ]
+    }
+
     pub(crate) fn matches_signatures(&self, signatures: &[CommitSignature]) -> bool {
         signatures.len() == 2
             && signatures.iter().any(|s| {

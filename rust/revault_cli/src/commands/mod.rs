@@ -208,7 +208,7 @@ pub(crate) fn run() -> CliResult<()> {
             selected_lockbox(policy)?;
         }
         self::command_lockbox()
-            .map(|p| protected::discover(&p))
+            .map(|p| protected::discover(&p, protected::writes_lockbox(command, command_matches)))
             .transpose()?
             .flatten()
     } else {

@@ -711,6 +711,102 @@ fn password_profile_independent_protection_preserves_password_and_access() {
 }
 
 #[test]
+fn signed_writes_choose_owner_among_local_recipients() {
+    let f = Fixture::new();
+    f.ok(false, &["vault", "init"]);
+    let run = |args: &[&str], input: &str, success: bool| {
+        let mut child = f
+            .command(false, args)
+            .arg("--profile-stdin")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.success(), success, "{args:?} {out:?}");
+        out.stdout
+    };
+    let owner = "independent signer passphrase\n";
+    let reader = "independent reader passphrase\n";
+    for (name, password) in [("zowner", owner), ("areader", reader)] {
+        run(
+            &[
+                "vault",
+                "profiles",
+                name,
+                "create",
+                "--protect",
+                "passphrase",
+            ],
+            &password.repeat(2),
+            true,
+        );
+    }
+    run(
+        &["shared.lbox", "create", "--profile", "zowner"],
+        owner,
+        true,
+    );
+    run(
+        &["shared.lbox", "access", "grant", "profile:areader"],
+        owner,
+        true,
+    );
+    let write = ["shared.lbox", "variables", "set", "SERVER_ID", "0"];
+    run(&write, reader, false);
+    run(&write, owner, true);
+    run(
+        &[
+            "shared.lbox",
+            "variables",
+            "set",
+            "SERVER_ID",
+            "1",
+            "--profile",
+            "areader",
+        ],
+        reader,
+        false,
+    );
+    run(
+        &["shared.lbox", "variables", "get", "SERVER_ID"],
+        owner,
+        false,
+    );
+    assert_eq!(
+        run(
+            &[
+                "shared.lbox",
+                "variables",
+                "get",
+                "SERVER_ID",
+                "--profile",
+                "areader"
+            ],
+            reader,
+            true
+        ),
+        b"0\n"
+    );
+    run(&["shared.lbox", "access", "revoke", "areader"], owner, true);
+    assert_eq!(
+        run(
+            &["shared.lbox", "variables", "get", "SERVER_ID"],
+            owner,
+            true
+        ),
+        b"0\n"
+    );
+}
+
+#[test]
 fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
     let f = Fixture::new();
     f.ok(false, &["vault", "init"]);
