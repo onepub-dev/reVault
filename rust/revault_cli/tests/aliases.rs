@@ -277,6 +277,48 @@ fn installed_bash_completion_completes_bare_aliases() {
         candidates.lines().any(|line| line.trim() == "garden"),
         "{candidates}"
     );
+
+    // A remembered absolute path must not break the shared alias prefix.
+    let elsewhere = tempfile::tempdir().unwrap();
+    for name in ["onepub_beta", "onepub_dev"] {
+        let path = elsewhere.path().join(format!("{name}.lbox"));
+        f.ok(&[path.to_str().unwrap(), "create", "--alias", name]);
+    }
+    let output = f
+        .command(env!("CARGO_BIN_EXE_lbx"), &["--", "lbx", "onepub"])
+        .env("COMPLETE", "bash")
+        .env("_CLAP_COMPLETE_INDEX", "1")
+        .env("_CLAP_COMPLETE_COMP_TYPE", "9")
+        .env("_CLAP_COMPLETE_SPACE", "true")
+        .test_output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let names = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        names.lines().map(str::trim).collect::<Vec<_>>(),
+        ["onepub_beta", "onepub_dev"]
+    );
+
+    // An empty session with Auto Open disabled must never reveal aliases or
+    // try to prompt, even when there is a real Vault on disk.
+    let locked = f
+        .command(env!("CARGO_BIN_EXE_lbx"), &["--", "lbx", "gar"])
+        .env_remove("LOCKBOX_VAULT_PASSWORD")
+        .env(
+            "LOCKBOX_SESSION_AGENT_DIR",
+            f.root.path().join("empty-agent"),
+        )
+        .env("COMPLETE", "bash")
+        .env("_CLAP_COMPLETE_INDEX", "1")
+        .env("_CLAP_COMPLETE_COMP_TYPE", "9")
+        .env("_CLAP_COMPLETE_SPACE", "true")
+        .test_output()
+        .unwrap();
+    assert!(locked.status.success(), "{locked:?}");
+    assert!(
+        locked.stdout.is_empty() && locked.stderr.is_empty(),
+        "{locked:?}"
+    );
 }
 impl Fixture {
     fn new() -> Self {

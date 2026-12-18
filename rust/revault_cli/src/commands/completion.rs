@@ -457,19 +457,21 @@ fn vault_lockbox_candidates(current: &OsStr) -> Vec<CompletionCandidate> {
     let Some(vault) = read_only_vault() else {
         return Vec::new();
     };
+    let aliases = vault.list_lockbox_aliases().unwrap_or_default();
+    let bare_targets = aliases
+        .iter()
+        .filter(|alias| super::aliases::is_bare_name(&alias.name))
+        .map(|alias| (alias.lockbox_id, alias.name.as_str()))
+        .collect::<std::collections::BTreeSet<_>>();
     let mut candidates = alias_candidates(
         current,
-        vault
-            .list_lockbox_aliases()
-            .unwrap_or_default()
-            .into_iter()
-            .flat_map(|alias| {
-                let mut selectors = vec![format!("a@{}", alias.name)];
-                if super::aliases::is_bare_name(&alias.name) {
-                    selectors.push(alias.name);
-                }
-                selectors
-            }),
+        aliases.iter().flat_map(|alias| {
+            let mut selectors = vec![format!("a@{}", alias.name)];
+            if super::aliases::is_bare_name(&alias.name) {
+                selectors.push(alias.name.clone());
+            }
+            selectors
+        }),
     );
     let cwd = env::current_dir().ok();
     let prefix = current.to_string_lossy();
@@ -486,8 +488,15 @@ fn vault_lockbox_candidates(current: &OsStr) -> Vec<CompletionCandidate> {
         if cfg!(windows) && prefix.contains('/') {
             insertion = insertion.replace('\\', "/");
         }
+        // An absolute path alongside its matching bare alias breaks Bash's
+        // common prefix. Keep filename search for archives without that alias.
+        let covered_by_alias = path
+            .file_stem()
+            .and_then(OsStr::to_str)
+            .is_some_and(|stem| bare_targets.contains(&(record.lockbox_id, stem)));
         if insertion.starts_with(prefix.as_ref())
-            || (!prefix.contains(['/', '\\'])
+            || (!covered_by_alias
+                && !prefix.contains(['/', '\\'])
                 && path
                     .file_name()
                     .is_some_and(|name| name.to_string_lossy().starts_with(prefix.as_ref())))
@@ -588,11 +597,28 @@ fn directory_contains_lockbox(path: &Path) -> bool {
 }
 
 pub(crate) fn read_only_vault() -> Option<ReadOnlyVaultDirectory> {
-    let vault_id = default_vault_path().ok()?.to_string_lossy().into_owned();
+    let path = default_vault_path().ok()?;
+    if !path.is_file() {
+        return None;
+    }
     let password = SecretString::try_from_env("LOCKBOX_VAULT_PASSWORD")
         .ok()
         .flatten()
-        .or_else(|| get_vault_unlock_key(&vault_id).ok().flatten())?;
+        .or_else(|| get_vault_unlock_key(&path.to_string_lossy()).ok().flatten());
+    // Only shell completion may use this fallback. Other callers use this
+    // helper to check session availability before choosing an unlock method.
+    // Linux Secret Service refuses locked items without opening a prompt.
+    #[cfg(target_os = "linux")]
+    let password = password.or_else(|| {
+        ACTIVE_COMPLETION_SHELL.get().copied().flatten()?;
+        if super::machine::configured().ok()? {
+            return None;
+        }
+        revault_vault_api::get_platform_vault_password()
+            .ok()
+            .flatten()
+    });
+    let password = password?;
     ReadOnlyVaultDirectory::open_default(&password).ok()
 }
 
