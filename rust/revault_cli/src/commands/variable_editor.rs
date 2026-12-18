@@ -354,14 +354,14 @@ fn confirmed() -> CliResult<bool> {
 fn ask_name(
     lb: &revault_lockbox_api::Lockbox,
     current: Option<&VariableName>,
+    initial: &str,
 ) -> CliResult<Option<VariableName>> {
-    let initial = current.map_or("", VariableName::as_str);
     let mut draft = Draft::new(SecretVec::try_from_slice(initial.as_bytes())?);
     draft.cursor = initial.len();
     let title = if current.is_some() {
         "Rename variable"
     } else {
-        "New variable path"
+        "New variable path (type / to start at the root)"
     };
     let mut error = String::new();
     loop {
@@ -404,17 +404,41 @@ fn ask_name(
                 if current == Some(&name) {
                     return Ok(None);
                 }
-                if lb.variable_sensitivity(&name)?.is_some() {
-                    error = format!("Variable {name} already exists. Choose another name.");
-                } else {
-                    return Ok(Some(name));
+                let child_prefix = format!("{name}/");
+                let conflict = lb.list_variables()?.into_iter().find_map(|(other, _)| {
+                    if current == Some(&other) {
+                        None
+                    } else if name == other {
+                        Some(format!("Variable {name} already exists. Choose another name."))
+                    } else if other.as_str().starts_with(&child_prefix) {
+                        Some(format!("{name} is a directory containing {other}. Choose a variable name inside it."))
+                    } else if name.as_str().strip_prefix(other.as_str()).is_some_and(|rest| rest.starts_with('/')) {
+                        Some(format!("{other} is a variable. Rename it before adding a child."))
+                    } else {
+                        None
+                    }
+                });
+                if let Some(message) = conflict {
+                    error = message;
+                    continue;
                 }
+                return Ok(Some(name));
             }
             Key::Paste => {
                 let Some(text) = paste()? else {
                     error = "Invalid variable name.".into();
                     continue;
                 };
+                let absolute = current.is_none()
+                    && !draft.dirty
+                    && draft.cursor == initial.len()
+                    && text.with_bytes(|b| b.starts_with(b"/"))?;
+                if absolute
+                    && text.len() <= 256
+                    && text.with_bytes(|b| b.iter().all(u8::is_ascii_graphic))?
+                {
+                    draft.apply(Key::Byte(21))?;
+                }
                 if text.with_bytes(|b| b.iter().all(u8::is_ascii_graphic))?
                     && draft.bytes.len() + text.len() <= 256
                 {
@@ -423,6 +447,13 @@ fn ask_name(
                 } else {
                     error = "Paste a single variable path of at most 256 characters.".into();
                 }
+            }
+            Key::Byte(b'/')
+                if current.is_none() && !draft.dirty && draft.cursor == initial.len() =>
+            {
+                draft.apply(Key::Byte(21))?;
+                draft.apply(k)?;
+                error.clear();
             }
             Key::Byte(33..=126) if draft.bytes.len() >= 256 => {
                 error = "Variable paths can have at most 256 characters.".into()
@@ -515,7 +546,14 @@ pub(super) fn run(path: &str, access: &Access) -> CliResult<()> {
                 }
             }
             Key::Byte(b @ (b'a' | b's')) => {
-                let Some(name) = ask_name(&lb, None)? else {
+                let parent = rows.get(row).map_or("", |(selected, _)| {
+                    let path = selected.as_str();
+                    match path.rfind('/') {
+                        Some(i) if i > 0 => &path[..=i],
+                        _ => "",
+                    }
+                });
+                let Some(name) = ask_name(&lb, None, parent)? else {
                     continue;
                 };
                 let secret = b == b's';
@@ -526,12 +564,13 @@ pub(super) fn run(path: &str, access: &Access) -> CliResult<()> {
                         lb.set_variable(&name, &value.with_str(str::to_owned)?)?;
                     }
                     dirty = true;
+                    row = rows.partition_point(|(other, _)| other < &name);
                     notice = "Variable staged.";
                 }
             }
             Key::Byte(b'n') if !rows.is_empty() => {
                 let old = &rows[row].0;
-                let Some(new) = ask_name(&lb, Some(old))? else {
+                let Some(new) = ask_name(&lb, Some(old), old.as_str())? else {
                     continue;
                 };
                 match lb.move_variables(&[(old.clone(), new)]) {
@@ -539,9 +578,9 @@ pub(super) fn run(path: &str, access: &Access) -> CliResult<()> {
                         dirty = true;
                         notice = "Rename staged.";
                     }
-                    Err(Error::InvalidPath(_) | Error::InvalidInput(_)) => {
-                        notice = "That path conflicts with another variable."
-                    }
+                    Err(
+                        Error::AlreadyExists(_) | Error::InvalidPath(_) | Error::InvalidInput(_),
+                    ) => notice = "That path conflicts with another variable.",
                     Err(e) => return Err(e.into()),
                 }
             }

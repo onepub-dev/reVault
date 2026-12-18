@@ -16,6 +16,12 @@ lbx secrets.lbox variables set /accounting/production/DB_PORT 5432
 lbx secrets.lbox variables set /accounting/staging/DB_PORT 5433
 ```
 
+## Add a variable in the same directory
+
+Run `lbx secrets.lbox variables edit` and select `/accounting/production/DB_PORT`. Press **A** to add a variable or **S** to add a secret. The editor fills in `/accounting/production/`. Type `DB_HOST` and press **Enter**. To use another directory, edit the path or start with **/** to replace it.
+
+A variable cannot also be a directory. If a name conflicts, correct the path in place or press **Esc** to cancel. Press **Ctrl+S** to stage the value, then **Ctrl+S** in the list to save all staged changes.
+
 ## Generate a secret
 
 ```bash

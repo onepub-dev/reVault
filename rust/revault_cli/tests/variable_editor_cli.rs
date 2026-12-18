@@ -331,6 +331,28 @@ fn rename_preserves_the_draft_on_conflict_and_edits_the_existing_name() {
     e.expect(b"Variable name parts may not start with a dot (.)");
     e.send(b"\x15/prod/2TOKEN\r");
     e.expect(b"Start each variable name part with a letter or underscore.");
+    e.send(b"\x15/TOPOLOGY/SERVERS/_0/url\r");
+    e.expect(b"/TOPOLOGY/SERVERS/_0/url");
+    e.send(b"https://example.com/v1/publish\x13");
+    e.expect(b"Variable staged.");
+    e.expect(b"> /TOPOLOGY/SERVERS/_0/url");
+    e.send(b"a");
+    e.expect(b"/TOPOLOGY/SERVERS/_0/\x1b[7m");
+    e.send(b"STATUS\r");
+    e.expect(b"/TOPOLOGY/SERVERS/_0/STATUS");
+    e.send(b"active\x13");
+    e.expect(b"Variable staged.");
+    e.send(b"n");
+    e.expect(b"Rename variable");
+    e.send(b"\x15/TOPOLOGY/SERVERS/_0\r");
+    e.expect(b"is a directory containing /TOPOLOGY/SERVERS/_0/url");
+    e.expect(b"/TOPOLOGY/SERVERS/_0\x1b[7m");
+    e.send(b"/STATE\r");
+    e.expect(b"Rename staged.");
+    e.send(b"s");
+    e.expect(b"/TOPOLOGY/SERVERS/_0/\x1b[7m");
+    e.send(b"url/child\r");
+    e.expect(b"/TOPOLOGY/SERVERS/_0/url is a variable.");
     e.send(b"\x1b");
     e.expect(b"Lockbox variables");
     e.send(b"\x13");
@@ -340,6 +362,23 @@ fn rename_preserves_the_draft_on_conflict_and_edits_the_existing_name() {
     e.send(b"q");
     e.finish();
 
+    for (path, expected) in [
+        ("/TOPOLOGY/SERVERS/_0/STATE", "active\n"),
+        (
+            "/TOPOLOGY/SERVERS/_0/url",
+            "https://example.com/v1/publish\n",
+        ),
+    ] {
+        assert_eq!(
+            success(
+                cli(dir)
+                    .args(["variables", "get", path])
+                    .test_output()
+                    .unwrap()
+            ),
+            expected.as_bytes()
+        );
+    }
     assert_eq!(
         success(
             cli(dir)

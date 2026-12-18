@@ -427,8 +427,9 @@ fn render(
             button(win, c"Cancel".as_ptr(), 0);
             let confirm = button(win, c"I’ve saved the code".as_ptr(), 1);
             class(style(confirm), c"suggested-action".as_ptr());
-            default(win, 0);
+            default(win, 1);
             show(win);
+            focus(confirm);
             let confirmed = loop {
                 match run(win) {
                     1 => break true,
@@ -512,11 +513,13 @@ fn render(
                 class(style(allow), c"suggested-action".as_ptr());
             }
         }
-        default(window, 0);
+        default(window, i32::from(verified && !notice));
         let area = content(window);
         border(area, 20);
         spacing(area, 16);
+        let activates_default = gtk!(gtk_entry_set_activates_default, fn(Widget, i32));
         let field = entry();
+        activates_default(field, i32::from(verified && !notice));
         visible(field, 0);
         if let Some(info) = &request {
             let header = row(0, 12);
