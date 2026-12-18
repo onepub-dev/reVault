@@ -60,16 +60,11 @@ fn signed_machine_variables_migrate_and_survive_access_rotation() {
     .unwrap();
     let encrypted = root.join("encrypted");
     let plain = root.join("plain");
-    fs::write(
-        root.join("legacy.toml"),
-        format!("state_dir = {plain:?}\nindex_cache_entries = 1\n"),
-    )
-    .unwrap();
     for (name, value) in [
         ("STATE_DIR", encrypted.to_str().unwrap()),
         ("INDEX_CACHE_ENTRIES", "1"),
-        ("TOPOLOGY_SERVER_0", "0=https://example.org/v1/publish"),
-        ("ROUTE_0", "0=0"),
+        ("/TOPOLOGY/SERVERS/_0/URL", "https://example.org/v1/publish"),
+        ("/TOPOLOGY/ROUTES/_0/PRIMARY", "0"),
     ] {
         archive
             .set_variable(&VariableName::new(name).unwrap(), value)
@@ -127,8 +122,8 @@ fn signed_machine_variables_migrate_and_survive_access_rotation() {
             "--dev",
             "--requests",
             "12",
-            "--config",
-            "legacy.toml"
+            "--state-dir",
+            plain.to_str().unwrap()
         ],
         true
     )

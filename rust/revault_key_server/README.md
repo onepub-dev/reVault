@@ -18,8 +18,7 @@ A production node performs three related jobs:
    operator can promote it when an owner server fails.
 
 There is no separate topology-server binary. Every configured key server serves
-the topology endpoint. The `[[topology_server]]` configuration name means “a
-key-server member advertised in topology,” not a topology-only machine.
+the topology endpoint.
 
 Publish codes begin with the stable owner server id. Clients discover the
 cluster through one of the public topology endpoints, publish through the
@@ -99,49 +98,17 @@ The installer requires an existing signed Lockbox and never creates or replaces 
 
 ## Configure
 
-Use the corresponding uppercase variable names for these legacy settings. For a production node, at minimum set the following.
+Use the [signed Lockbox settings reference](KEY_SERVER_CONFIG.md#settings-reference) for storage, TLS, SMTP and replication. A single server derives its membership and routing from `SERVER_ID` and `PUBLIC_URL`.
 
-- a unique, stable `server_id`;
-- the same `cluster_id` on all members;
-- this node's public `https://.../v1/publish` URL;
-- every cluster member in `[[topology_server]]`;
-- owner routes in `[[route]]`;
-- the same `topology_token` on all members for authenticated heartbeats;
-- replication peer URLs and a shared `replication_token`;
-- complete SMTP credentials.
+For a cluster, set the same `CLUSTER_ID` and shared secret tokens on each member. Give each server a distinct `SERVER_ID` and `PUBLIC_URL`. This example routes owner 0 to server 0 with server 1 as standby.
 
-The public OnePub deployment uses `keyshare<n>.revault.onepub.dev`. A two-node
-member list begins as follows:
-
-```toml
-server_id = 0
-cluster_id = "revault-production"
-public_url = "https://revaultkeyshare0.onepub.dev/v1/publish"
-
-[[topology_server]]
-id = 0
-url = "https://revaultkeyshare0.onepub.dev/v1/publish"
-status = "active"
-
-[[topology_server]]
-id = 1
-url = "https://keyshare1.revault.onepub.dev/v1/publish"
-status = "active"
-
-[[route]]
-owner = 0
-primary = 0
-failover = [1]
-
-[[route]]
-owner = 1
-primary = 1
-failover = [0]
+```bash
+lbx key-server.lbox variables set /TOPOLOGY/SERVERS/_0/URL https://keyshare0.example.com/v1/publish
+lbx key-server.lbox variables set /TOPOLOGY/SERVERS/_1/URL https://keyshare1.example.com/v1/publish
+lbx key-server.lbox variables set /TOPOLOGY/SERVERS/_1/STATUS standby
+lbx key-server.lbox variables set /TOPOLOGY/ROUTES/_0/PRIMARY 0
+lbx key-server.lbox variables set /TOPOLOGY/ROUTES/_0/FAILOVER/_0 1
 ```
-
-See the [configuration guide](KEY_SERVER_CONFIG.md) before starting the service;
-the example above intentionally omits secrets, SMTP, storage, and replication
-settings.
 
 ## Verify and operate
 

@@ -30,10 +30,10 @@ fn journal_mode_reports_a_startup_failure_once_without_a_file() {
     assert!(!output.status.success());
     let error = String::from_utf8(output.stderr).unwrap();
     assert!(
-        error.starts_with("<3>ERROR could not read server configuration"),
+        error.starts_with("<3>ERROR TOML configuration is no longer supported"),
         "{error}"
     );
-    assert!(error.contains("missing.toml"));
+    assert!(error.contains("signed Lockbox"));
     assert_eq!(error.lines().count(), 1);
     assert!(output.stdout.is_empty());
     assert!(!log.exists());

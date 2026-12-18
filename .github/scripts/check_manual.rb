@@ -97,13 +97,14 @@ else
   config_keys = config_body.lines.filter_map do |line|
     next unless line.include?('=>') && line.lstrip.start_with?('"')
 
-    line.scan(/"([a-z][a-z0-9_]*)"/).flatten
+    line.scan(/"([A-Z][A-Z0-9_]*)"/).flatten
   end.flatten.uniq
-  config_keys -= %w[default_ttl_seconds max_ttl_seconds]
-  config_keys += %w[topology_server route]
+  config_keys.map! { |key| %w[REPLICATION_PEER_URL PROMOTED_OWNER].include?(key) ? "#{key}_0" : key }
+  config_keys += %w[DATABASE_KEY /TOPOLOGY/SERVERS/_0/URL /TOPOLOGY/SERVERS/_0/STATUS
+                    /TOPOLOGY/ROUTES/_0/PRIMARY /TOPOLOGY/ROUTES/_0/FAILOVER/_0]
   config_page = MANUAL.join('operate-a-key-sharing-service/key-sharing-service/configuration.md').read
   config_keys.sort.each do |key|
-    failures << "key-server setting #{key} is not documented" unless config_page.include?("`#{key}`") || config_page.include?(key)
+    failures << "key-server setting #{key} is not documented" unless config_page.include?("| `#{key}` |")
   end
 end
 

@@ -1,7 +1,5 @@
 mod lockbox_config;
-use std::collections::BTreeMap;
 use std::env;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -385,8 +383,9 @@ fn print_doctor(cmd: &ArgMatches) -> Result<(), Box<dyn std::error::Error>> {
         "  Service account can write it: {}",
         service_can_write_path(&config.state_dir.display().to_string())
     );
-    println!("  Topology servers: {}", config.topology_servers.len());
-    println!("  Topology routes: {}", config.topology_routes.len());
+    let topology = PublishStore::build_initial_topology(&config);
+    println!("  Topology servers: {}", topology.servers.len());
+    println!("  Topology routes: {}", topology.routes.len());
     println!("  Exchange owner: {}", config.exchange_owner_id);
     if !config.promoted_owner_ids.is_empty() {
         print_fencing_help();
@@ -479,6 +478,34 @@ fn add_config_args(command: Command, dev_help: bool) -> Command {
                 .action(ArgAction::SetTrue)
                 .help("Enable developer/test command-line overrides"),
         )
+        .arg(config_arg(
+            "acme-domain",
+            "acme-domain",
+            "VALUE",
+            true,
+            dev_help,
+        ))
+        .arg(config_arg(
+            "acme-email",
+            "acme-email",
+            "VALUE",
+            true,
+            dev_help,
+        ))
+        .arg(config_arg(
+            "acme-cache-dir",
+            "acme-cache-dir",
+            "VALUE",
+            true,
+            dev_help,
+        ))
+        .arg(config_arg(
+            "acme-http-port",
+            "acme-http-port",
+            "VALUE",
+            true,
+            dev_help,
+        ))
         .arg(config_arg("state-dir", "state-dir", "PATH", true, dev_help))
         .arg(config_arg("server-id", "server-id", "N", true, dev_help))
         .arg(config_arg("cluster-id", "cluster-id", "ID", true, dev_help))
@@ -732,6 +759,10 @@ fn validate_config_matches(matches: &ArgMatches) -> Result<(), Box<dyn std::erro
 }
 
 const DEV_OPTION_IDS: &[&str] = &[
+    "acme-domain",
+    "acme-email",
+    "acme-cache-dir",
+    "acme-http-port",
     "state-dir",
     "server-id",
     "cluster-id",
@@ -895,6 +926,15 @@ fn config_from_args(args: Vec<String>) -> Result<ServerConfig, Box<dyn std::erro
                     .ok_or("missing value for --bind")?
                     .to_string();
             }
+            "--acme-domain" | "--acme-email" | "--acme-cache-dir" | "--acme-http-port" => {
+                index += 1;
+                let field = option[2..].replace('-', "_").to_ascii_uppercase();
+                apply_config_value(
+                    &mut config,
+                    &field,
+                    args.get(index).ok_or("missing value")?.clone(),
+                )?;
+            }
             "--state-dir" => {
                 index += 1;
                 config.state_dir = PathBuf::from(args.get(index).ok_or("missing value")?);
@@ -902,14 +942,7 @@ fn config_from_args(args: Vec<String>) -> Result<ServerConfig, Box<dyn std::erro
             "--config" => {
                 index += 1;
                 let path = args.get(index).ok_or("missing value")?;
-                if path.ends_with(".toml") {
-                    if profile.is_some() || pin.is_some() {
-                        return Err("Profile and owner require a Lockbox".into());
-                    }
-                    apply_config_file(&mut config, path)?;
-                } else {
-                    lockbox_config::load(&mut config, path, profile.unwrap_or("default"), pin)?;
-                }
+                lockbox_config::load(&mut config, path, profile.unwrap_or("default"), pin)?;
             }
             "--profile" | "--owner" => {
                 index += 1;
@@ -1173,280 +1206,90 @@ fn config_from_args(args: Vec<String>) -> Result<ServerConfig, Box<dyn std::erro
 }
 
 fn dev_only_option(option: &str) -> bool {
-    matches!(
-        option,
-        "--state-dir"
-            | "--server-id"
-            | "--cluster-id"
-            | "--public-url"
-            | "--topology-version"
-            | "--topology-token"
-            | "--topology-server"
-            | "--topology-stale-after-ms"
-            | "--topology-heartbeat-interval-ms"
-            | "--route"
-            | "--replication-token"
-            | "--replication-peer-url"
-            | "--origin-epoch"
-            | "--promoted-owner"
-            | "--requests"
-            | "--payload-bytes"
-            | "--concurrency"
-            | "--preload-published-payloads"
-            | "--compact-min-bytes"
-            | "--rate-limit-per-minute"
-            | "--rate-limit-burst"
-            | "--verification-ttl-seconds"
-            | "--default-receive-ttl-seconds"
-            | "--max-receive-ttl-seconds"
-            | "--smtp-host"
-            | "--smtp-port"
-            | "--smtp-username"
-            | "--smtp-password"
-            | "--smtp-from"
-            | "--smtp-tls"
-            | "--smtp-timeout-seconds"
-            | "--verification-email-subject"
-            | "--verification-email-template"
-            | "--verification-email-rate-limit-per-hour"
-            | "--verification-email-ip-rate-limit-per-hour"
-    )
-}
-
-#[derive(Default, serde::Deserialize)]
-struct TomlConfigFile {
-    #[serde(default)]
-    topology_server: Vec<TomlTopologyServerTable>,
-    #[serde(default)]
-    route: Vec<TomlTopologyRouteTable>,
-    #[serde(flatten)]
-    values: BTreeMap<String, toml::Value>,
-}
-
-#[derive(serde::Deserialize)]
-struct TomlTopologyServerTable {
-    id: Option<toml::Value>,
-    url: Option<String>,
-    status: Option<String>,
-}
-
-#[derive(serde::Deserialize)]
-struct TomlTopologyRouteTable {
-    owner: Option<toml::Value>,
-    primary: Option<toml::Value>,
-    #[serde(default)]
-    failover: Vec<toml::Value>,
-}
-
-fn apply_config_file(
-    config: &mut ServerConfig,
-    path: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let text = fs::read_to_string(path)
-        .map_err(|err| format!("could not read server configuration {path}: {err}"))?;
-    apply_config_text(config, path, &text)
-}
-
-fn apply_config_text(
-    config: &mut ServerConfig,
-    path: &str,
-    text: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
-    // The TOML error's Display includes source lines which can contain credentials.
-    let parsed: TomlConfigFile = toml::from_str(text).map_err(|err| {
-        let line = err.span().map_or(String::new(), |span| {
-            let number = text
-                .bytes()
-                .take(span.start)
-                .filter(|&b| b == b'\n')
-                .count()
-                + 1;
-            format!(" line {number}")
-        });
-        format!("{path}{line}: invalid TOML: {}", err.message())
-    })?;
-    for (key, value) in parsed.values {
-        apply_toml_config_value(config, &key, value)
-            .map_err(|err| format!("{path}: {key}: {err}"))?;
-    }
-    for server in parsed.topology_server {
-        let id = server.id.ok_or("topology_server.id is required")?;
-        let url = server.url.ok_or("topology_server.url is required")?;
-        config.topology_servers.push(TopologyServer {
-            id: parse_server_id_from_toml(&id)
-                .map_err(|err| format!("{path}: topology_server.id: {err}"))?,
-            url,
-            status: match server.status {
-                Some(status) => parse_server_status(&status)
-                    .map_err(|err| format!("{path}: topology_server.status: {err}"))?,
-                None => ServerStatus::Active,
-            },
-            last_seen_ms: None,
-        });
-    }
-    for route in parsed.route {
-        let owner = route.owner.ok_or("route.owner is required")?;
-        let primary = route.primary.ok_or("route.primary is required")?;
-        let mut failover_ids = Vec::with_capacity(route.failover.len());
-        for value in &route.failover {
-            failover_ids.push(
-                parse_server_id_from_toml(value)
-                    .map_err(|err| format!("{path}: route.failover: {err}"))?,
-            );
-        }
-        config.topology_routes.push(TopologyRoute {
-            owner_id: parse_server_id_from_toml(&owner)
-                .map_err(|err| format!("{path}: route.owner: {err}"))?,
-            primary_id: parse_server_id_from_toml(&primary)
-                .map_err(|err| format!("{path}: route.primary: {err}"))?,
-            failover_ids,
-        });
-    }
-    Ok(())
-}
-
-fn apply_toml_config_value(
-    config: &mut ServerConfig,
-    key: &str,
-    value: toml::Value,
-) -> Result<(), Box<dyn std::error::Error>> {
-    match key {
-        "replication_peer_url" => {
-            for value in toml_string_values(value)? {
-                config.replication_peer_urls.push(value);
-            }
-            Ok(())
-        }
-        "promoted_owner" => {
-            for value in toml_values(value) {
-                config
-                    .promoted_owner_ids
-                    .push(parse_server_id_from_toml(&value)?);
-            }
-            Ok(())
-        }
-        other => apply_config_value(config, other, toml_scalar_to_string(&value)?),
-    }
-}
-
-fn toml_values(value: toml::Value) -> Vec<toml::Value> {
-    match value {
-        toml::Value::Array(values) => values,
-        value => vec![value],
-    }
-}
-
-fn toml_string_values(value: toml::Value) -> Result<Vec<String>, Box<dyn std::error::Error>> {
-    toml_values(value)
-        .iter()
-        .map(toml_scalar_to_string)
-        .collect()
-}
-
-fn toml_scalar_to_string(value: &toml::Value) -> Result<String, Box<dyn std::error::Error>> {
-    Ok(match value {
-        toml::Value::String(value) => value.clone(),
-        toml::Value::Integer(value) => value.to_string(),
-        toml::Value::Float(value) => value.to_string(),
-        toml::Value::Boolean(value) => value.to_string(),
-        toml::Value::Datetime(value) => value.to_string(),
-        toml::Value::Array(_) | toml::Value::Table(_) => {
-            return Err("expected scalar config value".into());
-        }
-    })
-}
-
-fn parse_server_id_from_toml(value: &toml::Value) -> Result<u8, Box<dyn std::error::Error>> {
-    parse_server_id(&toml_scalar_to_string(value)?)
+    DEV_OPTION_IDS.contains(&option.trim_start_matches("--"))
 }
 
 fn apply_config_value(
     config: &mut ServerConfig,
     key: &str,
     value: String,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<bool, Box<dyn std::error::Error>> {
     match key {
-        "bind_addr" => config.bind_addr = value,
-        "acme_domain" => config.acme.domain = value,
-        "acme_email" => config.acme.email = value,
-        "acme_cache_dir" => config.acme.cache_dir = PathBuf::from(value),
-        "acme_production" => config.acme.production = value.parse()?,
-        "acme_http_port" => config.acme.http_port = value.parse()?,
-        "state_dir" => config.state_dir = PathBuf::from(value),
-        "server_id" => config.server_id = parse_server_id(&value)?,
-        "cluster_id" => config.cluster_id = value,
-        "public_url" => {
+        "BIND_ADDR" => config.bind_addr = value,
+        "ACME_DOMAIN" => config.acme.domain = value,
+        "ACME_EMAIL" => config.acme.email = value,
+        "ACME_CACHE_DIR" => config.acme.cache_dir = PathBuf::from(value),
+        "ACME_PRODUCTION" => config.acme.production = value.parse()?,
+        "ACME_HTTP_PORT" => config.acme.http_port = value.parse()?,
+        "STATE_DIR" => config.state_dir = PathBuf::from(value),
+        "SERVER_ID" => config.server_id = parse_server_id(&value)?,
+        "CLUSTER_ID" => config.cluster_id = value,
+        "PUBLIC_URL" => {
             config.public_url = if value.is_empty() { None } else { Some(value) };
         }
-        "topology_version" => config.topology_version = value.parse()?,
-        "topology_token" => {
+        "TOPOLOGY_VERSION" => config.topology_version = value.parse()?,
+        "TOPOLOGY_TOKEN" => {
             config.topology_token = if value.is_empty() { None } else { Some(value) };
         }
-        "topology_stale_after_ms" => config.topology_stale_after_ms = value.parse()?,
-        "topology_heartbeat_interval_ms" => {
+        "TOPOLOGY_STALE_AFTER_MS" => config.topology_stale_after_ms = value.parse()?,
+        "TOPOLOGY_HEARTBEAT_INTERVAL_MS" => {
             config.topology_heartbeat_interval_ms = value.parse()?;
         }
-        "replication_token" => {
+        "REPLICATION_TOKEN" => {
             config.replication_token = if value.is_empty() { None } else { Some(value) };
         }
-        "replication_peer_url" => config.replication_peer_urls.push(value),
-        "origin_epoch" => config.origin_epoch = value.parse()?,
-        "promoted_owner" => config.promoted_owner_ids.push(parse_server_id(&value)?),
-        "compact_min_bytes" => config.compact_min_bytes = value.parse()?,
-        "rate_limit_per_minute" => config.rate_limit_per_minute = value.parse()?,
-        "rate_limit_burst" => config.rate_limit_burst = value.parse()?,
-        "verification_ttl_seconds" => {
+        "REPLICATION_PEER_URL" => config.replication_peer_urls.push(value),
+        "ORIGIN_EPOCH" => config.origin_epoch = value.parse()?,
+        "PROMOTED_OWNER" => config.promoted_owner_ids.push(parse_server_id(&value)?),
+        "COMPACT_MIN_BYTES" => config.compact_min_bytes = value.parse()?,
+        "RATE_LIMIT_PER_MINUTE" => config.rate_limit_per_minute = value.parse()?,
+        "RATE_LIMIT_BURST" => config.rate_limit_burst = value.parse()?,
+        "VERIFICATION_TTL_SECONDS" => {
             config.verification_ttl = Duration::from_secs(value.parse()?);
         }
-        "default_receive_ttl_seconds" => {
+        "DEFAULT_RECEIVE_TTL_SECONDS" => {
             config.default_receive_ttl = Duration::from_secs(value.parse()?);
         }
-        "max_receive_ttl_seconds" => {
+        "MAX_RECEIVE_TTL_SECONDS" => {
             config.max_receive_ttl = Duration::from_secs(value.parse()?);
         }
-        "smtp_host" => {
+        "SMTP_HOST" => {
             config.smtp_host = if value.is_empty() { None } else { Some(value) };
         }
-        "smtp_port" => config.smtp_port = value.parse()?,
-        "smtp_username" => {
+        "SMTP_PORT" => config.smtp_port = value.parse()?,
+        "SMTP_USERNAME" => {
             config.smtp_username = if value.is_empty() { None } else { Some(value) };
         }
-        "smtp_password" => {
+        "SMTP_PASSWORD" => {
             config.smtp_password = if value.is_empty() { None } else { Some(value) };
         }
-        "smtp_from" => {
+        "SMTP_FROM" => {
             config.smtp_from = if value.is_empty() { None } else { Some(value) };
         }
-        "smtp_tls" => config.smtp_tls = parse_smtp_tls_mode(&value)?,
-        "smtp_timeout_seconds" => {
+        "SMTP_TLS" => config.smtp_tls = parse_smtp_tls_mode(&value)?,
+        "SMTP_TIMEOUT_SECONDS" => {
             config.smtp_timeout = Duration::from_secs(value.parse()?);
         }
-        "verification_email_subject" => config.verification_email_subject = value,
-        "verification_email_template" => config.verification_email_template = value,
-        "verification_email_rate_limit_per_hour" => {
+        "VERIFICATION_EMAIL_SUBJECT" => config.verification_email_subject = value,
+        "VERIFICATION_EMAIL_TEMPLATE" => config.verification_email_template = value,
+        "VERIFICATION_EMAIL_RATE_LIMIT_PER_HOUR" => {
             config.verification_email_rate_limit_per_hour = value.parse()?;
         }
-        "verification_email_ip_rate_limit_per_hour" => {
+        "VERIFICATION_EMAIL_IP_RATE_LIMIT_PER_HOUR" => {
             config.verification_email_ip_rate_limit_per_hour = value.parse()?;
         }
-        "max_payload_bytes" => config.max_payload_bytes = value.parse()?,
-        "default_ttl_seconds" | "max_ttl_seconds" => {
-            return Err(format!(
-                "`{key}` was replaced by default_receive_ttl_seconds and max_receive_ttl_seconds"
-            )
-            .into());
-        }
-        "shard_count" => config.shard_count = value.parse()?,
-        "max_receives_per_publish" => config.max_receives_per_publish = value.parse()?,
-        "index_cache_entries" => config.index_cache_entries = value.parse()?,
-        "exchange_owner_id" => config.exchange_owner_id = parse_server_id(&value)?,
-        "exchange_max_invitations" => config.exchange_max_invitations = value.parse()?,
-        "exchange_max_bytes" => config.exchange_max_bytes = value.parse()?,
-        "exchange_per_identity" => config.exchange_per_identity = value.parse()?,
-        "developer_mode" => config.developer_mode = value.parse()?,
-        other => return Err(format!("unknown config key `{other}`").into()),
+        "MAX_PAYLOAD_BYTES" => config.max_payload_bytes = value.parse()?,
+        "SHARD_COUNT" => config.shard_count = value.parse()?,
+        "MAX_RECEIVES_PER_PUBLISH" => config.max_receives_per_publish = value.parse()?,
+        "INDEX_CACHE_ENTRIES" => config.index_cache_entries = value.parse()?,
+        "EXCHANGE_OWNER_ID" => config.exchange_owner_id = parse_server_id(&value)?,
+        "EXCHANGE_MAX_INVITATIONS" => config.exchange_max_invitations = value.parse()?,
+        "EXCHANGE_MAX_BYTES" => config.exchange_max_bytes = value.parse()?,
+        "EXCHANGE_PER_IDENTITY" => config.exchange_per_identity = value.parse()?,
+        "DEVELOPER_MODE" => config.developer_mode = value.parse()?,
+        _ => return Ok(false),
     }
-    Ok(())
+    Ok(true)
 }
 
 fn parse_topology_server(value: &str) -> Result<TopologyServer, Box<dyn std::error::Error>> {
@@ -1532,15 +1375,8 @@ fn parse_server_id(value: &str) -> Result<u8, Box<dyn std::error::Error>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_config_file, config_from_args, key_server_command, require_dev_command};
-    use revault_key_server::store::{ServerConfig, SmtpTlsMode};
-    use revault_publish_protocol::ServerStatus;
-    use std::fs;
+    use super::{config_from_args, key_server_command, require_dev_command};
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
-
-    static TEST_FILE_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
     #[cfg(target_os = "linux")]
     #[test]
@@ -1628,157 +1464,5 @@ mod tests {
 
         let config = config_from_args(vec!["--dev".to_string()]).unwrap();
         require_dev_command(&config, "bench-store").unwrap();
-    }
-
-    #[test]
-    fn config_file_accepts_topology_arrays_of_tables() {
-        let path = temp_config_path("topology-arrays");
-        fs::write(
-            &path,
-            r#"
-bind_addr = "127.0.0.1:8099"
-cluster_id = "production"
-max_receives_per_publish = 3
-
-[[topology_server]]
-id = 0
-url = "https://keyshare0.example.com/v1/publish"
-status = "active"
-
-[[topology_server]]
-id = 1
-url = "https://keyshare1.example.com/v1/publish"
-status = "standby"
-
-[[route]]
-owner = 0
-primary = 0
-failover = [1]
-
-[[route]]
-owner = 1
-primary = 1
-failover = [0]
-"#,
-        )
-        .unwrap();
-        let mut config = ServerConfig::default();
-
-        apply_config_file(&mut config, path.to_str().unwrap()).unwrap();
-
-        assert_eq!(config.bind_addr, "127.0.0.1:8099");
-        assert_eq!(config.cluster_id, "production");
-        assert_eq!(config.max_receives_per_publish, 3);
-        assert_eq!(config.topology_servers.len(), 2);
-        assert_eq!(config.topology_servers[0].id, 0);
-        assert_eq!(
-            config.topology_servers[0].url,
-            "https://keyshare0.example.com/v1/publish"
-        );
-        assert_eq!(config.topology_servers[0].status, ServerStatus::Active);
-        assert_eq!(config.topology_servers[1].id, 1);
-        assert_eq!(config.topology_servers[1].status, ServerStatus::Standby);
-        assert_eq!(config.topology_routes.len(), 2);
-        assert_eq!(config.topology_routes[0].owner_id, 0);
-        assert_eq!(config.topology_routes[0].primary_id, 0);
-        assert_eq!(config.topology_routes[0].failover_ids, vec![1]);
-        assert_eq!(config.topology_routes[1].owner_id, 1);
-        assert_eq!(config.topology_routes[1].primary_id, 1);
-        assert_eq!(config.topology_routes[1].failover_ids, vec![0]);
-        let _ = fs::remove_file(path);
-    }
-
-    #[test]
-    fn config_file_accepts_email_ttl_and_smtp_settings() {
-        let path = temp_config_path("email-smtp");
-        fs::write(
-            &path,
-            r#"
-verification_ttl_seconds = 1800
-default_receive_ttl_seconds = 7200
-max_receive_ttl_seconds = 7200
-smtp_host = "smtp.gmail.com"
-smtp_port = 587
-smtp_username = "publisher@example.com"
-smtp_password = "app-password"
-smtp_from = "publisher@example.com"
-smtp_tls = "starttls"
-smtp_timeout_seconds = 300
-verification_email_subject = "Verify {publish_code}"
-verification_email_template = "Line one\n{verification_url}"
-"#,
-        )
-        .unwrap();
-        let mut config = ServerConfig::default();
-
-        apply_config_file(&mut config, path.to_str().unwrap()).unwrap();
-
-        assert_eq!(config.verification_ttl, Duration::from_secs(1800));
-        assert_eq!(config.default_receive_ttl, Duration::from_secs(7200));
-        assert_eq!(config.max_receive_ttl, Duration::from_secs(7200));
-        assert_eq!(config.smtp_host.as_deref(), Some("smtp.gmail.com"));
-        assert_eq!(config.smtp_port, 587);
-        assert_eq!(
-            config.smtp_username.as_deref(),
-            Some("publisher@example.com")
-        );
-        assert_eq!(config.smtp_password.as_deref(), Some("app-password"));
-        assert_eq!(config.smtp_from.as_deref(), Some("publisher@example.com"));
-        assert_eq!(config.smtp_tls, SmtpTlsMode::StartTls);
-        assert_eq!(config.smtp_timeout, Duration::from_secs(300));
-        assert_eq!(config.verification_email_subject, "Verify {publish_code}");
-        assert_eq!(
-            config.verification_email_template,
-            "Line one\n{verification_url}"
-        );
-        let _ = fs::remove_file(path);
-    }
-
-    #[test]
-    fn config_errors_identify_location_without_printing_source_lines() {
-        let path = temp_config_path("startup-errors");
-        let file = path.to_str().unwrap();
-        let read_error = || {
-            apply_config_file(&mut ServerConfig::default(), file)
-                .unwrap_err()
-                .to_string()
-        };
-        assert!(read_error().contains(file));
-        fs::write(&path, "# test\nsmtp_password = \"private-value\" !").unwrap();
-        let error = read_error();
-        assert!(error.contains(&format!("{file} line 2")));
-        assert!(!error.contains("private-value"));
-        fs::write(&path, "smtp_port = \"invalid\"").unwrap();
-        assert!(read_error().contains("smtp_port"));
-        fs::remove_file(path).unwrap();
-    }
-
-    #[test]
-    fn config_file_rejects_incomplete_topology_tables() {
-        let path = temp_config_path("incomplete-topology-array");
-        fs::write(
-            &path,
-            r#"
-[[topology_server]]
-id = 0
-"#,
-        )
-        .unwrap();
-        let mut config = ServerConfig::default();
-
-        let err = apply_config_file(&mut config, path.to_str().unwrap())
-            .unwrap_err()
-            .to_string();
-
-        assert!(err.contains("topology_server.url is required"));
-        let _ = fs::remove_file(path);
-    }
-
-    fn temp_config_path(name: &str) -> PathBuf {
-        let counter = TEST_FILE_COUNTER.fetch_add(1, Ordering::SeqCst);
-        std::env::temp_dir().join(format!(
-            "revault-key-server-{name}-{}-{counter}.toml",
-            std::process::id()
-        ))
     }
 }

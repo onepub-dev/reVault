@@ -1071,7 +1071,8 @@ impl PublishStore {
         Ok(())
     }
 
-    fn build_initial_topology(config: &ServerConfig) -> ClusterTopology {
+    /// Resolve initial members and routes, including automatic defaults, before opening storage.
+    pub fn build_initial_topology(config: &ServerConfig) -> ClusterTopology {
         let servers = if config.topology_servers.is_empty() {
             vec![TopologyServer {
                 id: config.server_id,

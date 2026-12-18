@@ -87,17 +87,17 @@ an HTML login/error page indicates a proxy route or authentication mistake.
 Every public member must expose `/v1/topology` without requiring a client
 token. Compare the configuration on all members:
 
-- identical `cluster_id`;
-- unique stable `server_id` values;
-- correct public `/v1/publish` URLs in every `[[topology_server]]` entry;
+- identical `CLUSTER_ID`;
+- unique stable `SERVER_ID` values;
+- correct public `/v1/publish` URLs in each member’s `/TOPOLOGY/SERVERS/_0/URL` path (replace `_0` with its ID);
 - consistent routes;
-- matching `topology_token` values for peer heartbeat registration;
+- matching `TOPOLOGY_TOKEN` values for peer heartbeat registration;
 - clocks close enough for stale-member handling to be meaningful.
 
-The `[[topology_server]]` URL is a publish URL. The server derives the topology
+The member URL is a publish URL. The server derives the topology
 registration endpoint from its origin. Do not configure it as `/v1/topology`.
 
-If a member disappears after roughly `topology_stale_after_ms`, inspect peer
+If a member disappears after roughly `TOPOLOGY_STALE_AFTER_MS`, inspect peer
 logs for rejected heartbeat registration, cluster-id mismatch, bad token, or an
 unreachable `/v1/topology/register` endpoint.
 
@@ -150,10 +150,10 @@ credentials before publishing again.
 
 Each peer needs:
 
-- the same `replication_token` for signed envelopes;
-- the peer's public `/v1/replicate` URL in `replication_peer_url`;
-- the shared `topology_token` for trusted inter-server HTTP traffic;
-- stable `server_id` and `origin_epoch` values;
+- the same `REPLICATION_TOKEN` for signed envelopes;
+- the peer's public `/v1/replicate` URL in `REPLICATION_PEER_URL`;
+- the shared `TOPOLOGY_TOKEN` for trusted inter-server HTTP traffic;
+- stable `SERVER_ID` and `ORIGIN_EPOCH` values;
 - writable durable state and outbound outbox storage.
 
 Inspect `/v1/status` and the service logs for sequence gaps, rejected

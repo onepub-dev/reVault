@@ -1,6 +1,6 @@
 # Key Server Configuration
 
-The installed service reads uppercase root variables from a signed Lockbox.
+The installed service reads variables from a signed Lockbox.
 The defaults are `/etc/revault/key-server.lbox`, `/etc/revault/vault` and
 Profile `default`. Supply `--config` and `--profile` to override the Lockbox
 and recipient. Provide a verified `--owner` fingerprint during installation.
@@ -25,7 +25,7 @@ sudo sha256sum /etc/revault/server.pub
 
 Transfer `server.pub` to the workstation through an authenticated channel. Compare its SHA-256 digest with the server console before granting access.
 
-The explicit `--system` option uses systemd system credentials. The host secret and TPM seal the Vault unlock secret against PCR 7. The service receives that secret from systemd. Root and the running service can read decrypted data. A changed Secure Boot policy, lost host secret or replacement TPM may require recovery. Ordinary `--machine` continues to use the current account's provider.
+The explicit `--system` option uses [systemd system credentials](https://manpages.ubuntu.com/manpages/noble/man1/systemd-creds.1.html). The host secret and TPM seal the Vault unlock secret against PCR 7. The service receives that secret from systemd. Root and the running service can read decrypted data. A changed Secure Boot policy, lost host secret or replacement TPM may require recovery. Ordinary `--machine` continues to use the current account's provider.
 
 ### Prepare the Lockbox on the workstation
 
@@ -43,7 +43,7 @@ Choose the signing owner once at creation. Later writes use the known owner. Eac
 
 #### Network and storage
 
-Use the address already assigned to the server. Keep the certificate cache in its existing directory. For plaintext migration, `STATE_DIR` points to a **new, absent destination**. The old TOML `state_dir` is the source passed to `encrypt-state --from`.
+Use the address already assigned to the server. Keep the certificate cache in its existing directory. For plaintext migration, `STATE_DIR` points to a **new, absent destination**. Pass the existing plaintext state directory to `encrypt-state --from`.
 
 ```bash
 lbx key-server.lbox variables set BIND_ADDR '[2001:db8::2]:443'
@@ -63,11 +63,9 @@ lbx key-server.lbox variables set CLUSTER_ID default
 lbx key-server.lbox variables set PUBLIC_URL https://keyshare0.example.com/v1/publish
 lbx key-server.lbox variables set TOPOLOGY_VERSION 1
 lbx key-server.lbox variables set ORIGIN_EPOCH 1
-lbx key-server.lbox variables set TOPOLOGY_SERVER_0 '0=https://keyshare0.example.com/v1/publish,active'
-lbx key-server.lbox variables set ROUTE_0 '0=0'
 ```
 
-Each TOML `[[topology_server]]` table becomes one variable. The value combines `id`, `url` and `status`. Each `[[route]]` combines `owner`, `primary` and any `failover` IDs. An empty failover list gives `0=0`. With standbys 1 and 2, use `0=0,1,2`. The suffix distinguishes entries. The IDs inside the value determine the actual route.
+With only one server, reVault uses `SERVER_ID` and `PUBLIC_URL` to create the member and route automatically. Include `/v1/publish` exactly once. See [Member and route paths](#member-and-route-paths) for a cluster.
 
 #### Publish and receive limits
 
@@ -85,7 +83,7 @@ lbx key-server.lbox variables set RATE_LIMIT_BURST 40
 
 #### SMTP and verification email
 
-Enter the relay username and password at the prompts. For a Gmail relay with an app password, enter that password at the second prompt. The multiline example uses actual line breaks. Pasting TOML’s literal `\n` into a Lockbox variable would put those characters in the message.
+Enter the relay username and password at the prompts. For a Gmail relay with an app password, enter that password at the second prompt. The multiline example uses actual line breaks. Typing `\n` literally would put those characters in the message.
 
 ```bash
 lbx key-server.lbox variables set SMTP_HOST smtp.gmail.com
@@ -114,11 +112,11 @@ lbx key-server.lbox access list
 
 Granting access to the server’s public key leaves the workstation owner as the only local Profile in this example. Record the signing fingerprint in the `owner` column through a trusted channel. The warning that another slot can open the Lockbox is expected for unattended access. Copy only the signed Lockbox to the server.
 
-Use uppercase root variables for the scalar settings in the reference below. For example, `acme_domain` becomes `ACME_DOMAIN`. Use numbered variables for repeated settings, such as `TOPOLOGY_SERVER_1`, `ROUTE_1`, `REPLICATION_PEER_URL_1` and `PROMOTED_OWNER_1`. Each topology value is `ID=URL,STATUS` and each route is `OWNER=PRIMARY,FAILOVER,...`. Mark `SMTP_PASSWORD`, `TOPOLOGY_TOKEN`, `REPLICATION_TOKEN` and `DATABASE_KEY` secret. Keep unrelated variables in a different Lockbox.
+Mark `SMTP_PASSWORD`, `TOPOLOGY_TOKEN`, `REPLICATION_TOKEN` and `DATABASE_KEY` secret. Keep unrelated variables in a different Lockbox.
 
-
+{% hint style="danger" %}
 Generate `DATABASE_KEY` once. It is independent of the Lockbox content key so revoking a machine can rotate access without breaking database recovery. Keep a backup of the signed Lockbox, the owner's Vault, the Vault unlock credentials and a tested spare FIDO2 device or Profile recovery method. Protect the backups separately. Losing all access to the key makes the encrypted state unrecoverable.
-
+{% endhint %}
 
 ### Install or migrate on the server
 
@@ -150,6 +148,8 @@ The installer uses `/etc/revault/key-server.lbox` and Profile `default` on first
 
 Check SMTP delivery, a publish and receive cycle, and unattended startup after a reboot. For later edits, change variables on the workstation and replace the server copy with owner `root:revault-publish` and mode `0640`. Run `sudo revault_key_server doctor` and restart the service. Reinstall after changing the machine credential.
 
+XChaCha20-Poly1305 protects the stored publish and exchange data. File sizes, timestamps, logs and the separate TLS cache remain visible. Authentication cannot detect every deletion or rollback to an older valid backup. Keep the service's backup and restore process under separate access controls.
+
 ### Recover on a replacement VM
 
 1. Restore the encrypted state and matching Lockbox backup. Keep the old server offline.
@@ -164,6 +164,208 @@ lbx key-server.lbox access list
 
 Copy the updated Lockbox to the replacement, install with the verified owner fingerprint and run `doctor`. Skip generation and plaintext migration. Verify that the database key matches the restored state before accepting traffic. Revocation cannot invalidate old copies. Treat suspected compromise as a separate incident requiring rotation of exposed credentials and database re-encryption.
 
+## Settings reference
+
+Defaults below come from the running server’s configuration code. The example above explicitly sets request and email limits that would otherwise be disabled. Use a signed configuration Lockbox. Unknown names prevent startup. The error lists the paths without their values. Omit optional settings to use the defaults.
+
+| Lockbox variable | Default | Purpose |
+| --- | --- | --- |
+| `DATABASE_KEY` | Required | Secret containing exactly 64 hexadecimal digits. Generate once and retain it with your recovery backups. |
+
+### Server and storage
+
+| Lockbox variable | Default | Purpose |
+| --- | --- | --- |
+| `BIND_ADDR` | 127.0.0.1:8089 | Listener address and port. Enclose IPv6 addresses in brackets. |
+| `STATE_DIR` | /var/lib/revault-key-server | Persistent data directory. Use a separate destination for plaintext migration. |
+| `SERVER_ID` | 0 | Stable member ID from 0 to 35. Lowercase a to z also represent 10 to 35. |
+| `CLUSTER_ID` | default | Cluster identifier shared by cooperating servers. |
+| `PUBLIC_URL` | Derived | Public HTTPS URL ending in /v1/publish. Set it explicitly for public use. |
+| `DEVELOPER_MODE` | false | Exposes development verification links and can bypass mail delivery. Keep disabled in production. |
+| `SHARD_COUNT` | 16 | Storage shards. Preserve the existing count during migration. |
+| `INDEX_CACHE_ENTRIES` | 65536 | Total index entry budget divided among shards. Overflow uses temporary bucket files. |
+| `COMPACT_MIN_BYTES` | 67108864 | Minimum segment size in bytes for compaction consideration. |
+
+### Native TLS
+
+| Lockbox variable | Default | Purpose |
+| --- | --- | --- |
+| `ACME_DOMAIN` | Empty | DNS hostname without scheme or port. Setting it enables native HTTPS. |
+| `ACME_EMAIL` | Empty | ACME contact address, required for native HTTPS. |
+| `ACME_CACHE_DIR` | /var/lib/revault-key-server/acme | Absolute path to persistent ACME account and certificate files. |
+| `ACME_PRODUCTION` | false | Use true for production certificates and false for staging. |
+| `ACME_HTTP_PORT` | 80 | HTTP-01 listener on the bind IP. Must differ from the HTTPS port. |
+
+### Publishing and rate limits
+
+| Lockbox variable | Default | Purpose |
+| --- | --- | --- |
+| `VERIFICATION_TTL_SECONDS` | 1800 | Lifetime of a verification link in seconds. |
+| `DEFAULT_RECEIVE_TTL_SECONDS` | 7200 | Default time to retrieve a verified publish, in seconds. |
+| `MAX_RECEIVE_TTL_SECONDS` | 7200 | Longest permitted receive window in seconds. |
+| `MAX_PAYLOAD_BYTES` | 8192 | Maximum encoded public Profile payload in bytes. |
+| `MAX_RECEIVES_PER_PUBLISH` | 8 | Successful retrievals allowed per publish. |
+| `RATE_LIMIT_PER_MINUTE` | 0 | Requests replenished per minute per socket peer. Zero disables this limiter. |
+| `RATE_LIMIT_BURST` | 0 | Request bucket capacity. With limiting enabled, zero gives a capacity of one. |
+
+### Email delivery
+
+| Lockbox variable | Default | Purpose |
+| --- | --- | --- |
+| `SMTP_HOST` | Empty | Relay hostname. Verification needs a configured relay. |
+| `SMTP_PORT` | 587 | Relay port. Common values are 587 for STARTTLS and 465 for implicit TLS. |
+| `SMTP_USERNAME` | Empty | Relay login. Supply both login and password for authenticated SMTP. |
+| `SMTP_PASSWORD` | Empty | Relay password or app password. Store as a secret. |
+| `SMTP_FROM` | SMTP username | Sender address. If omitted, the username must be an email address. |
+| `SMTP_TLS` | starttls | Use starttls or tls (also accepted as ssl). The none mode disables TLS. |
+| `SMTP_TIMEOUT_SECONDS` | 30 | Positive relay timeout in seconds. Publication waits at most eight seconds for acknowledgement. |
+| `VERIFICATION_EMAIL_SUBJECT` | Verify your reVault publish | Subject template. |
+| `VERIFICATION_EMAIL_TEMPLATE` | Built-in message | Message body. The default text appears in the example above. Keep the expiry wording consistent with the verification lifetime. |
+| `VERIFICATION_EMAIL_RATE_LIMIT_PER_HOUR` | 5 | Hourly verification email limit per address. Zero disables it. |
+| `VERIFICATION_EMAIL_IP_RATE_LIMIT_PER_HOUR` | 0 | Hourly verification email limit per socket peer. Zero disables it. |
+
+### Topology and replication settings
+
+| Lockbox variable | Default | Purpose |
+| --- | --- | --- |
+| `TOPOLOGY_VERSION` | 1 | Version advertised to clients. Increase when changing the topology manually. |
+| `/TOPOLOGY/SERVERS/_0/URL` | Local public URL for automatic membership | Required for each explicit member. Use its HTTPS publish URL. |
+| `/TOPOLOGY/SERVERS/_0/STATUS` | active | Choose active, standby, promoted or disabled. |
+| `/TOPOLOGY/ROUTES/_0/PRIMARY` | Automatic | Server ID that serves owner 0. Required for an explicit route. |
+| `/TOPOLOGY/ROUTES/_0/FAILOVER/_0` | None on explicit routes | First fallback server ID for owner 0. |
+| `TOPOLOGY_TOKEN` | Empty | Shared secret for trusted topology and heartbeat requests. |
+| `TOPOLOGY_STALE_AFTER_MS` | 90000 | Age in milliseconds after which a peer is considered stale. |
+| `TOPOLOGY_HEARTBEAT_INTERVAL_MS` | 30000 | Heartbeat interval in milliseconds. Zero disables heartbeats. Positive values have a minimum of 1000. |
+| `REPLICATION_TOKEN` | Empty | Shared secret for replication and peer resynchronisation. |
+| `REPLICATION_PEER_URL_0` | None | Peer HTTPS endpoint ending in /v1/replicate. |
+| `ORIGIN_EPOCH` | Startup time in milliseconds | Epoch for replication ordering. Preserve an explicitly configured epoch. |
+| `PROMOTED_OWNER_0` | None | Owner ID this standby may serve after promotion. |
+
+### Reciprocal exchange limits
+
+| Lockbox variable | Default | Purpose |
+| --- | --- | --- |
+| `EXCHANGE_OWNER_ID` | 0 | Owner of reciprocal invitations. This is separate from the member ID. |
+| `EXCHANGE_MAX_INVITATIONS` | 1000000 | Maximum invitation count, also constrained by the byte budget. |
+| `EXCHANGE_MAX_BYTES` | 1073741824 | Invitation storage budget in bytes. |
+| `EXCHANGE_PER_IDENTITY` | 100 | Invitation limit per identity. |
+
+### Member and route paths
+
+For one server, set `SERVER_ID` and `PUBLIC_URL` and omit the paths below. For a cluster, list every member, including the local one. Without explicit routes the server builds a ring. If you specify routes, include each owner you intend to serve.
+
+To route owner 0 to server 0 with no fallback, set only `/TOPOLOGY/ROUTES/_0/PRIMARY` to `0` and omit all `FAILOVER` paths. Do not create a variable for the directory itself.
+
+This example gives owner 0 a primary server and one standby. The standby still requires explicit promotion after fencing the primary.
+
+```bash
+lbx key-server.lbox variables set /TOPOLOGY/SERVERS/_0/URL https://keyshare0.example.com/v1/publish
+lbx key-server.lbox variables set /TOPOLOGY/SERVERS/_1/URL https://keyshare1.example.com/v1/publish
+lbx key-server.lbox variables set /TOPOLOGY/SERVERS/_1/STATUS standby
+lbx key-server.lbox variables set /TOPOLOGY/ROUTES/_0/PRIMARY 0
+lbx key-server.lbox variables set /TOPOLOGY/ROUTES/_0/FAILOVER/_0 1
+```
+
+In `/TOPOLOGY/SERVERS/_1/URL`, `_1` identifies server 1. In `/TOPOLOGY/ROUTES/_0/FAILOVER/_0`, the first `_0` identifies the owner and the last `_0` sets the priority. The value `1` selects server 1. For another fallback, set `/TOPOLOGY/ROUTES/_0/FAILOVER/_1` to its server ID. Lower positions come first.
+
+Every path component starts with a letter or underscore. Use decimal IDs and positions from 0 through 35 without leading zeros. Use uppercase field names. In `lbx key-server.lbox variables edit`, select the URL and press **A** to add `STATUS` in the same directory. Type **/** to start at the root.
+
+Use separate variables for each replication peer or promoted owner. For example, use `REPLICATION_PEER_URL_0` and `REPLICATION_PEER_URL_1` for two peers. A single entry can also use `REPLICATION_PEER_URL` or `PROMOTED_OWNER`.
+
+## Native HTTPS and Let's Encrypt
+
+Replace the documentation address with the server's allocated, persistent IPv6 address.
+A nonempty `ACME_DOMAIN` enables native HTTPS on `BIND_ADDR`. With an empty
+domain, bind plain HTTP to loopback only.
+
+The reVault clients and native HTTPS listener require TLS 1.3 with
+`X25519MLKEM768` hybrid key exchange and AES-256-GCM or ChaCha20-Poly1305.
+Configure any TLS reverse proxy to support these settings before updating
+clients. Use the final HTTPS URL directly. Clients reject redirects and
+classical-only key exchange. Public certificate authentication still uses
+conventional signatures. ACME and SMTP have separate transport settings.
+The HTTPS bind must specify a single IP address, not a wildcard.
+
+The server obtains and renews certificates with HTTP-01 validation. Port 80 on the
+same IP serves only `/.well-known/acme-challenge/{token}`; key APIs remain HTTPS-only.
+Permit inbound TCP ports 80 and 443 and outbound HTTPS to the ACME CA. Point DNS at
+this address. If Cloudflare proxies the hostname, allow the HTTP validation path
+through and ensure its edge certificate covers the full hostname. Use Full (strict)
+with a production origin certificate.
+
+Start with `ACME_PRODUCTION` set to `false` to validate issuance against Let's Encrypt
+staging, then set it to `true` and restart for a publicly trusted certificate.
+Staging certificates are not browser-trusted. The server keeps separate staging
+and production subdirectories under `ACME_CACHE_DIR`, with mode 0700 on Unix.
+Preserve that directory across upgrades: it contains private account and certificate
+keys. Renewal retries occur in the running process, and renewed certificates are
+used for new TLS connections without restarting.
+
+The Linux systemd unit grants only `CAP_NET_BIND_SERVICE` for ports 80/443 and uses
+a private umask. Existing installations need the updated unit (rerun `install`,
+which preserves configuration), followed by a service restart. Keep a custom
+cache directory inside a service-writable path, or explicitly adjust the unit's
+`ReadWritePaths`.
+
+## Verification mail checks
+
+The subject and body support `{email}`, `{publish_code}` and `{verification_url}`. Clients connecting through the same proxy can share a socket peer’s limits.
+
+Run `sudo revault_key_server doctor` to check the SMTP connection and any
+configured login without sending email. A failed connection or login makes
+the check fail. A missing host or sender skips the check and leaves email
+verification unavailable.
+
+Publication waits up to eight seconds, or the configured timeout if shorter,
+for the relay to accept the verification email. Acceptance does not guarantee
+inbox delivery. If the relay rejects the message, check the service journal,
+correct the configuration and restart the service before publishing again.
+
+## Topology and replication
+
+Read [Topology and failover](REDUNDANCY.md) before configuring more than one member.
+
+Set `TOPOLOGY_TOKEN` and `REPLICATION_TOKEN` as separate shared secrets on each member. Configure each peer’s replication endpoint.
+
+```bash
+lbx key-server.lbox variables set TOPOLOGY_TOKEN --secret --interactive
+lbx key-server.lbox variables set REPLICATION_TOKEN --secret --interactive
+lbx key-server.lbox variables set REPLICATION_PEER_URL_0 https://keyshare1.example.com/v1/replicate
+```
+
+Set `PROMOTED_OWNER_0` only after fencing the failed owner.
+
+Use `revault_key_server resync-peer --peer-url https://keyshare1.example.com/v1/replicate` after a peer has missed replication state.
+
+## Storage settings
+
+### Reciprocal exchanges
+
+`POST /v2/exchange` exchanges both encryption and signing public keys within an
+unguessable invitation. It provides no email search or public directory.
+
+Use the same `EXCHANGE_OWNER_ID` throughout the deployment. Only that server,
+or an explicitly promoted replacement, accepts public exchange requests. Read
+the [fencing procedure](REDUNDANCY.md) before
+promotion; `revault_key_server fencing-help` prints the operational steps.
+
+With configured replication peers, a successful exchange response requires
+durable acceptance by every peer. A peer outage produces a retryable response;
+the local operation may already have committed. Retrying is safe. Exchange
+snapshots and receipts are included in `resync-peer`.
+
+Admission reserves 128 KiB per invitation. The default 1 GiB budget therefore
+admits at most 8192 invitations despite the larger count ceiling. Active
+invitations are never evicted to admit new ones. Once both participants
+acknowledge, public bundles are replaced by hashed retry receipts until signed
+expiry, at most seven days. Cancelled invitations also retain retry receipts.
+
+The endpoint applies the per-peer HTTP request limiter before signature checks.
+Use HTTPS and appropriate reverse-proxy connection and concurrency limits.
+Identity quotas cannot stop an attacker creating new identities. Do not log
+request bodies or management capabilities; backups need their own retention
+policy. The relay cannot mark a local contact verified.
+
 ## Protection and limits
 
 XChaCha20-Poly1305 protects publish records, indexes, the server secret,
@@ -174,542 +376,19 @@ of an older valid snapshot or every deletion. A running server can read
 its own data. Continue to verify fingerprints independently.
 
 Encrypted shards rebuild their index from authenticated records at startup.
-Entries beyond the per-shard share of `index_cache_entries` use encrypted
+Entries beyond the per-shard share of `INDEX_CACHE_ENTRIES` use encrypted
 temporary bucket files. A shard that has overflowed defers compaction until
 a restart with enough cache to hold its live entries. Monitor disk usage
 and size the cache for the expected peak. Startup replay temporarily needs
 memory for the live records' metadata before applying the cache limit.
 
-## Example settings for conversion from legacy TOML
+## Operate and diagnose
 
-For installed services use the equivalent uppercase variables. Explicit `run --config FILE.toml` supports legacy plaintext operation.
-
-```toml
-bind_addr = "127.0.0.1:8089"
-state_dir = "/var/lib/revault-key-server"
-
-server_id = 0
-cluster_id = "default"
-public_url = "https://revaultkeyshare0.onepub.dev/v1/publish"
-
-topology_version = 1
-
-origin_epoch = 1
-
-verification_ttl_seconds = 1800
-default_receive_ttl_seconds = 7200
-max_receive_ttl_seconds = 7200
-max_payload_bytes = 8192
-max_receives_per_publish = 8
-
-rate_limit_per_minute = 0
-rate_limit_burst = 0
-
-smtp_host = "smtp.gmail.com"
-smtp_port = 587
-smtp_username = ""
-smtp_password = ""
-smtp_from = ""
-smtp_tls = "starttls"
-smtp_timeout_seconds = 30
-verification_email_subject = "Verify your reVault publish"
-verification_email_template = "Verify {email} for this reVault publish:\n\n{verification_url}\n\nThis link expires in 30 minutes."
-verification_email_rate_limit_per_hour = 5
-verification_email_ip_rate_limit_per_hour = 0
-
-[[topology_server]]
-id = 0
-url = "https://revaultkeyshare0.onepub.dev/v1/publish"
-status = "active"
-
-[[route]]
-owner = 0
-primary = 0
-failover = []
+```bash
+sudo revault_key_server doctor
+sudo revault_key_server stop
+sudo revault_key_server start
+sudo journalctl -u revault_key_server -n 50 --no-pager
 ```
 
-## File Format
-
-The legacy config file uses TOML scalar `key = value` settings plus arrays of
-tables for topology members and routes.
-
-Comments are supported:
-
-```toml
-# Listen on loopback; expose it through the production TLS proxy.
-bind_addr = "127.0.0.1:8089"
-```
-
-Quote string values in TOML.
-
-```toml
-cluster_id = "production"
-```
-
-Numeric and boolean values do not need quotes:
-
-```toml
-server_id = 0
-developer_mode = false
-```
-
-Use TOML arrays for multiple replication peers or promoted owners.
-
-```toml
-replication_peer_url = [
-  "https://keyshare1.example.com/v1/replicate",
-  "https://keyshare2.example.com/v1/replicate"
-]
-promoted_owner = [1, 2]
-```
-
-Topology members and routes use TOML arrays of tables:
-
-```toml
-[[topology_server]]
-id = 0
-url = "https://keyshare0.example.com/v1/publish"
-status = "active"
-
-[[topology_server]]
-id = 1
-url = "https://keyshare1.example.com/v1/publish"
-status = "standby"
-
-[[route]]
-owner = 0
-primary = 0
-failover = [1]
-```
-
-Unknown keys are rejected.
-
-## Core Server Settings
-
-| Key | Default | Description |
-| --- | --- | --- |
-| `bind_addr` | `127.0.0.1:8089` | Local address and port the HTTP server binds to. Set a specific unicast address for native HTTPS. |
-| `state_dir` | `/var/lib/revault-key-server` | Directory used for persisted publish records, indexes, replication state, and server secret material. |
-| `server_id` | `0` | Stable routing id for this server. Valid ids are `0..35`, written as `0..9`, `a..z`, or numeric values. |
-| `cluster_id` | `default` | Public cluster identifier returned in topology documents. All cooperating servers should use the same cluster id. |
-| `public_url` | derived from `bind_addr` | External URL for this server's publish API. Clients and peer servers use this URL for publish, receive, delete, and replication routing, so set it to the reachable HTTPS URL in production. |
-| `developer_mode` | `false` | Developer/test mode. Do not enable in production. When enabled, the server uses a temporary state directory. |
-
-## Native HTTPS
-
-| Key | Default | Description |
-| --- | --- | --- |
-| `acme_domain` | empty | DNS hostname. Setting it enables native HTTPS. |
-| `acme_email` | empty | Required contact for certificate issuance. |
-| `acme_cache_dir` | `/var/lib/revault-key-server/acme` | Absolute directory for account keys and certificates. |
-| `acme_production` | `false` | Use production certificates when true. |
-| `acme_http_port` | `80` | HTTP-01 challenge listener on the bind IP. |
-
-## Publish Limits
-
-TTL settings use seconds in the config file:
-
-- `verification_ttl_seconds` controls how long the email verification link is valid.
-- `default_receive_ttl_seconds` controls the default receive window after email verification.
-- `max_receive_ttl_seconds` caps a client-requested receive TTL after email verification.
-
-| Key | Default | Description |
-| --- | --- | --- |
-| `verification_ttl_seconds` | `1800` | Email verification link lifetime. A pending publish cannot be received until the email is verified. |
-| `default_receive_ttl_seconds` | `7200` | Default receive lifetime after email verification when the client does not request a TTL. |
-| `max_receive_ttl_seconds` | `7200` | Maximum receive lifetime after email verification. Client-requested TTLs are capped to this value. |
-| `max_payload_bytes` | `8192` | Maximum encoded publish payload size accepted by the server. |
-| `max_receives_per_publish` | `8` | Maximum successful receives allowed for one published payload. A requested value above this is capped. |
-
-## Rate Limits
-
-The HTTP server applies these limits to the TCP socket peer for public endpoints.
-Behind a TLS reverse proxy, all clients share the proxy's server-side bucket; also
-configure per-client limits at the trusted proxy. The server does not trust
-forwarded-IP headers from clients.
-
-| Key | Default | Description |
-| --- | --- | --- |
-| `rate_limit_per_minute` | `0` | Token refill rate per minute for each socket peer; `0` disables this limit. |
-| `rate_limit_burst` | `0` | Token capacity for each socket peer. With limiting enabled, `0` allows one request at a time. |
-
-## Email Verification
-
-The key server requires a publisher email address for every publish. It sends an
-email verification link and keeps the publish pending until the link is used.
-Receive attempts before verification fail with `EmailUnverified`, so the
-receiver can tell the publisher what is blocking the receive.
-
-| Key | Default | Description |
-| --- | --- | --- |
-| `smtp_host` | empty | SMTP server hostname. For Gmail use `smtp.gmail.com`. |
-| `smtp_port` | `587` | SMTP port. Gmail STARTTLS uses `587`; implicit TLS commonly uses `465`. |
-| `smtp_username` | empty | SMTP username. For Gmail, use the Gmail address or configured account username. |
-| `smtp_password` | empty | SMTP password. For Gmail accounts with 2-step verification, use an app password. |
-| `smtp_from` | empty | Sender email address. If empty, `smtp_username` is used. |
-| `smtp_tls` | `starttls` | SMTP TLS mode: `starttls`, `tls`, or `none`. |
-| `smtp_timeout_seconds` | `30` | SMTP send timeout used by the bounded background email worker. |
-| `verification_email_subject` | `Verify your reVault publish` | Subject template. Placeholders: `{email}`, `{publish_code}`, `{verification_url}`. |
-| `verification_email_template` | see default config | Plain text body template. Placeholders: `{email}`, `{publish_code}`, `{verification_url}`. Use `\n` for newlines. |
-| `verification_email_rate_limit_per_hour` | `5` | Maximum verification emails per email address per hour across the cluster. Use `0` to disable this limit. |
-| `verification_email_ip_rate_limit_per_hour` | `0` | Maximum verification emails per socket peer per hour. Behind a proxy, all clients share this limit. |
-
-Example:
-
-```toml
-smtp_host = "smtp.gmail.com"
-smtp_port = 587
-smtp_username = "publisher@example.com"
-smtp_password = "gmail-app-password"
-smtp_from = "publisher@example.com"
-smtp_tls = "starttls"
-smtp_timeout_seconds = 30
-verification_email_subject = "Verify your reVault publish"
-verification_email_template = "Verify {email} for publish {publish_code}:\n\n{verification_url}\n\nThis link expires in 30 minutes."
-verification_email_rate_limit_per_hour = 5
-verification_email_ip_rate_limit_per_hour = 0
-```
-
-Run `sudo revault_key_server doctor` to connect to the relay, authenticate
-when configured and issue SMTP NOOP without sending a message.
-Publication waits for relay acceptance. The queue and send share a deadline
-of eight seconds or `smtp_timeout_seconds`, whichever is shorter. This leaves
-time for the client to receive a failure before its HTTP timeout. A rejected
-or timed-out send invalidates the publication. A late email can therefore
-contain an unusable link. Relay acceptance does not guarantee inbox delivery.
-
-For clustered deployments, the topology deterministically assigns each
-normalized publisher email address to one primary server plus one backup server.
-Only those two servers may queue verification email for the address, and
-topology-aware clients route the publish to the primary first. Direct publish
-attempts to other servers are rejected as rate limited, which prevents an
-attacker from multiplying the per-email limit by calling every public server.
-
-Topology-aware clients fail over verification-email publishes only to that one
-backup server, and only when the primary is unavailable. An explicit email
-send failure stops the attempt to avoid duplicate messages. If both are unavailable,
-the client reports that the verification email service is temporarily
-unavailable and asks the publisher to try again shortly.
-
-Verification email or source-IP rate-limit breaches create temporary local
-blocks so repeated attempts are rejected before payload validation and before
-SMTP queueing. Source-IP verification blocks are also replicated to configured
-peers.
-
-## Topology Settings
-
-The key server exposes public routing metadata through its topology endpoint.
-Clients use this to route publish, receive, and delete operations to the correct
-server.
-
-| Key | Default | Description |
-| --- | --- | --- |
-| `topology_version` | `1` | Public topology version. Increase when making manual topology changes. |
-| `[[topology_server]]` | none | Adds a key-server member to the public topology. Its URL is the member's `/v1/publish` URL. |
-| `[[route]]` | auto-generated | Adds an owner routing rule. |
-| `topology_token` | none | Shared token used in the `X-Lockbox-Server-Token` or `Authorization: Bearer` header for topology heartbeat registration and unmetered peer topology/status/replication requests. Do not put this token in public topology URLs. |
-| `topology_stale_after_ms` | `90000` | Ignore topology peers that have not checked in within this age. |
-| `topology_heartbeat_interval_ms` | `30000` | Interval between topology heartbeat posts. |
-
-### `topology_server`
-
-Despite the historical setting name, this is not a topology-only server. It is
-a key-server cluster member advertised by every member's `/v1/topology`
-endpoint. Always configure its public `/v1/publish` URL; peers derive
-`/v1/topology/register` and clients derive `/v1/topology` from the same origin.
-
-Format:
-
-```toml
-[[topology_server]]
-id = 0
-url = "https://keyshare0.example.com/v1/publish"
-status = "active"
-```
-
-Valid statuses:
-
-```text
-active
-standby
-promoted
-disabled
-```
-
-If `status` is omitted, `active` is used.
-
-Example:
-
-```toml
-[[topology_server]]
-id = 0
-url = "https://keyshare0.example.com/v1/publish"
-status = "active"
-
-[[topology_server]]
-id = 1
-url = "https://keyshare1.example.com/v1/publish"
-status = "standby"
-```
-
-### `route`
-
-Format:
-
-```toml
-[[route]]
-owner = 0
-primary = 0
-failover = [1]
-```
-
-Example:
-
-```toml
-[[route]]
-owner = 0
-primary = 0
-failover = [1]
-
-[[route]]
-owner = 1
-primary = 1
-failover = [0]
-```
-
-This means:
-
-- published payloads owned by server id `0` are served by server `0`, with server `1` as
-  failover
-- published payloads owned by server id `1` are served by server `1`, with server `0` as
-  failover
-
-If no explicit routes are configured, the server builds ring routes from the
-configured key-server members. Explicit routes are recommended in production
-because they make authority and promotion intent reviewable.
-
-## Replication Settings
-
-Replication is used to copy publish state to peer servers. Replicated published payloads are
-not served by a standby unless that standby is explicitly promoted for the owner
-id.
-
-| Key | Default | Description |
-| --- | --- | --- |
-| `replication_token` | none | Shared secret used to sign and verify peer replication messages. Required for replication and `resync-peer`. Peer replication HTTP requests should also include the `topology_token` header so they are treated as trusted inter-server traffic and bypass the public IP limiter. |
-| `replication_peer_url` | none | Peer `/v1/replicate` endpoint. Use a TOML array for multiple values. |
-| `origin_epoch` | current time in milliseconds | Local replication epoch used for conflict/idempotency tracking. The single-server migration example preserves an explicit epoch of `1`. |
-| `promoted_owner` | none | Owner id this server is allowed to serve as a promoted standby. Use a TOML array for multiple values. |
-
-Example two-server replication pair:
-
-```toml
-# server 0
-server_id = 0
-replication_token = "replace-with-a-long-random-secret"
-replication_peer_url = "https://keyshare1.example.com/v1/replicate"
-
-[[route]]
-owner = 0
-primary = 0
-failover = [1]
-
-[[route]]
-owner = 1
-primary = 1
-failover = [0]
-```
-
-```toml
-# server 1
-server_id = 1
-replication_token = "replace-with-a-long-random-secret"
-replication_peer_url = "https://keyshare0.example.com/v1/replicate"
-
-[[route]]
-owner = 0
-primary = 0
-failover = [1]
-
-[[route]]
-owner = 1
-primary = 1
-failover = [0]
-```
-
-To promote server `1` to serve published payloads owned by server `0`:
-
-```toml
-server_id = 1
-promoted_owner = 0
-```
-
-Only promote a standby when the original owner is no longer serving that owner
-id.
-
-## Storage Settings
-
-| Key | Default | Description |
-| --- | --- | --- |
-| `shard_count` | `16` | Number of local store shards. Usually leave unchanged after deployment. |
-| `index_cache_entries` | `65536` | Maximum cached index entries. |
-| `compact_min_bytes` | `67108864` | Segment size threshold before background compaction is considered. |
-
-## Reciprocal exchanges
-
-| Key | Default | Description |
-| --- | --- | --- |
-| `exchange_owner_id` | `0` | Owner of exchange invitations. |
-| `exchange_max_invitations` | `1000000` | Maximum invitation count, subject to the byte limit. |
-| `exchange_max_bytes` | `1073741824` | Invitation storage budget in bytes. |
-| `exchange_per_identity` | `100` | Invitation limit per identity. |
-
-## Single Server Example
-
-```toml
-bind_addr = "127.0.0.1:8089"
-state_dir = "/var/lib/revault-key-server"
-
-server_id = 0
-cluster_id = "production"
-public_url = "https://keyshare.example.com/v1/publish"
-
-topology_version = 1
-
-verification_ttl_seconds = 1800
-default_receive_ttl_seconds = 7200
-max_receive_ttl_seconds = 7200
-max_payload_bytes = 8192
-max_receives_per_publish = 8
-
-rate_limit_per_minute = 0
-rate_limit_burst = 0
-
-smtp_host = "smtp.gmail.com"
-smtp_port = 587
-smtp_username = "publisher@example.com"
-smtp_password = "gmail-app-password"
-smtp_from = "publisher@example.com"
-smtp_tls = "starttls"
-verification_email_subject = "Verify your reVault publish"
-verification_email_template = "Verify {email} for this reVault publish:\n\n{verification_url}\n\nThis link expires in 30 minutes."
-verification_email_rate_limit_per_hour = 5
-verification_email_ip_rate_limit_per_hour = 0
-
-[[topology_server]]
-id = 0
-url = "https://keyshare.example.com/v1/publish"
-status = "active"
-
-[[route]]
-owner = 0
-primary = 0
-failover = []
-```
-
-## Two Server Example
-
-Both nodes use the same `cluster_id`, member list, routes,
-`topology_token`, and `replication_token`. Each node has its own `server_id`,
-`public_url`, state directory, and peer replication URL. The examples use
-placeholders; store long random tokens in the root-readable configuration and
-never place them in public URLs.
-
-Server 0:
-
-```toml
-bind_addr = "127.0.0.1:8089"
-state_dir = "/var/lib/revault-key-server"
-
-server_id = 0
-cluster_id = "production"
-public_url = "https://keyshare0.example.com/v1/publish"
-
-topology_version = 1
-topology_token = "replace-with-a-long-random-topology-secret"
-
-replication_token = "replace-with-a-long-random-secret"
-replication_peer_url = "https://keyshare1.example.com/v1/replicate"
-
-verification_ttl_seconds = 1800
-default_receive_ttl_seconds = 7200
-max_receive_ttl_seconds = 7200
-max_payload_bytes = 8192
-max_receives_per_publish = 8
-
-[[topology_server]]
-id = 0
-url = "https://keyshare0.example.com/v1/publish"
-status = "active"
-
-[[topology_server]]
-id = 1
-url = "https://keyshare1.example.com/v1/publish"
-status = "active"
-
-[[route]]
-owner = 0
-primary = 0
-failover = [1]
-
-[[route]]
-owner = 1
-primary = 1
-failover = [0]
-```
-
-Server 1:
-
-```toml
-bind_addr = "127.0.0.1:8089"
-state_dir = "/var/lib/revault-key-server"
-
-server_id = 1
-cluster_id = "production"
-public_url = "https://keyshare1.example.com/v1/publish"
-
-topology_version = 1
-topology_token = "replace-with-a-long-random-topology-secret"
-
-replication_token = "replace-with-a-long-random-secret"
-replication_peer_url = "https://keyshare0.example.com/v1/replicate"
-
-verification_ttl_seconds = 1800
-default_receive_ttl_seconds = 7200
-max_receive_ttl_seconds = 7200
-max_payload_bytes = 8192
-max_receives_per_publish = 8
-
-[[topology_server]]
-id = 0
-url = "https://keyshare0.example.com/v1/publish"
-status = "active"
-
-[[topology_server]]
-id = 1
-url = "https://keyshare1.example.com/v1/publish"
-status = "active"
-
-[[route]]
-owner = 0
-primary = 0
-failover = [1]
-
-[[route]]
-owner = 1
-primary = 1
-failover = [0]
-```
-
-## Operational Notes
-
-- Keep `server_id` stable. A replacement machine serving the same owner id must
-  use the same `server_id`.
-- Set `public_url` in production. Do not rely on the bind address being
-  publicly meaningful.
-- Protect the config file if it contains `replication_token`.
-- Do not enable `developer_mode` in production.
-- Do not use DNS round-robin as the only failover mechanism. Clients use
-  topology and the published payload-code routing id to find the correct owner server.
-- The server stores durable state under `state_dir`; back it up according to
-  your operational recovery requirements.
+Run the exact installed version's `--help` before using developer or recovery options. Unknown configuration keys are rejected, and `doctor` reports invalid configuration, incomplete SMTP settings, legacy paths and service-account permission problems.

@@ -65,19 +65,22 @@ fn native_https_validates_certificate_and_reuses_it_after_restart() {
         let https = TcpListener::bind("[::1]:0").unwrap();
         let http = TcpListener::bind("[::1]:0").unwrap();
         let addr = https.local_addr().unwrap();
-        let config = directory.path().join("server.toml");
-        std::fs::write(&config, format!(
-            "bind_addr = \"{addr}\"\nstate_dir = {:?}\nacme_domain = \"keyshare.test\"\nacme_email = \"ops@example.com\"\nacme_cache_dir = {:?}\nacme_http_port = {}\n",
-            directory.path().join("state").to_str().unwrap(),
-            directory.path().join("acme").to_str().unwrap(),
-            http.local_addr().unwrap().port(),
-        )).unwrap();
+        let http_port = http.local_addr().unwrap().port();
         drop((https, http));
         let errors = directory.path().join("startup.stderr");
         let mut server = Server(
             Command::new(env!("CARGO_BIN_EXE_revault_key_server"))
-                .args(["run", "--config"])
-                .arg(&config)
+                .args(["run", "--dev", "--bind", &addr.to_string(), "--state-dir"])
+                .arg(directory.path().join("state"))
+                .args([
+                    "--acme-domain",
+                    "keyshare.test",
+                    "--acme-email",
+                    "ops@example.com",
+                    "--acme-cache-dir",
+                ])
+                .arg(directory.path().join("acme"))
+                .args(["--acme-http-port", &http_port.to_string()])
                 .env(
                     "REVAULT_KEY_SERVER_LOG",
                     directory.path().join("server.log"),

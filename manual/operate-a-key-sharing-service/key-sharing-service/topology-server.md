@@ -17,27 +17,28 @@ flowchart LR
 
 ## Members and routes
 
-Each member has a stable `server_id`, a public `/v1/publish` URL and a status:
+Each member has a stable `SERVER_ID`, a public `/v1/publish` URL and a status:
 
 * `active` — accepts work for owners routed to it;
 * `standby` — available as a failover but does not serve another owner without promotion;
 * `promoted` — actively serving a failed owner's work; or
 * `disabled` — excluded from service.
 
-A route maps an owner id to its primary and ordered failovers:
+A single server needs only `SERVER_ID` and `PUBLIC_URL` for routing. For a cluster, use [member and route paths](configuration.md#member-and-route-paths) in the signed Lockbox. Here server 0 handles owner 0, and server 1 is its first fallback.
 
-```toml
-[[route]]
-owner = 0
-primary = 0
-failover = [1]
+```bash
+lbx key-server.lbox variables set /TOPOLOGY/SERVERS/_0/URL https://keyshare0.example.com/v1/publish
+lbx key-server.lbox variables set /TOPOLOGY/SERVERS/_1/URL https://keyshare1.example.com/v1/publish
+lbx key-server.lbox variables set /TOPOLOGY/SERVERS/_1/STATUS standby
+lbx key-server.lbox variables set /TOPOLOGY/ROUTES/_0/PRIMARY 0
+lbx key-server.lbox variables set /TOPOLOGY/ROUTES/_0/FAILOVER/_0 1
 ```
 
 When routes are omitted, reVault builds ring routes from the configured members. Explicit routes are preferable in production because the intended authority is reviewable.
 
 ## Heartbeats
 
-Members sharing `cluster_id` and `topology_token` register with one another. The default heartbeat interval is 30 seconds. A member not seen for 90 seconds is filtered from the advertised topology.
+Members sharing `CLUSTER_ID` and `TOPOLOGY_TOKEN` register with one another. The default heartbeat interval is 30 seconds. A member not seen for 90 seconds is filtered from the advertised topology.
 
 The shared topology token authenticates peer registration. It is not published to clients and must not appear in a URL or repository.
 
@@ -45,7 +46,7 @@ Heartbeat filtering changes which servers are considered healthy; it does not si
 
 ## Replication and promotion
 
-`replication_peer_url` copies live publish state to a peer's `/v1/replicate` endpoint. Replication is authenticated separately with `replication_token`.
+`REPLICATION_PEER_URL` copies live publish state to a peer's `/v1/replicate` endpoint. Replication is authenticated separately with `REPLICATION_TOKEN`.
 
 Before promoting a standby, run `revault_key_server fencing-help`. A promotion
 setting does not stop the old server. Fence the old host first:
@@ -69,10 +70,10 @@ service or hypervisor. Promotion startup and `doctor` repeat this guidance.
 
 After fencing owner `0`, an operator may authorise server `1` to serve that owner's replicated state:
 
-```toml
-server_id = 1
-exchange_owner_id = 0
-promoted_owner = 0
+```bash
+lbx key-server.lbox variables set SERVER_ID 1
+lbx key-server.lbox variables set EXCHANGE_OWNER_ID 0
+lbx key-server.lbox variables set PROMOTED_OWNER_0 0
 ```
 
 Restart with the reviewed configuration and update the advertised status/routes as required. When the original owner returns:
@@ -88,16 +89,16 @@ Do not allow two unsynchronised servers to serve the same owner id.
 
 Both members need the same:
 
-* `cluster_id`
+* `CLUSTER_ID`
 * member list and routes
-* `topology_token`
-* `replication_token`
+* `TOPOLOGY_TOKEN`
+* `REPLICATION_TOKEN`
 
 Each member needs its own:
 
-* `server_id`
-* `public_url`
-* `state_dir`
-* peer `replication_peer_url`
+* `SERVER_ID`
+* `PUBLIC_URL`
+* `STATE_DIR`
+* peer `REPLICATION_PEER_URL`
 
-Expose every endpoint through HTTPS, protect tokens in the root-readable configuration, monitor `doctor` and service logs, and practise promotion and resynchronisation before relying on the cluster.
+Expose every endpoint through HTTPS, protect tokens in the signed configuration Lockbox, monitor `doctor` and service logs, and practise promotion and resynchronisation before relying on the cluster.
