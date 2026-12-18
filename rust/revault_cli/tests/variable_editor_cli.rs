@@ -280,6 +280,89 @@ fn editor_reveals_only_the_selected_secret_and_commits_multiline_values_together
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn rename_preserves_the_draft_on_conflict_and_edits_the_existing_name() {
+    let dir = TestTempDir::new("variable-editor-rename");
+    let dir = dir.path();
+    let agent = common::agent_socket_dir(&dir.join("agent"));
+    let _agent = common::TestAgentGuard::new(&agent, Some(&dir.join("vault")));
+    success(
+        cli(dir)
+            .args([
+                "create",
+                "--encryption",
+                "chacha20-poly1305",
+                "--signing",
+                "none",
+            ])
+            .test_output()
+            .unwrap(),
+    );
+    success(
+        cli(dir)
+            .args(["variables", "set", "--secret", "/prod/TOKEN", "--stdin"])
+            .test_output_with_input(b"original")
+            .unwrap(),
+    );
+    success(
+        cli(dir)
+            .args(["variables", "set", "/prod/TOKEN2", "existing"])
+            .test_output()
+            .unwrap(),
+    );
+
+    let mut e = Editor::start(dir);
+    e.expect(b"> /prod/TOKEN ");
+    e.send(b"n");
+    e.expect(b"Rename variable");
+    e.expect(b"/prod/TOKEN\x1b[7m");
+    e.send(b"2\r");
+    e.expect(b"Variable /prod/TOKEN2 already exists.");
+    e.expect(b"/prod/TOKEN2\x1b[7m");
+    e.send(b"\x1b[D_\r");
+    e.expect(b"Rename staged.");
+    e.send(b"a");
+    e.expect(b"New variable path");
+    e.send(b"/prod/.PRIVATE\r");
+    e.expect(b"Variable name parts may not start with a dot (.)");
+    e.send(b"\x15/prod/2TOKEN\r");
+    e.expect(b"Start each variable name part with a letter or underscore.");
+    e.send(b"\x1b");
+    e.expect(b"Lockbox variables");
+    e.send(b"\x13");
+    e.expect(b"Save all staged changes?");
+    e.send(b"y");
+    e.expect(b"Changes saved.");
+    e.send(b"q");
+    e.finish();
+
+    assert_eq!(
+        success(
+            cli(dir)
+                .args(["variables", "get", "--secret", "/prod/TOKEN_2"])
+                .test_output()
+                .unwrap()
+        ),
+        b"original\n"
+    );
+    assert_eq!(
+        success(
+            cli(dir)
+                .args(["variables", "get", "/prod/TOKEN2"])
+                .test_output()
+                .unwrap()
+        ),
+        b"existing\n"
+    );
+    assert!(!cli(dir)
+        .args(["variables", "get", "--secret", "/prod/TOKEN"])
+        .test_output()
+        .unwrap()
+        .status
+        .success());
+}
+
 #[cfg(windows)]
 #[path = "variable_editor_cli/conpty.rs"]
 mod conpty;

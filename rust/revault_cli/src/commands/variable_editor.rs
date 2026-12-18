@@ -351,27 +351,88 @@ fn confirmed() -> CliResult<bool> {
     }
 }
 
-fn ask_name() -> CliResult<Option<VariableName>> {
-    let mut name = String::new();
+fn ask_name(
+    lb: &revault_lockbox_api::Lockbox,
+    current: Option<&VariableName>,
+) -> CliResult<Option<VariableName>> {
+    let initial = current.map_or("", VariableName::as_str);
+    let mut draft = Draft::new(SecretVec::try_from_slice(initial.as_bytes())?);
+    draft.cursor = initial.len();
+    let title = if current.is_some() {
+        "Rename variable"
+    } else {
+        "New variable path"
+    };
+    let mut error = String::new();
     loop {
         Out.write_all(CLEAR)?;
-        write!(
-            Out,
-            "New variable path | Enter Continue | Esc Cancel\r\n{name}"
-        )?;
-        match key()? {
+        write!(Out, "{title}\r\nEnter Continue | Esc Cancel | Ctrl+U Clear | Arrows Move | Home/End\r\n{error}\r\n")?;
+        render(&draft)?;
+        let k = key()?;
+        match k {
             Key::Esc | Key::Byte(3 | 17) => return Ok(None),
-            Key::Byte(13 | 10) => return Ok(Some(VariableName::new(name)?)),
-            Key::Byte(8 | 127) => {
-                name.pop();
-            }
-            Key::Byte(b @ (b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' | b'/'))
-                if name.len() < 256 =>
-            {
-                name.push(char::from(b))
+            Key::Byte(13 | 10) => {
+                let parsed = draft.bytes.with_bytes(|bytes| {
+                    let path = std::str::from_utf8(bytes).expect("ASCII variable path");
+                    if path.split('/').any(|part| part.starts_with('.')) {
+                        return Err("Variable name parts may not start with a dot (.)");
+                    }
+                    if path.is_empty() {
+                        return Err("Enter a variable name.");
+                    }
+                    if path.len() == 256 && !path.starts_with('/') {
+                        return Err("A variable name without a leading slash can have at most 255 characters.");
+                    }
+                    if path.ends_with('/') || path.contains("//") {
+                        return Err("Enter a name after each slash.");
+                    }
+                    if path.contains('/') && !path.starts_with('/') {
+                        return Err("Start a grouped variable name with a slash, like /prod/TOKEN.");
+                    }
+                    if path.split('/').any(|part| part.as_bytes().first().is_some_and(u8::is_ascii_digit)) {
+                        return Err("Start each variable name part with a letter or underscore.");
+                    }
+                    VariableName::new(path).map_err(|_| "Use only letters A-Z, a-z, digits and underscores in each name part.")
+                })?;
+                let name = match parsed {
+                    Ok(name) => name,
+                    Err(message) => {
+                        error = message.into();
+                        continue;
+                    }
+                };
+                if current == Some(&name) {
+                    return Ok(None);
+                }
+                if lb.variable_sensitivity(&name)?.is_some() {
+                    error = format!("Variable {name} already exists. Choose another name.");
+                } else {
+                    return Ok(Some(name));
+                }
             }
             Key::Paste => {
-                let _ = paste()?;
+                let Some(text) = paste()? else {
+                    error = "Invalid variable name.".into();
+                    continue;
+                };
+                if text.with_bytes(|b| b.iter().all(u8::is_ascii_graphic))?
+                    && draft.bytes.len() + text.len() <= 256
+                {
+                    draft.insert(&text)?;
+                    error.clear();
+                } else {
+                    error = "Paste a single variable path of at most 256 characters.".into();
+                }
+            }
+            Key::Byte(33..=126) if draft.bytes.len() >= 256 => {
+                error = "Variable paths can have at most 256 characters.".into()
+            }
+            Key::Byte(8 | 127 | 21 | 33..=126) | Key::Del => {
+                draft.apply(k)?;
+                error.clear();
+            }
+            Key::Home | Key::End | Key::Left | Key::Right => {
+                draft.apply(k)?;
             }
             _ => {}
         }
@@ -454,19 +515,9 @@ pub(super) fn run(path: &str, access: &Access) -> CliResult<()> {
                 }
             }
             Key::Byte(b @ (b'a' | b's')) => {
-                let name = match ask_name() {
-                    Ok(Some(n)) => n,
-                    Ok(None) => continue,
-                    Err(e) if e.downcast_ref::<Error>().is_some() => {
-                        notice = "Invalid variable path.";
-                        continue;
-                    }
-                    Err(e) => return Err(e),
-                };
-                if is_hidden_variable(&name) || lb.variable_sensitivity(&name)?.is_some() {
-                    notice = "Use a new, non-hidden variable path.";
+                let Some(name) = ask_name(&lb, None)? else {
                     continue;
-                }
+                };
                 let secret = b == b's';
                 if let Some(value) = edit(&name, SecretVec::new(), secret, true)? {
                     if secret {
@@ -479,23 +530,10 @@ pub(super) fn run(path: &str, access: &Access) -> CliResult<()> {
                 }
             }
             Key::Byte(b'n') if !rows.is_empty() => {
-                let new = match ask_name() {
-                    Ok(Some(n)) => n,
-                    Ok(None) => continue,
-                    Err(e) if e.downcast_ref::<Error>().is_some() => {
-                        notice = "Invalid variable path.";
-                        continue;
-                    }
-                    Err(e) => return Err(e),
-                };
                 let old = &rows[row].0;
-                if &new == old {
+                let Some(new) = ask_name(&lb, Some(old))? else {
                     continue;
-                }
-                if is_hidden_variable(&new) || lb.variable_sensitivity(&new)?.is_some() {
-                    notice = "Use a new, non-hidden variable path.";
-                    continue;
-                }
+                };
                 match lb.move_variables(&[(old.clone(), new)]) {
                     Ok(()) => {
                         dirty = true;
