@@ -224,10 +224,14 @@ pub(super) fn commands() -> [Command; 5] {
             .after_help("Examples:\n  lbx vault profiles devices ls\n  lbx vault profiles production devices ls\n  lbx vault profiles production devices verify backup"))
         .subcommand(Command::new("add")
             .about("Authorise with an enrolled device, then register the new device.")
-            .override_usage("lbx vault profiles <NAME> devices add <LABEL> [--use-label <EXISTING_LABEL>]")
-            .arg(Arg::new("key-name").value_name("LABEL").required(true)
+            .override_usage("lbx vault profiles <NAME> devices add <NEW_LABEL> [--authorise-with <EXISTING_LABEL>]")
+            .arg(Arg::new("key-name").value_name("NEW_LABEL").required(true)
                 .help("A unique name you choose, such as backup or office."))
-            .after_help("Example: lbx vault profiles production devices add backup --use-label primary\nFirst use primary to approve the change. Without --use-label, any enrolled device can approve. Then connect the device you want to register as backup. Each PIN belongs to the physical device used at that step."))
+            // Keep the global selector's ID so the same restriction reaches the unlock step.
+            .arg(Arg::new("fido-key").long("authorise-with").aliases(["use-label", "fido-key"])
+                .value_name("EXISTING_LABEL")
+                .help("Require this enrolled device to approve the change. By default, any enrolled device can approve."))
+            .after_help("Example: lbx vault profiles production devices add backup --authorise-with primary\nFirst approve with primary. Then connect the device you want to register as backup. Each PIN belongs to the physical device used at that step."))
         .subcommand(Command::new("verify")
             .about("Test only the enrolment with this label, then lock the Profile again.")
             .override_usage("lbx vault profiles <NAME> devices verify <LABEL>")
@@ -769,6 +773,8 @@ mod tests {
             "vault profiles prod devices list",
             "vault profiles prod devices ls",
             "vault profiles prod devices add travel",
+            "vault profiles prod devices add travel --authorise-with home",
+            "vault profiles prod devices add travel --use-label home",
             "vault profiles prod devices remove travel --fido-key home",
             "vault profiles prod keys list",
             "vault profiles prod keys ls",
@@ -788,6 +794,7 @@ mod tests {
             "vault profiles prod create --label office",
             "vault profiles prod devices remove",
             "vault profiles prod devices add",
+            "vault profiles prod devices add travel --authorise-with home --use-label office",
             "vault profiles prod keys remove",
             "vault profiles prod keys add",
             "vault profiles prod create --key-name home",

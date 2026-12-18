@@ -118,9 +118,9 @@ fn hardware_cli_lifecycle() {
     assert!(devices.contains("Offline recovery: no"));
     profile("work devices verify office", true);
     profile("work devices remove home", false);
-    profile("work devices add travel --use-label missing", false);
+    profile("work devices add travel --authorise-with missing", false);
     assert!(!profile("work devices list", true).contains("travel"));
-    profile("work devices add travel --use-label office", true);
+    profile("work devices add travel --authorise-with office", true);
     profile("work devices add travel", false);
     profile("work devices verify travel", true);
     profile("work devices remove travel", true);

@@ -597,6 +597,11 @@ fn dynamic_completion_reads_vault_names_without_exposing_signing_material() {
         "{actions}"
     );
     assert!(complete(&["vault", "profiles", "alice", "devices", ""]).contains("verify"));
+    let add_options = complete(&[
+        "vault", "profiles", "alice", "devices", "add", "backup", "--",
+    ]);
+    assert!(add_options.contains("--authorise-with"), "{add_options}");
+    assert!(!add_options.contains("--use-label"), "{add_options}");
     let mut gaps = Vec::new();
     for (words, expected) in [
         (

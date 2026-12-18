@@ -107,6 +107,14 @@ A label identifies an enrolment within a Profile. It defaults to `primary` and m
 
 ### Choose a key
 
+When adding a device, put the new label after `add`. Use `--authorise-with` to choose which enrolled device must approve the change. If you omit it, any enrolled device can approve.
+
+```bash
+lbx vault profiles production devices add backup --authorise-with primary
+```
+
+First use the device labelled `primary` and enter its PIN if prompted. When reVault asks you to register `backup`, switch to the new device and use its own PIN.
+
 Any enrolled key can unlock the Profile. Use `--use-label NAME` to restrict a command to one credential, for example when testing a backup or if the device cannot process the whole list. `verify` unlocks and immediately locks the Profile without opening a Lockbox. Use `devices verify LABEL` to test one enrolment. Use `verify --recover` to check a saved recovery code. Neither check replaces a device or changes the recovery code.
 
 * On Linux and macOS, select a USB device by number during registration. When several keys are connected at unlock, touch the intended key to select it, then touch it again when prompted. For keys without [CTAP 2.1 device selection](https://fidoalliance.org/specs/fido-v2.1-ps-20210615/fido-client-to-authenticator-protocol-v2.1-ps-20210615.html#authenticatorSelection), choose by number in a terminal, or connect only the intended key for background use. Enter the PIN for that device. The CLI never tries your PIN on every connected key.
