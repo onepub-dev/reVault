@@ -157,6 +157,7 @@ impl AuthenticatorInfo {
 pub struct MakeCredentialOptions<'a> {
     /// Algorithm to request.
     pub algorithm: Algorithm,
+    pub exclude: &'a [Vec<u8>],
     /// `None` disables UV too. UV-scoped hmac-secret outputs would break
     /// interop with the Go `age-plugin-fido2-hmac`.
     pub pin: Option<&'a str>,
@@ -182,6 +183,7 @@ impl Default for MakeCredentialOptions<'_> {
     fn default() -> Self {
         Self {
             algorithm: Algorithm::Es256,
+            exclude: &[],
             pin: None,
             resident_key: false,
             cred_protect: None,
@@ -281,7 +283,7 @@ impl Authenticator {
     ///
     /// Same as [`Self::make_credential`], plus
     /// [`CtapStatus::NoCredentials`](crate::CtapStatus::NoCredentials)
-    /// when `req.cred_id` is unknown to the device, and
+    /// when `the allow list` is unknown to the device, and
     /// [`Error::MissingExtension`] when a salt2 was requested but the
     /// device returned a single-output response.
     pub fn get_hmac_secret(&mut self, req: &HmacSecretRequest<'_>) -> Result<HmacSecretResponse> {

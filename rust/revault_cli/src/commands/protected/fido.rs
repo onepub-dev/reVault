@@ -29,14 +29,14 @@ pub(super) fn enrol(
     name: &str,
     policy: FidoPolicy,
     salt: &[u8; 32],
-    spare: bool,
+    label: &str,
+    existing: &[FidoCredential],
 ) -> CliResult<(FidoCredential, SecretString)> {
-    let action = if spare {
-        "Register and test spare key"
-    } else {
-        "Register and test primary key"
-    };
-    let (key, output) = request(name, action, None, policy, |v| native::enrol(v, salt))?;
+    let action = format!("Register and test key {label}");
+    let exclude = existing.iter().map(native_key).collect::<Vec<_>>();
+    let (key, output) = request(name, &action, None, policy, |v| {
+        native::enrol_excluding(v, salt, &exclude)
+    })?;
     Ok((
         FidoCredential {
             id: key.id,
@@ -46,30 +46,45 @@ pub(super) fn enrol(
     ))
 }
 
+fn native_key(key: &FidoCredential) -> Credential {
+    Credential {
+        id: key.id.clone(),
+        public_key: key.public_key.clone(),
+    }
+}
+
 pub(super) fn unlock(
     name: &str,
     info: &ProtectedProfileInfo,
-    spare: bool,
+    selected: Option<&str>,
+    exclude: Option<&str>,
     operation: &str,
     lockbox: bool,
 ) -> CliResult<SecretString> {
-    let key = info
-        .devices
-        .get(usize::from(spare))
-        .ok_or_else(|| cli_error("no such FIDO2 key enrolled"))?;
+    let keys: Vec<_> = info
+        .names
+        .iter()
+        .zip(&info.devices)
+        .filter(|(label, _)| {
+            selected.is_none_or(|s| s == label.as_str()) && exclude != Some(label.as_str())
+        })
+        .map(|(_, key)| native_key(key))
+        .collect();
+    if keys.is_empty() {
+        return Err(cli_error(
+            "no eligible key. Use keys list and authorise with a different enrolled key",
+        ));
+    }
     let policy = info.policy.ok_or_else(|| cli_error("FIDO2 required"))?;
     let target = lockbox
         .then(|| approval_target(operation == "create"))
         .transpose()?;
-    let output = request(name, operation, target.as_deref(), policy, |v| {
-        native::unlock(
-            v,
-            &info.salt,
-            &Credential {
-                id: key.id.clone(),
-                public_key: key.public_key.clone(),
-            },
-        )
+    let display = match selected {
+        Some(label) => format!("{operation} (key {label})"),
+        None => operation.to_owned(),
+    };
+    let output = request(name, &display, target.as_deref(), policy, |v| {
+        native::unlock_any(v, &info.salt, &keys)
     })?;
     Ok(SecretString::try_from_slice(&*output)?)
 }

@@ -560,6 +560,24 @@ fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
     assert!(String::from_utf8_lossy(&listed).contains("prod"));
     let export = ["vault", "profiles", "prod", "export", "prod.pub"];
     f.fail(false, &["vault", "profiles", "prod", "add-spare"]);
+    for action in ["add", "remove"] {
+        f.fail(
+            false,
+            &["vault", "profiles", "prod", "keys", action, "office"],
+        );
+    }
+    f.fail(false, &["vault", "profiles", "prod", "keys", "list"]);
+    f.fail(
+        false,
+        &[
+            "vault",
+            "profiles",
+            "prod",
+            "verify",
+            "--fido-key",
+            "office",
+        ],
+    );
     run(&["vault", "profiles", "prod", "verify"], old, true);
     f.ok(false, &export);
     let public = std::fs::read(root.join("prod.pub")).unwrap();

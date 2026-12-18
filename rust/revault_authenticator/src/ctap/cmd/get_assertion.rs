@@ -9,7 +9,6 @@ use ciborium::Value;
 use crate::{
     cbor,
     cmd::HmacSecret,
-    cose::CredentialPublicKey,
     error::{Error, Result},
     hid::Transport,
     pin::{self, PinSession, PinToken},
@@ -236,8 +235,7 @@ pub struct HmacSecretRequest<'a> {
     pub rp_id: &'a str,
     /// Per-call 32-byte client data hash. Random is fine.
     pub client_data_hash: &'a [u8; 32],
-    /// Credential id from [`make_credential`](crate::cmd::make_credential).
-    pub cred_id: &'a [u8],
+    pub allowed: &'a [crate::Allowed],
     /// First HMAC salt.
     pub salt: &'a [u8; 32],
     /// Optional second salt. Some devices implement single-salt only and
@@ -245,9 +243,6 @@ pub struct HmacSecretRequest<'a> {
     pub salt2: Option<&'a [u8; 32]>,
     /// PIN, when the device requires one.
     pub pin: Option<&'a str>,
-    /// Credential public key. When `Some`, the assertion signature is
-    /// verified before the output is decrypted.
-    pub public_key: Option<&'a CredentialPublicKey>,
     /// Request the `credBlob` extension echo in the same assertion. The
     /// blob is whatever was stored at registration time via
     /// `MakeCredentialOptions::cred_blob`.
@@ -318,25 +313,21 @@ pub fn call_hmac_secret(
         extension_entries.push((Value::Text("credBlob".into()), Value::Bool(true)));
     }
 
+    let ids: Vec<_> = req.allowed.iter().map(|(id, _)| id.as_slice()).collect();
     let assertion = call_with_options(
         transport,
         req.rp_id,
         req.client_data_hash,
-        &[req.cred_id],
+        &ids,
         Some(Value::Map(extension_entries)),
         pin_token.as_ref(),
         options,
     )?;
 
     crate::check_auth_data(&assertion.auth_data, req.pin.is_some())?;
-    if assertion
-        .credential_id
-        .as_deref()
-        .is_some_and(|id| id != req.cred_id)
+    let selected = crate::selected_index(&ids, assertion.credential_id.as_deref())?;
+    let pubkey = &req.allowed[selected].1;
     {
-        return Err(Error::Parse("unexpected credential ID"));
-    }
-    if let Some(pubkey) = req.public_key {
         let mut signed = Vec::with_capacity(assertion.auth_data.len() + 32);
         signed.extend_from_slice(&assertion.auth_data);
         signed.extend_from_slice(req.client_data_hash);

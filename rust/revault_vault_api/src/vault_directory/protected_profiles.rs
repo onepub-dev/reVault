@@ -29,6 +29,10 @@ pub struct FidoCredential {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Header {
+    #[serde(default)]
+    names: Vec<String>,
+    #[serde(default)]
+    slots: Vec<u64>,
     salt: [u8; 32],
     policy: Option<FidoPolicy>,
     devices: Vec<FidoCredential>,
@@ -47,14 +51,48 @@ pub struct ProtectedProfileInfo {
     pub salt: [u8; 32],
     /// Required hardware policy, absent for passphrases.
     pub policy: Option<FidoPolicy>,
-    /// Primary credential followed by the optional spare.
+    /// Local key names in the same order as the credentials.
+    pub names: Vec<String>,
+    slots: Vec<u64>,
+    /// Independent credentials sharing the same verification policy.
     pub devices: Vec<FidoCredential>,
     /// Whether offline recovery is available.
     pub recovery: bool,
 }
 
-/// One passphrase or one or two independently enrolled FIDO2 credentials.
+const BUDGET: u32 = revault_lockbox_api::DEFAULT_PASSWORD_SLOT_BUDGET;
+
+impl ProtectedProfileInfo {
+    /// Check the proposed name and work budget before touching a new key.
+    pub fn check_new_key(&self, label: &str) -> Result<()> {
+        if self.policy.is_none() {
+            return Err(Error::InvalidOperation(
+                "keys require a FIDO2 Profile".into(),
+            ));
+        }
+        check_label(label, &self.names)?;
+        if self.devices.len() + usize::from(self.recovery) >= BUDGET as usize {
+            return Err(Error::InvalidOperation(
+                "Profile credential budget exhausted".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn check_label(name: &str, names: &[String]) -> Result<()> {
+    validate_record_name(name)?;
+    if name.len() > 64 || names.iter().any(|n| n == name) {
+        return Err(Error::InvalidInput(
+            "use a unique key name of at most 64 characters".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// One passphrase or independently enrolled FIDO2 credentials.
 pub struct ProfileEnrollment {
+    names: Vec<String>,
     challenge: [u8; 32],
     passphrase: Option<SecretString>,
     policy: Option<FidoPolicy>,
@@ -71,6 +109,7 @@ impl ProfileEnrollment {
             passphrase,
             policy,
             devices: Vec::new(),
+            names: Vec::new(),
             recovery: None,
         })
     }
@@ -92,8 +131,23 @@ impl ProfileEnrollment {
 
     /// Supply the verified authenticator output for this salt.
     pub fn add_device(&mut self, device: FidoCredential, response: SecretString) -> Result<()> {
+        let label = match self.devices.len() {
+            0 => "primary".into(),
+            1 => "spare".into(),
+            n => format!("key{}", n + 1),
+        };
+        self.add_named_device(&label, device, response)
+    }
+    /// Register an independently named key.
+    pub fn add_named_device(
+        &mut self,
+        label: &str,
+        device: FidoCredential,
+        response: SecretString,
+    ) -> Result<()> {
+        check_label(label, &self.names)?;
         if self.policy.is_none()
-            || self.devices.len() >= 2
+            || self.devices.len() + usize::from(self.recovery.is_some()) >= BUDGET as usize
             || self
                 .devices
                 .iter()
@@ -104,13 +158,14 @@ impl ProfileEnrollment {
                 "expected a distinct FIDO2 credential and 32-byte secret".into(),
             ));
         }
+        self.names.push(label.to_owned());
         self.devices.push((device, response));
         Ok(())
     }
 
     /// Enrol an independent offline recovery passphrase.
     pub fn set_recovery(&mut self, recovery: SecretString) -> Result<()> {
-        if self.passphrase.as_ref() == Some(&recovery) {
+        if self.devices.len() >= BUDGET as usize || self.passphrase.as_ref() == Some(&recovery) {
             return Err(Error::InvalidInput("recovery must be independent".into()));
         }
         self.recovery = Some(recovery);
@@ -136,12 +191,12 @@ fn credential(secret: &SecretString, policy: Option<FidoPolicy>) -> Result<Secre
 pub struct ProtectedProfile {
     name: String,
     vault_id: LockboxId,
-    challenge: [u8; 32],
     contact: ContactKeyPair,
     signer: OwnerSigningKeyPair,
     expires: std::time::Instant,
     generations: Vec<(u16, SecretString, SecretString)>,
     wrapping_key: Option<SecretString>,
+    revision: [u8; 32],
 }
 
 impl ProtectedProfile {
@@ -269,6 +324,8 @@ impl Record {
         }
         let encrypted = bytes.split_off(8 + len);
         let Header {
+            mut names,
+            slots,
             salt,
             policy,
             devices,
@@ -276,10 +333,31 @@ impl Record {
             contact,
             signing,
         } = serde_json::from_slice(&bytes[8..]).map_err(|_| corrupt())?;
-        if policy.is_some() == devices.is_empty() || devices.len() > 2 {
+        if policy.is_some() == devices.is_empty()
+            || devices.len() + usize::from(recovery) > BUDGET as usize
+        {
             return Err(corrupt());
         }
+        if names.is_empty() && slots.is_empty() && devices.len() <= 2 {
+            names = ["primary", "spare"]
+                .into_iter()
+                .take(devices.len())
+                .map(String::from)
+                .collect();
+        } else if slots.len() != devices.len() || names.len() != devices.len() {
+            return Err(corrupt());
+        }
+        for (i, name) in names.iter().enumerate() {
+            check_label(name, &names[..i]).map_err(|_| corrupt())?;
+            if devices[..i].iter().any(|d| d.id == devices[i].id)
+                || slots.get(i).is_some_and(|id| slots[..i].contains(id))
+            {
+                return Err(corrupt());
+            }
+        }
         let info = ProtectedProfileInfo {
+            names,
+            slots,
             salt,
             policy,
             devices,
@@ -334,11 +412,11 @@ impl VaultDirectory {
         let profile = ProtectedProfile {
             name: name.to_owned(),
             vault_id: self.lockbox.borrow().lockbox_id(),
-            challenge: factors.challenge,
             contact: ContactKeyPair::generate()?,
             signer: OwnerSigningKeyPair::generate()?,
             generations: Vec::new(),
             wrapping_key: None,
+            revision: [0; 32],
             expires: std::time::Instant::now() + ProtectedProfile::LIFETIME,
         };
         self.seal_profile(&profile, factors, false)
@@ -378,14 +456,6 @@ impl VaultDirectory {
                 "enrol a spare device or offline recovery".into(),
             ));
         }
-        let mut bytes = encode_header(&Header {
-            salt: factors.challenge,
-            policy: factors.policy,
-            devices: factors.devices.iter().map(|(d, _)| d.clone()).collect(),
-            recovery: factors.recovery.is_some(),
-            contact: profile.contact.public_key().to_bytes(),
-            signing: profile.signer.public_key().to_bytes(),
-        })?;
         let primary = factors
             .passphrase
             .as_ref()
@@ -394,14 +464,28 @@ impl VaultDirectory {
         let first = credential(primary, factors.policy)?;
         let mut inner =
             Lockbox::create_in_memory(LockboxProtection::Password(&first), &profile.signer)?;
-        if let Some((_, spare)) = factors.devices.get(1) {
-            inner.add_password(&credential(spare, factors.policy)?)?;
+        let mut slots = Vec::new();
+        if factors.policy.is_some() {
+            slots.push(inner.list_key_slots().first().ok_or_else(corrupt)?.id);
+        }
+        for (_, spare) in factors.devices.iter().skip(1) {
+            slots.push(inner.add_password(&credential(spare, factors.policy)?)?);
             inner.commit()?;
         }
-        if let Some(recovery) = factors.recovery {
-            inner.add_password(&credential(&recovery, None)?)?;
+        if let Some(recovery) = &factors.recovery {
+            inner.add_password(&credential(recovery, None)?)?;
             inner.commit()?;
         }
+        let mut bytes = encode_header(&Header {
+            salt: factors.challenge,
+            policy: factors.policy,
+            devices: factors.devices.iter().map(|(d, _)| d.clone()).collect(),
+            names: factors.names,
+            slots,
+            recovery: factors.recovery.is_some(),
+            contact: profile.contact.public_key().to_bytes(),
+            signing: profile.signer.public_key().to_bytes(),
+        })?;
         inner.set_variable(
             &VariableName::new("BINDING")?,
             &binding(&profile.name, profile.vault_id, &bytes),
@@ -455,11 +539,11 @@ impl VaultDirectory {
         Ok(ProtectedProfile {
             name: name.to_owned(),
             vault_id: self.lockbox.borrow().lockbox_id(),
-            challenge: [0; 32],
             contact,
             signer,
             generations: Vec::new(),
             wrapping_key: None,
+            revision: [0; 32],
             expires: std::time::Instant::now() + ProtectedProfile::LIFETIME,
         })
     }
@@ -501,7 +585,8 @@ impl VaultDirectory {
         profile.check_live()?;
         if profile.wrapping_key.is_none()
             || profile.vault_id != self.lockbox.borrow().lockbox_id()
-            || profile.challenge != self.protected_record(&profile.name)?.info.salt
+            || profile.revision.as_slice()
+                != Sha256::digest(&self.protected_record(&profile.name)?.header).as_slice()
         {
             return Err(Error::InvalidKey);
         }
@@ -553,7 +638,7 @@ impl VaultDirectory {
     }
 
     /// Rename the identity and update the authenticated name without losing
-    /// the existing primary, spare or recovery slots.
+    /// all enrolled keys and the optional recovery slot.
     pub fn rename_unlocked_profile(&self, profile: ProtectedProfile, to: &str) -> Result<()> {
         self.validate_handle(&profile)?;
         let record = self.protected_record(&profile.name)?;
@@ -562,7 +647,7 @@ impl VaultDirectory {
             record.encrypted,
             LockboxOpen::PasswordWithBudget {
                 password,
-                max_derivations: 3,
+                max_derivations: BUDGET,
             },
             &profile.signer,
         )?;
@@ -599,36 +684,114 @@ impl VaultDirectory {
         spare: FidoCredential,
         response: &SecretString,
     ) -> Result<()> {
+        self.add_profile_key(name, primary, "spare", spare, response)
+    }
+
+    /// Add a credential without requiring the other devices or recovery secret.
+    pub fn add_profile_key(
+        &self,
+        name: &str,
+        current: &SecretString,
+        label: &str,
+        key: FidoCredential,
+        response: &SecretString,
+    ) -> Result<()> {
+        self.edit_profile_key(name, current, label, Some((key, response)))
+    }
+
+    /// Remove the named encrypted slot using a different enrolled key.
+    pub fn remove_profile_key(
+        &self,
+        name: &str,
+        current: &SecretString,
+        label: &str,
+    ) -> Result<()> {
+        self.edit_profile_key(name, current, label, None)
+    }
+
+    fn edit_profile_key(
+        &self,
+        name: &str,
+        current: &SecretString,
+        label: &str,
+        addition: Option<(FidoCredential, &SecretString)>,
+    ) -> Result<()> {
         let record = self.protected_record(name)?;
-        let policy = record.info.policy.ok_or(Error::InvalidKey)?;
-        if record.info.devices.len() != 1
-            || record.info.devices[0].id == spare.id
-            || primary == response
-        {
-            return Err(Error::InvalidInput(
-                "expected an unused spare credential".into(),
-            ));
-        }
-        let profile = self.unlock_fido_profile(name, primary)?;
-        let first = credential(primary, Some(policy))?;
-        let second = credential(response, Some(policy))?;
+        let mut info = record.info;
+        let policy = info.policy.ok_or(Error::InvalidKey)?;
+        let profile = self.unlock_fido_profile(name, current)?;
+        let first = credential(current, Some(policy))?;
         let mut inner = Lockbox::open_bytes_for_write(
             record.encrypted,
             LockboxOpen::PasswordWithBudget {
                 password: &first,
-                max_derivations: 3,
+                max_derivations: BUDGET,
             },
             &profile.signer,
         )?;
-        inner.add_password(&second)?;
-        inner.commit()?;
-        let mut devices = record.info.devices;
-        devices.push(spare);
+        let slots = inner.list_key_slots();
+        if slots.len() != info.devices.len() + usize::from(info.recovery) {
+            return Err(corrupt());
+        }
+        if info.slots.is_empty() {
+            // Original records added the spare last, sometimes after recovery.
+            info.slots.push(slots.first().ok_or_else(corrupt)?.id);
+            if info.devices.len() == 2 {
+                info.slots.push(slots.last().ok_or_else(corrupt)?.id);
+            }
+        }
+        if !info
+            .slots
+            .iter()
+            .all(|id| slots.iter().any(|s| s.id == *id))
+        {
+            return Err(corrupt());
+        }
+        let verify = if let Some((key, response)) = addition {
+            info.check_new_key(label)?;
+            if info.devices.iter().any(|d| d.id == key.id) {
+                return Err(Error::AlreadyExists("FIDO2 credential".into()));
+            }
+            let second = credential(response, Some(policy))?;
+            for id in &info.slots {
+                if inner.password_opens_slot(*id, &second)? {
+                    return Err(Error::AlreadyExists("FIDO2 unlock secret".into()));
+                }
+            }
+            info.slots.push(inner.add_password(&second)?);
+            inner.commit()?;
+            info.devices.push(key);
+            info.names.push(label.into());
+            second
+        } else {
+            let index = info
+                .names
+                .iter()
+                .position(|n| n == label)
+                .ok_or_else(|| Error::NotFound(format!("key {label}")))?;
+            if slots.len() <= 2 || info.devices.len() <= 1 {
+                return Err(Error::InvalidOperation(
+                    "keep two unlock routes. Add another key first".into(),
+                ));
+            }
+            let id = info.slots.remove(index);
+            if inner.password_opens_slot(id, &first)? {
+                return Err(Error::InvalidOperation(
+                    "authorise removal with a different key".into(),
+                ));
+            }
+            inner.delete_key(id)?;
+            info.names.remove(index);
+            info.devices.remove(index);
+            first
+        };
         let mut bytes = encode_header(&Header {
-            salt: profile.challenge,
+            salt: info.salt,
             policy: Some(policy),
-            devices,
-            recovery: record.info.recovery,
+            names: info.names,
+            slots: info.slots,
+            devices: info.devices,
+            recovery: info.recovery,
             contact: profile.contact.public_key().to_bytes(),
             signing: profile.signer.public_key().to_bytes(),
         })?;
@@ -638,7 +801,7 @@ impl VaultDirectory {
         )?;
         inner.commit()?;
         bytes.extend_from_slice(&inner.try_to_bytes()?);
-        self.decode_profile(name, Record::parse(bytes.clone())?, &second)?;
+        self.decode_profile(name, Record::parse(bytes.clone())?, &verify)?;
         self.put_record_replace(&path(name)?, &bytes)
     }
 
@@ -663,7 +826,7 @@ impl VaultDirectory {
             record.encrypted,
             LockboxOpen::PasswordWithBudget {
                 password,
-                max_derivations: 3,
+                max_derivations: BUDGET,
             },
         )?;
         let vault_id = self.lockbox.borrow().lockbox_id();
@@ -708,9 +871,9 @@ impl VaultDirectory {
         Ok(ProtectedProfile {
             generations,
             wrapping_key: Some(password.try_clone()?),
+            revision: Sha256::digest(&record.header).into(),
             name: name.to_owned(),
             vault_id,
-            challenge: record.info.salt,
             contact,
             signer,
             expires: std::time::Instant::now() + ProtectedProfile::LIFETIME,
@@ -812,12 +975,86 @@ mod tests {
             )?;
         }
         vault.create_protected_profile("dev", factors)?;
+        assert!(vault.remove_profile_key("dev", &primary, "spare").is_err());
         vault.unlock_fido_profile("dev", &primary)?.lock();
         vault.unlock_fido_profile("dev", &spare)?.lock();
         assert!(vault.unlock_protected_profile("dev", &primary).is_err());
         assert!(vault.delete_private_key("dev").is_err());
         vault.delete_unlocked_profile(vault.unlock_fido_profile("dev", &spare)?)?;
         assert!(!vault.profile_exists("dev")?);
+        Ok(())
+    }
+
+    #[test]
+    fn named_keys_survive_removal_and_preserve_recovery() -> Result<()> {
+        let root = tempfile::tempdir().unwrap();
+        set_private_dir_permissions(root.path())?;
+        let path = root.path().join("vault.lbox");
+        let outer = secret(b"ordinary vault password");
+        let vault = VaultDirectory::create_file(&path, &outer)?;
+        let device = |id: &str| FidoCredential {
+            id: id.into(),
+            public_key: "simulated".into(),
+        };
+        let mut factors = ProfileEnrollment::fido2(FidoPolicy::Pin)?;
+        let a = secret(&[1; 32]);
+        let b = secret(&[2; 32]);
+        let c = secret(&[3; 32]);
+        let recovery = secret(b"independent offline recovery");
+        factors.add_device(device("a"), a.try_clone()?)?;
+        factors.set_recovery(recovery.try_clone()?)?;
+        vault.create_protected_profile("prod", factors)?;
+        vault.add_profile_spare("prod", &a, device("b"), &b)?;
+        // Recreate the pre-naming header and authenticated binding. Its
+        // password slots are primary, recovery, spare, in that order.
+        let record = vault.protected_record("prod")?;
+        let mut header: serde_json::Value = serde_json::from_slice(&record.header[8..]).unwrap();
+        for field in ["names", "slots"] {
+            header.as_object_mut().unwrap().remove(field);
+        }
+        let json = serde_json::to_vec(&header).unwrap();
+        let mut legacy = MAGIC.to_vec();
+        legacy.extend_from_slice(&(json.len() as u32).to_le_bytes());
+        legacy.extend_from_slice(&json);
+        let original = vault.unlock_fido_profile("prod", &a)?;
+        let mut inner = Lockbox::open_bytes_for_write(
+            record.encrypted,
+            LockboxOpen::Password(original.wrapping_key.as_ref().unwrap()),
+            &original.signer,
+        )?;
+        inner.set_variable(
+            &VariableName::new("BINDING")?,
+            &binding("prod", original.vault_id, &legacy),
+        )?;
+        inner.commit()?;
+        legacy.extend_from_slice(&inner.try_to_bytes()?);
+        vault.put_record_replace(&super::path("prod")?, &legacy)?;
+        assert_eq!(
+            vault.protected_profile_info("prod")?.names,
+            ["primary", "spare"]
+        );
+        let stale = vault.unlock_fido_profile("prod", &a)?;
+        vault.add_profile_key("prod", &b, "office", device("c"), &c)?;
+        assert!(vault
+            .add_profile_key("prod", &a, "office", device("d"), &c)
+            .is_err());
+        assert!(vault.remove_profile_key("prod", &a, "primary").is_err());
+        assert!(vault.remove_profile_key("prod", &c, "missing").is_err());
+        vault.remove_profile_key("prod", &c, "primary")?;
+        assert!(vault.protect_with_vault(stale).is_err());
+        drop(vault);
+        let vault = VaultDirectory::open_file(&path, &outer)?;
+        assert_eq!(
+            vault.protected_profile_info("prod")?.names,
+            ["spare", "office"]
+        );
+        assert!(vault.unlock_fido_profile("prod", &a).is_err());
+        vault.unlock_fido_profile("prod", &b)?.lock();
+        vault.remove_profile_key("prod", &c, "spare")?;
+        assert!(vault.unlock_fido_profile("prod", &b).is_err());
+        assert!(vault.remove_profile_key("prod", &c, "office").is_err());
+        vault.unlock_protected_profile("prod", &recovery)?.lock();
+        vault.unlock_fido_profile("prod", &c)?.lock();
         Ok(())
     }
 

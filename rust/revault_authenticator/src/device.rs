@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub fn single() -> Result<DeviceInfo> {
+pub fn devices() -> Result<Vec<DeviceInfo>> {
     block_on(async {
         let backend = HidBackend::default();
         let mut devices = backend
@@ -17,13 +17,11 @@ pub fn single() -> Result<DeviceInfo> {
             .await
             .map_err(hid)?
             .filter(|d| d.usage_page == 0xf1d0 && d.usage_id == 1);
-        let device = devices.next().await.ok_or(Error::Parse(
-            "connect a USB FIDO2 key and check device permissions",
-        ))?;
-        if devices.next().await.is_some() {
-            return Err(Error::Parse("connect only the intended FIDO2 key"));
+        let mut found = Vec::new();
+        while let Some(device) = devices.next().await {
+            found.push(device);
         }
-        Ok(device)
+        Ok(found)
     })
 }
 

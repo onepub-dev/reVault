@@ -26,6 +26,12 @@ vault profiles create
 vault profiles rotate
 vault profiles production create --fido2
 vault profiles production add-spare
+vault profiles production create --fido2 --key-name everyday
+vault profiles production keys add backup
+vault profiles production keys list
+vault profiles production keys remove office --fido-key everyday
+vault profiles production verify --fido-key backup
+release.lbox cat manifest.txt --fido-key backup
 vault profiles production verify --spare
 vault profiles production verify --recover
 vault profiles signing create --fido2 --with-spare

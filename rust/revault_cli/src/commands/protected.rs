@@ -90,8 +90,13 @@ fn flag(name: &'static str, help: &'static str) -> Arg {
         .help(help)
 }
 
-pub(super) fn factor_args() -> [Arg; 4] {
+pub(super) fn factor_args() -> [Arg; 5] {
     [
+        Arg::new("key-name")
+            .long("key-name")
+            .value_name("NAME")
+            .requires("fido2")
+            .help("Name the new FIDO2 key (default primary)."),
         flag("fido2", "Require a FIDO2 key with PIN and touch.").conflicts_with("passphrase"),
         flag(
             "touch-only",
@@ -110,7 +115,7 @@ pub(super) fn factor_args() -> [Arg; 4] {
     ]
 }
 
-pub(super) fn commands() -> [Command; 4] {
+pub(super) fn commands() -> [Command; 5] {
     let named = |action: &'static str, about: &'static str| {
         Command::new(action)
             .about(about)
@@ -118,9 +123,18 @@ pub(super) fn commands() -> [Command; 4] {
             .arg(Arg::new("name").required(true))
     };
     let recovery = || {
-        flag("recover", "Use the offline recovery code for this unlock.").conflicts_with("spare")
+        flag("recover", "Use the offline recovery code for this unlock.")
+            .conflicts_with_all(["spare", "fido-key"])
     };
     [
+        named("keys","List, enrol or remove named FIDO2 keys.")
+            .override_usage("lbx vault profiles <NAME> keys <COMMAND>")
+            .subcommand_required(true)
+            .disable_help_subcommand(true)
+            .subcommand(Command::new("list").visible_alias("ls").about("List enrolled keys and available hardware.").override_usage("lbx vault profiles <NAME> keys list"))
+            .subcommand(Command::new("add").about("Authorise with an existing key and register another.").override_usage("lbx vault profiles <NAME> keys add <KEY>").arg(Arg::new("key-name").required(true)))
+            .subcommand(Command::new("remove").visible_aliases(["rm","delete"]).about("Remove a key using a different enrolled key. Keep two unlock routes.").override_usage("lbx vault profiles <NAME> keys remove <KEY>").arg(Arg::new("key-name").required(true)))
+            .after_help("Examples:\n  lbx vault profiles production keys list\n  lbx vault profiles production keys add backup\n  lbx vault profiles production keys remove backup"),
         named(
             "verify",
             "Unlock and immediately lock the Profile without opening an archive.",
@@ -128,7 +142,7 @@ pub(super) fn commands() -> [Command; 4] {
         .arg(recovery()),
         named(
             "add-spare",
-            "Authorise with the primary FIDO2 key, then enrol a second key.",
+            "Enrol a key named spare. Equivalent to keys add spare.",
         ),
         named(
             "passphrase",
@@ -182,6 +196,7 @@ pub(super) fn target_first(args: &mut Vec<String>) {
                 | "rm"
                 | "delete"
                 | "rotate"
+                | "keys"
                 | "verify"
                 | "add-spare"
                 | "passphrase"
@@ -209,7 +224,7 @@ fn require_enrolment_terminal() -> CliResult<()> {
 }
 
 fn swap_key() -> CliResult<()> {
-    eprint!("Disconnect the primary key, connect a different spare key and press Enter: ");
+    eprint!("Connect the new security key and press Enter: ");
     io::stderr().flush()?;
     if io::stdin().read_line(&mut String::new())? == 0 {
         return Err(cli_error("enrolment cancelled"));
@@ -251,11 +266,19 @@ fn enrollment(name: &str, args: &ArgMatches) -> CliResult<ProfileEnrollment> {
             FidoPolicy::Pin
         };
         let mut factors = ProfileEnrollment::fido2(policy)?;
-        let (key, response) = fido::enrol(name, policy, factors.challenge(), false)?;
-        factors.add_device(key, response)?;
+        let label = args
+            .get_one::<String>("key-name")
+            .map(String::as_str)
+            .unwrap_or("primary");
+        validate_label(label)?;
+        if args.get_flag("with-spare") && label == "spare" {
+            return Err(cli_error("the second key is already named spare"));
+        }
+        let (key, response) = fido::enrol(name, policy, factors.challenge(), label, &[])?;
+        factors.add_named_device(label, key.clone(), response)?;
         if args.get_flag("with-spare") {
             swap_key()?;
-            let (key, response) = fido::enrol(name, policy, factors.challenge(), true)?;
+            let (key, response) = fido::enrol(name, policy, factors.challenge(), "spare", &[key])?;
             factors.add_device(key, response)?;
         } else {
             factors.set_recovery(recovery_code()?)?;
@@ -285,12 +308,12 @@ pub(super) fn unlock(
         .flatten()
         .copied()
         .unwrap_or(false);
-    let spare = args.get_flag("spare");
+    let selected = key_selector(args);
     if info.policy.is_some() && !recover {
-        let response = fido::unlock(name, &info, spare, operation, lockbox)?;
+        let response = fido::unlock(name, &info, selected, None, operation, lockbox)?;
         return Ok(vault.unlock_fido_profile(name, &response)?);
     }
-    if spare || (recover && !info.recovery) {
+    if selected.is_some() || (recover && !info.recovery) {
         return Err(cli_error("that unlock method is not enrolled"));
     }
     let prompt = if recover {
@@ -305,6 +328,102 @@ pub(super) fn unlock(
     Ok(vault.unlock_protected_profile(name, &secret)?)
 }
 
+fn key_selector(args: &ArgMatches) -> Option<&str> {
+    if args.get_flag("spare") {
+        Some("spare")
+    } else {
+        args.get_one::<String>("fido-key").map(String::as_str)
+    }
+}
+fn validate_label(label: &str) -> CliResult<()> {
+    revault_vault_api::validate_vault_record_name(label)?;
+    if label.len() > 64 {
+        return Err(cli_error("key names cannot exceed 64 characters"));
+    }
+    Ok(())
+}
+
+fn manage_keys(
+    vault: &VaultDirectory,
+    name: &str,
+    args: &ArgMatches,
+    alias: bool,
+) -> CliResult<()> {
+    if !vault.protected_profile_exists(name)? {
+        return Err(cli_error("key management requires a FIDO2 Profile"));
+    }
+    let info = vault.protected_profile_info(name)?;
+    let policy = info
+        .policy
+        .ok_or_else(|| cli_error("use protect --fido2 first"))?;
+    let (action, label) = if alias {
+        ("add", "spare")
+    } else {
+        let (action, sub) = args
+            .subcommand()
+            .ok_or_else(|| cli_error("missing key command"))?;
+        if action == "list" {
+            for label in &info.names {
+                println!("Enrolled key: {label}");
+            }
+            println!(
+                "Offline recovery: {}",
+                if info.recovery { "yes" } else { "no" }
+            );
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            match revault_authenticator::connected_devices() {
+                Ok(devices) => {
+                    for device in devices {
+                        println!("Connected USB device (unverified): {device}");
+                    }
+                }
+                Err(_) => eprintln!("USB device enumeration unavailable"),
+            }
+            #[cfg(windows)]
+            println!("Windows selects a connected authenticator during verification.");
+            return Ok(());
+        }
+        (
+            action,
+            sub.get_one::<String>("key-name")
+                .ok_or_else(|| cli_error("missing key name"))?
+                .as_str(),
+        )
+    };
+    validate_label(label)?;
+    let remove = action == "remove";
+    if remove {
+        if !info.names.iter().any(|n| n == label) {
+            return Err(cli_error("key is not enrolled"));
+        }
+        if info.devices.len() + usize::from(info.recovery) <= 2 {
+            return Err(cli_error("keep two unlock routes. Add a key first"));
+        }
+    } else {
+        info.check_new_key(label)?;
+        require_enrolment_terminal()?;
+    }
+    let current = fido::unlock(
+        name,
+        &info,
+        key_selector(args),
+        remove.then_some(label),
+        &format!("Authorise {action} of FIDO2 key {label}"),
+        false,
+    )?;
+    if remove {
+        vault.remove_profile_key(name, &current, label)?;
+        eprintln!("Earlier Vault backups retain the removed credential.");
+    } else {
+        vault.unlock_fido_profile(name, &current)?.lock();
+        swap_key()?;
+        let (key, response) = fido::enrol(name, policy, &info.salt, label, &info.devices)?;
+        vault.add_profile_key(name, &current, label, key, &response)?;
+    }
+    println!("Profile {name} key {label} {action} succeeded. Update your Vault backup.");
+    Ok(())
+}
+
 pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
     let name = args
         .get_one::<String>("name")
@@ -313,8 +432,10 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
     let vault = profile_vault()?;
     match action {
         "create" => {
-            if args.get_flag("spare") {
-                return Err(cli_error("use --with-spare when creating a Profile"));
+            if key_selector(args).is_some() {
+                return Err(cli_error(
+                    "use --key-name to name a new key or --with-spare to register two",
+                ));
             }
             if vault.profile_exists(name)? || vault.protected_profile_exists(name)? {
                 return Err(cli_error("Profile name already in use"));
@@ -331,8 +452,10 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
                 if !vault.private_key_exists(name)? {
                     return Err(cli_error("protect requires a key-pair Profile"));
                 }
-                if args.get_flag("recover") || args.get_flag("spare") {
-                    return Err(cli_error("no spare or recovery credential enrolled"));
+                if args.get_flag("recover") || key_selector(args).is_some() {
+                    return Err(cli_error(
+                        "no independent key or recovery credential enrolled",
+                    ));
                 }
                 if args.get_flag("vault") {
                     return Ok(());
@@ -361,10 +484,10 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
                 return Ok(());
             }
             if action == "protect" {
-                eprintln!("Replacing all current unlock methods, including spare and recovery. Old backups keep their old credentials.");
+                eprintln!("Replacing all current unlock methods, including all named keys and recovery. Old backups keep their old credentials.");
             }
             if action == "protect" && args.get_flag("fido2") {
-                eprint!("Connect only the new primary key and press Enter to enrol it: ");
+                eprint!("Connect the new key and press Enter to enrol it: ");
                 io::stderr().flush()?;
                 if !io::stdin().is_terminal() || io::stdin().read_line(&mut String::new())? == 0 {
                     return Err(cli_error("interactive enrolment required"));
@@ -373,27 +496,7 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
             vault.replace_profile_factors(old, enrollment(name, args)?)?;
         }
         "verify" => unlock(&vault, name, args, "Verify Profile only", false)?.lock(),
-        "add-spare" => {
-            if args.get_flag("spare") {
-                return Err(cli_error("authorise with the primary key"));
-            }
-            if !vault.protected_profile_exists(name)? {
-                return Err(cli_error("add-spare requires a FIDO2 Profile"));
-            }
-            let info = vault.protected_profile_info(name)?;
-            let policy = info.policy.ok_or_else(|| {
-                cli_error("add-spare requires a FIDO2 Profile. Switch with protect --fido2 first")
-            })?;
-            if info.devices.len() != 1 {
-                return Err(cli_error("a spare is already enrolled"));
-            }
-            require_enrolment_terminal()?;
-            let primary = fido::unlock(name, &info, false, "Authorise a spare key", false)?;
-            vault.unlock_fido_profile(name, &primary)?.lock();
-            swap_key()?;
-            let (key, response) = fido::enrol(name, policy, &info.salt, true)?;
-            vault.add_profile_spare(name, &primary, key, &response)?;
-        }
+        "keys" | "add-spare" => return manage_keys(&vault, name, args, action == "add-spare"),
         _ => return Err(cli_error("unknown protected Profile command")),
     }
     println!("Profile {name} — {action} succeeded");
@@ -410,6 +513,28 @@ mod tests {
             .try_get_matches_from(std::iter::once("lbx".to_owned()).chain(args))
     }
 
+    #[test]
+    fn named_keys_are_target_first() {
+        for args in [
+            "vault profiles prod keys list",
+            "vault profiles prod keys ls",
+            "vault profiles prod keys add travel",
+            "vault profiles prod keys remove travel --fido-key home",
+            "vault profiles prod create --fido2 --key-name home",
+            "vault profiles prod verify --fido-key travel",
+            "bag.lbox cat manifest --fido-key home",
+        ] {
+            parse(args).unwrap();
+        }
+        for args in [
+            "vault profiles prod keys remove",
+            "vault profiles prod keys add",
+            "vault profiles prod create --key-name home",
+            "vault profiles prod verify --spare --fido-key travel",
+        ] {
+            assert!(parse(args).is_err(), "{args}");
+        }
+    }
     #[test]
     fn target_first_and_legacy_profile_forms_agree() {
         for args in [
@@ -434,6 +559,7 @@ mod tests {
             "vault profiles prod create --password --fido2",
             "vault profiles prod protect",
             "vault profiles prod verify --recover --spare",
+            "vault profiles prod verify --recover --fido-key office",
             "vault profiles prod create --with-spare",
         ] {
             assert!(parse(args).is_err(), "{args}");

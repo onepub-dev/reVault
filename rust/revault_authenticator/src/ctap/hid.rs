@@ -104,6 +104,25 @@ impl Transport {
         }
     }
 
+    /// CTAP 2.1 authenticatorSelection. Do not send a PIN or credential
+    /// to competing devices. Cancel outstanding requests on their next keepalive.
+    pub fn select(&self, chosen: &std::sync::atomic::AtomicBool) -> Result<()> {
+        use std::sync::atomic::Ordering;
+        self.send_message(cmd::CTAPHID_CBOR, &[0x0b])?;
+        let body = self.recv_message(
+            cmd::CTAPHID_CBOR,
+            Some(&mut |_| {
+                if chosen.load(Ordering::Acquire) {
+                    let _ = self.cancel();
+                }
+            }),
+        )?;
+        if body != [0] || chosen.swap(true, Ordering::AcqRel) {
+            return Err(Error::Parse("device not selected"));
+        }
+        Ok(())
+    }
+
     /// Blink/buzz the device. Optional per spec. Devices without it return
     /// [`Error::Ctap`] with an invalid-command status.
     ///

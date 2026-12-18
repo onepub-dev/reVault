@@ -188,7 +188,8 @@ pub(crate) fn run() -> CliResult<()> {
             .is_some_and(|m| match m.subcommand() {
                 Some(("create", sub)) => sub.get_flag("fido2") || sub.get_flag("passphrase"),
                 Some((
-                    "add-spare" | "verify" | "protect" | "passphrase" | "rename" | "remove",
+                    "keys" | "add-spare" | "verify" | "protect" | "passphrase" | "rename"
+                    | "remove",
                     _,
                 )) => true,
                 _ => false,
@@ -209,7 +210,9 @@ pub(crate) fn run() -> CliResult<()> {
     };
     if !managing
         && selected.is_none()
-        && (matches.get_flag("profile-stdin") || matches.get_flag("spare"))
+        && (matches.get_flag("profile-stdin")
+            || matches.get_flag("spare")
+            || matches.contains_id("fido-key"))
     {
         return Err(cli_error("select a protected Profile with --profile NAME"));
     }
@@ -232,7 +235,10 @@ pub(crate) fn run() -> CliResult<()> {
         request = activity::Request::begin(command, &operation, Some(name), hardware)?;
         let profile = if independent {
             protected::unlock(&vault, name, &matches, &operation, true)
-        } else if matches.get_flag("profile-stdin") || matches.get_flag("spare") {
+        } else if matches.get_flag("profile-stdin")
+            || matches.get_flag("spare")
+            || matches.contains_id("fido-key")
+        {
             Err(cli_error("this Profile has no independent unlock"))
         } else {
             vault.select_key_pair(name).map_err(Into::into)

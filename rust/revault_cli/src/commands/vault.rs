@@ -137,7 +137,7 @@ fn vault_profile_matches(matches: &ArgMatches) -> CliResult<()> {
         "create" if sub.get_flag("fido2") || sub.get_flag("passphrase") => {
             super::protected::manage(command, sub)
         }
-        "verify" | "add-spare" | "protect" | "passphrase" => super::protected::manage(command, sub),
+        "keys" | "verify" | "add-spare" | "protect" | "passphrase" => super::protected::manage(command, sub),
         "list" | "ls" => list_profiles_with_format(output_format_from_matches(sub)?),
         "create" if sub.get_flag("password") => {
             let name = optional_value(sub, "name")
@@ -1557,10 +1557,10 @@ fn list_profiles_with_format(format: OutputFormat) -> CliResult<()> {
             };
             format!(
                 "{method}{}{}",
-                if info.devices.len() == 2 {
-                    ", spare"
-                } else {
-                    ""
+                match info.devices.len() {
+                    0 => String::new(),
+                    1 => ", 1 key".into(),
+                    n => format!(", {n} keys"),
                 },
                 if info.recovery { ", recovery" } else { "" }
             )

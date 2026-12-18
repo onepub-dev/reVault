@@ -268,6 +268,12 @@ fn help_is_grouped_and_commands_have_specific_help() {
     let vault_profile_create_help = String::from_utf8_lossy(&vault_profile_create_help.stdout);
     assert!(vault_profile_create_help.contains("Create an ordinary Profile"));
     assert!(vault_profile_create_help.contains("lbx vault profiles production create --fido2"));
+    assert!(vault_profile_create_help.contains("lbx vault profiles production keys add backup"));
+    let keys = run_output(bin, &["vault", "profiles", "production", "keys", "--help"]);
+    assert_success(&keys);
+    let keys = String::from_utf8_lossy(&keys.stdout);
+    assert!(keys.contains("lbx vault profiles production keys remove backup"));
+    assert!(keys.contains("--fido-key"));
     assert!(!vault_profile_create_help.contains("creates the `default` profile"));
     assert!(vault_profile_create_help.contains("lbx vault profiles laptop export ./laptop.pub"));
 

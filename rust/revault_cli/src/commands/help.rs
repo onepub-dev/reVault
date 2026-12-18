@@ -47,8 +47,12 @@ pub(crate) fn command(verbose: bool) -> Command {
                 .help("Read protected Profile passphrases from a dedicated input pipe."),
         )
         .arg(
+            Arg::new("fido-key").long("fido-key").global(true).value_name("NAME").conflicts_with("spare")
+                .help("Restrict this unlock to one enrolled key. Otherwise any enrolled key can be used."),
+        )
+        .arg(
             Arg::new("spare").long("spare").global(true).action(ArgAction::SetTrue)
-                .help("Use the enrolled spare FIDO2 key for this unlock."),
+                .help("Use the key named spare (equivalent to --fido-key spare)."),
         )
         .arg(
             Arg::new("key")
@@ -376,7 +380,8 @@ Usage: lockbox [LOCKBOX] <command> [arguments]
 Global options:
     --verbose        Show detailed command forms and advanced options.
     --profile NAME  Select a key-pair Profile for one command.
-    --spare          Use the enrolled spare FIDO2 key.
+    --fido-key NAME  Use one named FIDO2 key. Defaults to any enrolled key.
+    --spare          Shortcut for --fido-key spare.
 -h, --help           Print this usage information.
 -V, --version        Print version information.
 
@@ -2110,7 +2115,7 @@ fn vault_profile_command(verbose: bool) -> Command {
                 .args(super::protected::factor_args())
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lbx vault profiles create\n  lbx vault profiles laptop create\n  lbx vault profiles laptop export ./laptop.pub\n  lbx vault profiles production create --fido2\n  lbx vault profiles production add-spare",
+                    "Examples:\n  lbx vault profiles create\n  lbx vault profiles laptop create\n  lbx vault profiles laptop export ./laptop.pub\n  lbx vault profiles production create --fido2\n  lbx vault profiles production keys add backup\n  lbx vault profiles production keys list",
                     "Context:\n  Profiles create generates a new profile in your vault. Use --password with an explicit name to store a generated 256-bit password. With no name, reVault creates the `default` profile. For a named Profile, use `lbx vault profiles laptop publish` or `lbx vault profiles laptop export ./laptop.pub`.",
                 ))
                 .arg(
@@ -2641,6 +2646,10 @@ mod migration_inventory_tests {
         for path in paths {
             let mut args = vec!["lockbox".to_string()];
             args.extend(path[..path.len() - 1].iter().cloned());
+            // The keys group requires a Profile name in the normalised parser input.
+            if path == ["vault", "profiles", "keys", "list"] {
+                args.push("production".to_string());
+            }
             args.push("ls".to_string());
             let matches = command(false).try_get_matches_from(&args).unwrap();
             let mut matches = &matches;

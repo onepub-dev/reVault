@@ -32,6 +32,8 @@ mod platform;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use cose::CredentialPublicKey;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use platform::connected_devices;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
@@ -63,14 +65,49 @@ fn check_auth_data(data: &[u8], verified: bool) -> Result<()> {
 }
 
 pub fn enrol(policy: Verification<'_>, salt: &[u8; 32]) -> Result<(Credential, Output)> {
-    let (id, key) = platform::register(policy)?;
-    let credential = Credential {
-        id: STANDARD.encode(id),
-        public_key: STANDARD.encode(key.as_cose_bytes()),
-    };
-    // Prove possession and extension support before persisting anything.
-    let output = unlock(policy, salt, &credential)?;
-    Ok((credential, output))
+    enrol_excluding(policy, salt, &[])
+}
+
+/// Exclude all credentials already registered for this Profile.
+pub fn enrol_excluding(
+    policy: Verification<'_>,
+    salt: &[u8; 32],
+    existing: &[Credential],
+) -> Result<(Credential, Output)> {
+    let ids = existing
+        .iter()
+        .map(|c| decode(&c.id))
+        .collect::<Result<Vec<_>>>()?;
+    let (id, key, output) = platform::enrol(policy, salt, &ids)?;
+    Ok((
+        Credential {
+            id: STANDARD.encode(id),
+            public_key: STANDARD.encode(key.as_cose_bytes()),
+        },
+        output,
+    ))
+}
+
+fn decode(text: &str) -> Result<Vec<u8>> {
+    if text.is_empty() || text.len() > 2048 {
+        return Err(Error::Parse("invalid FIDO2 credential length"));
+    }
+    STANDARD
+        .decode(text)
+        .map_err(|_| Error::Parse("invalid FIDO2 credential"))
+}
+
+type Allowed = (Vec<u8>, CredentialPublicKey);
+
+fn selected_index(ids: &[&[u8]], returned: Option<&[u8]>) -> Result<usize> {
+    match returned {
+        None if ids.len() == 1 => Ok(0),
+        Some(id) => ids
+            .iter()
+            .position(|i| *i == id)
+            .ok_or(Error::Parse("unexpected FIDO2 credential")),
+        _ => Err(Error::Parse("missing FIDO2 credential ID")),
+    }
 }
 
 pub fn unlock(
@@ -78,22 +115,44 @@ pub fn unlock(
     salt: &[u8; 32],
     credential: &Credential,
 ) -> Result<Output> {
-    let decode = |text: &str| {
-        if text.is_empty() || text.len() > 2048 {
-            return Err(Error::Parse("invalid FIDO2 credential length"));
+    unlock_any(policy, salt, std::slice::from_ref(credential))
+}
+
+/// Only the enrolled public key matching the returned ID may verify the assertion.
+pub fn unlock_any(
+    policy: Verification<'_>,
+    salt: &[u8; 32],
+    credentials: &[Credential],
+) -> Result<Output> {
+    if credentials.is_empty() {
+        return Err(Error::Parse("no eligible FIDO2 key"));
+    }
+    let mut allowed: Vec<Allowed> = Vec::new();
+    for c in credentials {
+        let id = decode(&c.id)?;
+        if allowed.iter().any(|(other, _)| other == &id) {
+            return Err(Error::Parse("duplicate FIDO2 credential"));
         }
-        STANDARD
-            .decode(text)
-            .map_err(|_| Error::Parse("invalid FIDO2 credential"))
-    };
-    let id = decode(&credential.id)?;
-    let key = CredentialPublicKey::from_cose_bytes(decode(&credential.public_key)?)?;
-    platform::assert_key(policy, salt, &id, &key)
+        allowed.push((
+            id,
+            CredentialPublicKey::from_cose_bytes(decode(&c.public_key)?)?,
+        ));
+    }
+    platform::assert_key(policy, salt, &allowed)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn selects_only_an_enrolled_credential() {
+        let ids: &[&[u8]] = &[b"first", b"second", b"third"];
+        assert_eq!(selected_index(ids, Some(b"third")).unwrap(), 2);
+        assert!(selected_index(ids, None).is_err());
+        assert!(selected_index(ids, Some(b"unknown")).is_err());
+        assert_eq!(selected_index(&ids[..1], None).unwrap(), 0);
+        assert!(selected_index(&[], None).is_err());
+    }
     #[test]
     fn reject_replayed_or_modified_assertions() {
         use ciborium::Value;

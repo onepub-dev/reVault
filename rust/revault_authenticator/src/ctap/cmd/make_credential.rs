@@ -176,6 +176,19 @@ pub fn call(
         ),
     ];
 
+    if !opts.exclude.is_empty() {
+        let entries = opts
+            .exclude
+            .iter()
+            .map(|id| {
+                Value::Map(vec![
+                    (Value::Text("id".into()), Value::Bytes(id.clone())),
+                    (Value::Text("type".into()), Value::Text("public-key".into())),
+                ])
+            })
+            .collect();
+        request.insert(4, (Value::Integer(5.into()), Value::Array(entries)));
+    }
     if let Some(auth) = pin_auth {
         request.push((Value::Integer(8.into()), Value::Bytes(auth.to_vec())));
         request.push((

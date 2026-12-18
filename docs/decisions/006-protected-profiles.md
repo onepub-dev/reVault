@@ -82,8 +82,11 @@ or displaying the intended destination. Do not advertise transaction approval.
 
 Each credential wraps the same inner content key in its own slot. One-key
 setup generates a separate 256-bit offline recovery code. Two-key setup can
-use only the devices. Adding a spare authenticates the primary first and
-preserves the existing recovery slot. Require the user to swap physical keys.
+use only the devices. Adding a named key authenticates an existing credential first.
+Bind the names and encrypted slot IDs to the signed inner record. Preserve
+the recovery slot and require a different key to authorise removal. Keep
+at least two unlock routes. Use credential exclusion during enrolment and
+verify the returned assertion with the matching enrolled public key.
 Distinct credential IDs cannot prove the devices are physically different.
 After replacing a lost key, retest access and make a fresh Vault backup.
 Old backups still accept the old factors. No reset can recover a Profile

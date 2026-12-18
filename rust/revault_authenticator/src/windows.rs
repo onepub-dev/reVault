@@ -47,7 +47,28 @@ unsafe fn bytes(ptr: *mut u8, len: u32) -> Result<Vec<u8>> {
     Ok(unsafe { std::slice::from_raw_parts(ptr, len as usize) }.to_vec())
 }
 
-pub(super) fn register(policy: Verification<'_>) -> Result<(Vec<u8>, CredentialPublicKey)> {
+fn descriptors<'a>(ids: impl Iterator<Item = &'a [u8]>) -> Vec<WEBAUTHN_CREDENTIAL> {
+    ids.map(|id| WEBAUTHN_CREDENTIAL {
+        dwVersion: 1,
+        cbId: id.len() as u32,
+        pbId: id.as_ptr().cast_mut(),
+        pwszCredentialType: w!("public-key"),
+    })
+    .collect()
+}
+pub(super) fn enrol(
+    policy: Verification<'_>,
+    salt: &[u8; 32],
+    existing: &[Vec<u8>],
+) -> Result<(Vec<u8>, CredentialPublicKey, Output)> {
+    let pair = register(policy, existing)?;
+    let output = assert_key(policy, salt, std::slice::from_ref(&pair))?;
+    Ok((pair.0, pair.1, output))
+}
+fn register(
+    policy: Verification<'_>,
+    existing: &[Vec<u8>],
+) -> Result<(Vec<u8>, CredentialPublicKey)> {
     let mut json = client(policy, "create")?;
     let mut user_id = rand::random::<[u8; 32]>();
     let rp = WEBAUTHN_RP_ENTITY_INFORMATION {
@@ -82,7 +103,16 @@ pub(super) fn register(policy: Verification<'_>) -> Result<(Vec<u8>, CredentialP
         cbExtension: size_of_val(&protect) as u32,
         pvExtension: from_mut(&mut protect).cast(),
     };
+    let mut excluded = descriptors(existing.iter().map(Vec::as_slice));
     let opts = WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS {
+        CredentialList: if excluded.is_empty() {
+            Default::default()
+        } else {
+            WEBAUTHN_CREDENTIALS {
+                cCredentials: excluded.len() as u32,
+                pCredentials: excluded.as_mut_ptr(),
+            }
+        },
         dwVersion: 6,
         dwTimeoutMilliseconds: 60000,
         bEnablePrf: 1,
@@ -130,16 +160,11 @@ pub(super) fn register(policy: Verification<'_>) -> Result<(Vec<u8>, CredentialP
 pub(super) fn assert_key(
     policy: Verification<'_>,
     salt: &[u8; 32],
-    id: &[u8],
-    key: &CredentialPublicKey,
+    allowed: &[Allowed],
 ) -> Result<Output> {
     let mut json = client(policy, "get")?;
-    let mut cred = WEBAUTHN_CREDENTIAL {
-        dwVersion: 1,
-        cbId: id.len() as u32,
-        pbId: id.as_ptr().cast_mut(),
-        pwszCredentialType: w!("public-key"),
-    };
+    let ids: Vec<_> = allowed.iter().map(|(id, _)| id.as_slice()).collect();
+    let mut creds = descriptors(ids.iter().copied());
     let mut input = WEBAUTHN_HMAC_SECRET_SALT {
         cbFirst: 32,
         pbFirst: salt.as_ptr().cast_mut(),
@@ -153,8 +178,8 @@ pub(super) fn assert_key(
         dwVersion: 6,
         dwTimeoutMilliseconds: 60000,
         CredentialList: WEBAUTHN_CREDENTIALS {
-            cCredentials: 1,
-            pCredentials: &mut cred,
+            cCredentials: creds.len() as u32,
+            pCredentials: creds.as_mut_ptr(),
         },
         dwAuthenticatorAttachment: WEBAUTHN_AUTHENTICATOR_ATTACHMENT_CROSS_PLATFORM,
         dwUserVerificationRequirement: WEBAUTHN_USER_VERIFICATION_REQUIREMENT_REQUIRED,
@@ -179,11 +204,11 @@ pub(super) fn assert_key(
             ));
         }
         let output = (|| {
-            if (*result).dwVersion < 3
-                || bytes((*result).Credential.pbId, (*result).Credential.cbId)? != id
-            {
+            if (*result).dwVersion < 3 {
                 return Err(Error::Parse("unexpected WebAuthn credential"));
             }
+            let id = bytes((*result).Credential.pbId, (*result).Credential.cbId)?;
+            let key = &allowed[selected_index(&ids, Some(&id))?].1;
             let mut signed = bytes((*result).pbAuthenticatorData, (*result).cbAuthenticatorData)?;
             check_auth_data(&signed, true)?;
             signed.extend_from_slice(&Sha256::digest(&json));
