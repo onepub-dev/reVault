@@ -1,0 +1,552 @@
+use std::io::{self, IsTerminal, Write};
+
+use revault_lockbox_api::{Error, SecretString, SecretVec, VariableName, VariableSensitivity};
+use zeroize::Zeroizing;
+
+use super::context::{open_existing, Access, CliResult};
+use super::variables::is_hidden_variable;
+
+const LIMIT: usize = 1024 * 1024;
+const ENTER_SCREEN: &[u8] = b"\x1b[?1049h\x1b[?2004h\x1b[?25l";
+const CLEAR: &[u8] = b"\x1b[2J\x1b[H";
+const LEAVE_SCREEN: &[u8] = b"\x1b[?25h\x1b[?2004l\x1b[?1049l";
+
+#[cfg_attr(unix, path = "variable_editor/unix.rs")]
+#[cfg_attr(windows, path = "variable_editor/windows.rs")]
+mod terminal;
+use terminal::{dimensions, read_byte, Out, Terminal};
+
+fn byte() -> io::Result<u8> {
+    read_byte(None)?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "terminal disconnected"))
+}
+
+#[derive(PartialEq, Eq)]
+enum Key {
+    Byte(u8),
+    Esc,
+    Up,
+    Down,
+    Left,
+    Right,
+    Home,
+    End,
+    Del,
+    Paste,
+    Ignore,
+}
+
+fn key() -> io::Result<Key> {
+    let b = byte()?;
+    if b != 27 {
+        return Ok(Key::Byte(b));
+    }
+    let timeout = Some(std::time::Duration::from_millis(100));
+    let Some(prefix) = read_byte(timeout)? else {
+        return Ok(Key::Esc);
+    };
+    if !matches!(prefix, b'[' | b'O') {
+        return Ok(Key::Ignore);
+    }
+    let mut seq = Zeroizing::new([0; 12]);
+    for n in 0..seq.len() {
+        // Escape bytes are terminal control framing, never accepted as value input.
+        let Some(next) = read_byte(timeout)? else {
+            return Ok(Key::Ignore);
+        };
+        seq[n] = next;
+        if (b'@'..=b'~').contains(&seq[n]) {
+            return Ok(match &seq[..=n] {
+                b"A" => Key::Up,
+                b"B" => Key::Down,
+                b"C" => Key::Right,
+                b"D" => Key::Left,
+                b"H" | b"1~" | b"7~" => Key::Home,
+                b"F" | b"4~" | b"8~" => Key::End,
+                b"3~" => Key::Del,
+                b"200~" => Key::Paste,
+                _ => Key::Ignore,
+            });
+        }
+    }
+    Ok(Key::Ignore)
+}
+
+// Consume the entire bracketed paste, even when it is invalid or too large.
+// Accumulate text in locked storage rather than an event-library String.
+fn paste() -> CliResult<Option<SecretVec>> {
+    const END: &[u8] = b"\x1b[201~";
+    let mut result = SecretVec::new();
+    let mut prefix = 0;
+    let mut rejected = false;
+    loop {
+        let b = byte()?;
+        if b == END[prefix] {
+            prefix += 1;
+            if prefix == END.len() {
+                break;
+            }
+            continue;
+        }
+        if prefix != 0 {
+            rejected = true;
+        }
+        prefix = usize::from(b == END[0]);
+        if prefix != 0 {
+            continue;
+        }
+        if !matches!(b, b'\t' | b'\r' | b'\n' | 32..=126 | 128..=255) || result.len() == LIMIT {
+            rejected = true;
+        }
+        if !rejected {
+            result.try_push(b)?;
+        }
+    }
+    let valid = result.with_bytes(|b| {
+        std::str::from_utf8(b).is_ok_and(|s| {
+            s.chars()
+                .all(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t'))
+        })
+    })?;
+    Ok((!rejected && valid).then_some(result))
+}
+
+struct Draft {
+    bytes: SecretVec,
+    cursor: usize,
+    dirty: bool,
+}
+
+impl Draft {
+    fn new(bytes: SecretVec) -> Self {
+        Self {
+            bytes,
+            cursor: 0,
+            dirty: false,
+        }
+    }
+
+    fn insert(&mut self, input: &SecretVec) -> CliResult<bool> {
+        if input.is_empty() {
+            return Ok(true);
+        }
+        if self.bytes.len() + input.len() > LIMIT {
+            return Ok(false);
+        }
+        let mut next = self.bytes.try_clone_range(0, self.cursor)?;
+        next.try_extend_from_secure(input)?;
+        next.try_extend_secure_range(&self.bytes, self.cursor, self.bytes.len() - self.cursor)?;
+        self.bytes = next;
+        self.cursor += input.len();
+        self.dirty = true;
+        Ok(true)
+    }
+
+    fn insert_bytes(&mut self, input: &[u8]) -> CliResult<bool> {
+        let len = self.bytes.len();
+        if len + input.len() > LIMIT {
+            return Ok(false);
+        }
+        self.bytes.resize_zeroed(len + input.len())?;
+        self.bytes.with_mut_bytes(|buf| {
+            buf.copy_within(self.cursor..len, self.cursor + input.len());
+            buf[self.cursor..self.cursor + input.len()].copy_from_slice(input);
+        })?;
+        self.cursor += input.len();
+        self.dirty = true;
+        Ok(true)
+    }
+
+    fn delete(&mut self, start: usize, end: usize) -> CliResult<()> {
+        if start == end {
+            return Ok(());
+        }
+        let len = self.bytes.len();
+        self.bytes
+            .with_mut_bytes(|buf| buf.copy_within(end..len, start))?;
+        self.bytes.truncate(len - (end - start))?;
+        self.cursor = start;
+        self.dirty = true;
+        Ok(())
+    }
+
+    fn apply(&mut self, k: Key) -> CliResult<bool> {
+        use Key::*;
+        let p = self.cursor;
+        let (prev, next, start, end, up, down) = self.bytes.with_bytes(|bytes| {
+            let s = std::str::from_utf8(bytes).expect("draft only accepts UTF-8");
+            let start = s[..p].rfind('\n').map_or(0, |i| i + 1);
+            let end = s[p..].find('\n').map_or(s.len(), |i| i + p);
+            let col = s[start..p].chars().count();
+            let at = |a: usize, b: usize| s[a..b].char_indices().nth(col).map_or(b, |(i, _)| a + i);
+            let up = if start == 0 {
+                p
+            } else {
+                let e = start - 1;
+                at(s[..e].rfind('\n').map_or(0, |i| i + 1), e)
+            };
+            let down = if end == s.len() {
+                p
+            } else {
+                let a = end + 1;
+                at(a, s[a..].find('\n').map_or(s.len(), |i| i + a))
+            };
+            (
+                s[..p].char_indices().next_back().map_or(0, |(i, _)| i),
+                p + s[p..].chars().next().map_or(0, char::len_utf8),
+                start,
+                end,
+                up,
+                down,
+            )
+        })?;
+        match k {
+            Left => self.cursor = prev,
+            Right => self.cursor = next,
+            Home => self.cursor = start,
+            End => self.cursor = end,
+            Up => self.cursor = up,
+            Down => self.cursor = down,
+            Byte(8 | 127) => self.delete(prev, p)?,
+            Del => self.delete(p, next)?,
+            Byte(21) => self.delete(0, self.bytes.len())?,
+            Paste => {
+                return match paste()? {
+                    Some(v) => self.insert(&v),
+                    None => Ok(false),
+                }
+            }
+            Byte(b @ (9 | 10 | 13 | 32..=126 | 194..=244)) => {
+                let mut bytes = Zeroizing::new([0u8; 4]);
+                bytes[0] = if b == 13 { 10 } else { b };
+                let n = match b {
+                    194..=223 => 2,
+                    224..=239 => 3,
+                    240..=244 => 4,
+                    _ => 1,
+                };
+                for slot in &mut bytes[1..n] {
+                    *slot = byte()?;
+                }
+                let data = &bytes[..n];
+                if std::str::from_utf8(data).is_ok_and(|s| {
+                    s.chars()
+                        .all(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+                }) {
+                    return self.insert_bytes(data);
+                }
+                return Ok(false);
+            }
+            _ => {}
+        }
+        Ok(true)
+    }
+}
+
+fn usable_dimensions(columns: usize, rows: usize) -> (usize, usize) {
+    (
+        columns.saturating_sub(8).max(12),
+        rows.saturating_sub(6).max(2),
+    )
+}
+
+fn render(draft: &Draft) -> CliResult<()> {
+    let (width, height) = dimensions();
+    draft.bytes.with_bytes(|b| -> io::Result<()> {
+        let s = std::str::from_utf8(b).expect("valid draft");
+        // Wrap for display only. Byte ranges continue to point into locked storage.
+        let mut visual_row = 0usize;
+        let mut col = 0;
+        for c in s[..draft.cursor].chars() {
+            if c == '\n' {
+                visual_row += 1;
+                col = 0;
+            } else {
+                if col == width {
+                    visual_row += 1;
+                    col = 0;
+                }
+                col += 1;
+            }
+        }
+        if col == width {
+            visual_row += 1;
+        }
+        let top = visual_row.saturating_sub(height - 1);
+        let mut row = 0;
+        let mut col = 0;
+        for (i, c) in s.char_indices().chain(std::iter::once((s.len(), ' '))) {
+            if col == width && c != '\n' {
+                if row >= top && row < top + height {
+                    Out.write_all(b"\r\n")?;
+                }
+                row += 1;
+                col = 0;
+            }
+            if c == '\n' {
+                if row >= top && row < top + height {
+                    if i == draft.cursor && col < width {
+                        Out.write_all(b"\x1b[7m \x1b[0m")?;
+                    }
+                    Out.write_all(b"\r\n")?;
+                }
+                row += 1;
+                col = 0;
+                continue;
+            }
+            if row >= top + height {
+                break;
+            }
+            if row >= top {
+                if i == draft.cursor {
+                    Out.write_all(b"\x1b[7m")?;
+                }
+                if i == s.len() || c.is_control() {
+                    Out.write_all(b" ")?;
+                } else {
+                    Out.write_all(&b[i..i + c.len_utf8()])?;
+                }
+                if i == draft.cursor {
+                    Out.write_all(b"\x1b[0m")?;
+                }
+            }
+            col += 1;
+        }
+        Ok(())
+    })??;
+    Ok(())
+}
+
+fn edit(
+    name: &VariableName,
+    bytes: SecretVec,
+    secret: bool,
+    new: bool,
+) -> CliResult<Option<SecretString>> {
+    let mut draft = Draft::new(bytes);
+    let mut invalid = false;
+    loop {
+        Out.write_all(CLEAR)?;
+        write!(Out, "{name}{}\r\nCtrl+S Stage | Esc Cancel | Ctrl+U Clear | Arrows Move | Home/End\r\n{}\r\n",
+            if secret {" [SECRET VISIBLE]"} else {""},
+            if invalid {"Input rejected: invalid text or value too large."} else {""})?;
+        render(&draft)?;
+        match key()? {
+            Key::Esc | Key::Byte(3 | 17) => return Ok(None),
+            Key::Byte(19) => {
+                return Ok((draft.dirty || new).then(|| SecretString::from_secure_vec(draft.bytes)))
+            }
+            k => invalid = !draft.apply(k)?,
+        }
+    }
+}
+
+fn confirmed() -> CliResult<bool> {
+    match key()? {
+        Key::Paste => {
+            let _ = paste()?;
+            Ok(false)
+        }
+        k => Ok(k == Key::Byte(b'y')),
+    }
+}
+
+fn ask_name() -> CliResult<Option<VariableName>> {
+    let mut name = String::new();
+    loop {
+        Out.write_all(CLEAR)?;
+        write!(
+            Out,
+            "New variable path | Enter Continue | Esc Cancel\r\n{name}"
+        )?;
+        match key()? {
+            Key::Esc | Key::Byte(3 | 17) => return Ok(None),
+            Key::Byte(13 | 10) => return Ok(Some(VariableName::new(name)?)),
+            Key::Byte(8 | 127) => {
+                name.pop();
+            }
+            Key::Byte(b @ (b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' | b'/'))
+                if name.len() < 256 =>
+            {
+                name.push(char::from(b))
+            }
+            Key::Paste => {
+                let _ = paste()?;
+            }
+            _ => {}
+        }
+    }
+}
+
+pub(super) fn run(path: &str, access: &Access) -> CliResult<()> {
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        return Err(Error::InvalidOperation(
+            "variables edit requires an interactive terminal".into(),
+        )
+        .into());
+    }
+    // Unlock, when necessary, before changing terminal modes.
+    let mut lb = open_existing(path, access)?;
+    let _tty = Terminal::open()?;
+    let mut row = 0usize;
+    let mut dirty = false;
+    let mut notice = "";
+    loop {
+        let rows: Vec<_> = lb
+            .list_variables()?
+            .into_iter()
+            .filter(|(n, _)| !is_hidden_variable(n))
+            .collect();
+        row = row.min(rows.len().saturating_sub(1));
+        Out.write_all(CLEAR)?;
+        write!(Out,"Lockbox variables\r\nArrows Select | Enter Edit | A Add | S Add secret | N Rename | D Remove\r\nCtrl+S Save all | Q Quit\r\nOpening a secret shows its value in this terminal.\r\n{notice}\r\n")?;
+        notice = "";
+        let (width, height) = dimensions();
+        for (i, (name, sensitivity)) in rows
+            .iter()
+            .enumerate()
+            .skip(row.saturating_sub(height - 1))
+            .take(height)
+        {
+            let n = name.as_str();
+            let cut = n.len().min(width.saturating_sub(12));
+            write!(
+                Out,
+                "{} {}{} {}\r\n",
+                if i == row { ">" } else { " " },
+                &n[..cut],
+                if cut < n.len() { "..." } else { "" },
+                if *sensitivity == VariableSensitivity::Secret {
+                    "********"
+                } else {
+                    "[value]"
+                }
+            )?;
+        }
+        if rows.is_empty() {
+            Out.write_all(b"(no variables)\r\n")?;
+        }
+        match key()? {
+            Key::Up => row = row.saturating_sub(1),
+            Key::Down => row = (row + 1).min(rows.len().saturating_sub(1)),
+            Key::Byte(13 | 10) if !rows.is_empty() => {
+                let (name, sensitivity) = &rows[row];
+                let secret = *sensitivity == VariableSensitivity::Secret;
+                let value = if secret {
+                    let mut bytes = SecretVec::new();
+                    lb.with_secret_variable(name, |s| s.append_to_secure_vec(&mut bytes))?
+                        .ok_or_else(|| Error::NotFound(name.to_string()))??;
+                    bytes
+                } else {
+                    let value = lb
+                        .get_variable(name)?
+                        .ok_or_else(|| Error::NotFound(name.to_string()))?;
+                    SecretVec::try_from_slice(value.as_bytes())?
+                };
+                if let Some(value) = edit(name, value, secret, false)? {
+                    if secret {
+                        lb.set_secret_variable(name, &value)?;
+                    } else {
+                        lb.set_variable(name, &value.with_str(str::to_owned)?)?;
+                    }
+                    dirty = true;
+                    notice = "Value staged.";
+                }
+            }
+            Key::Byte(b @ (b'a' | b's')) => {
+                let name = match ask_name() {
+                    Ok(Some(n)) => n,
+                    Ok(None) => continue,
+                    Err(e) if e.downcast_ref::<Error>().is_some() => {
+                        notice = "Invalid variable path.";
+                        continue;
+                    }
+                    Err(e) => return Err(e),
+                };
+                if is_hidden_variable(&name) || lb.variable_sensitivity(&name)?.is_some() {
+                    notice = "Use a new, non-hidden variable path.";
+                    continue;
+                }
+                let secret = b == b's';
+                if let Some(value) = edit(&name, SecretVec::new(), secret, true)? {
+                    if secret {
+                        lb.set_secret_variable(&name, &value)?;
+                    } else {
+                        lb.set_variable(&name, &value.with_str(str::to_owned)?)?;
+                    }
+                    dirty = true;
+                    notice = "Variable staged.";
+                }
+            }
+            Key::Byte(b'n') if !rows.is_empty() => {
+                let new = match ask_name() {
+                    Ok(Some(n)) => n,
+                    Ok(None) => continue,
+                    Err(e) if e.downcast_ref::<Error>().is_some() => {
+                        notice = "Invalid variable path.";
+                        continue;
+                    }
+                    Err(e) => return Err(e),
+                };
+                let old = &rows[row].0;
+                if &new == old {
+                    continue;
+                }
+                if is_hidden_variable(&new) || lb.variable_sensitivity(&new)?.is_some() {
+                    notice = "Use a new, non-hidden variable path.";
+                    continue;
+                }
+                match lb.move_variables(&[(old.clone(), new)]) {
+                    Ok(()) => {
+                        dirty = true;
+                        notice = "Rename staged.";
+                    }
+                    Err(Error::InvalidPath(_) | Error::InvalidInput(_)) => {
+                        notice = "That path conflicts with another variable."
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            Key::Byte(b'd') if !rows.is_empty() => {
+                write!(Out, "\r\nStage removal of {}? [y/N]", rows[row].0)?;
+                if confirmed()? {
+                    lb.delete_variable(&rows[row].0)?;
+                    dirty = true;
+                    notice = "Removal staged.";
+                }
+            }
+            Key::Byte(19) if dirty => {
+                Out.write_all(b"\r\nSave all staged changes? [y/N]")?;
+                if confirmed()? {
+                    Out.write_all(CLEAR)?;
+                    match lb.commit() {
+                        Ok(())=>{}
+                        Err(error @ Error::RecoveryRequired { .. }) => return Err(io::Error::other(format!(
+                            "Changes were published, but cleanup needs recovery. Reopen the lockbox before further edits: {error}"
+                        )).into()),
+                        Err(error) => return Err(io::Error::other(format!(
+                            "Could not confirm a clean save: {error}. Reopen the lockbox and check its state before retrying."
+                        )).into()),
+                    }
+                    dirty = false;
+                    notice = "Changes saved.";
+                }
+            }
+            Key::Byte(19) => notice = "No changes to save.",
+            Key::Esc | Key::Byte(3 | 17 | b'q') => {
+                if dirty {
+                    Out.write_all(b"\r\nDiscard staged changes and quit? [y/N]")?;
+                    if !confirmed()? {
+                        continue;
+                    }
+                    lb.abort()?;
+                }
+                return Ok(());
+            }
+            Key::Paste => {
+                let _ = paste()?;
+            }
+            _ => {}
+        }
+    }
+}

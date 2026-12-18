@@ -18,6 +18,15 @@ pub(crate) fn run_matches(matches: &ArgMatches, access: &Access) -> CliResult<()
         .subcommand()
         .ok_or_else(|| Error::InvalidInput("missing variables command".to_string()))?;
     match subcommand {
+        "edit" => {
+            #[cfg(any(unix, windows))]
+            super::variable_editor::run(&default_lockbox_for_command()?, access)?;
+            #[cfg(not(any(unix, windows)))]
+            return Err(Error::InvalidOperation(
+                "variables edit requires a supported interactive terminal".into(),
+            )
+            .into());
+        }
         "description" => {
             super::item_descriptions::run(sub, access, super::item_descriptions::Target::Variable)?
         }

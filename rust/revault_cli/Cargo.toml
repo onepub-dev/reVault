@@ -97,6 +97,7 @@ libc = "0.2"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_System_Console",
+    "Win32_System_Threading",
 ] }
 
 [dev-dependencies]
@@ -113,3 +114,6 @@ revault_lockbox_api_v1 = { package = "revault_archive_v1_legacy_reader", path = 
 revault_lockbox_api_vault_v1 = { package = "revault_archive_v1_initial_reader", path = "../revault_archive_v1_initial_reader" }
 revault_vault_api_container_v1 = { package = "revault_vault_v2_container_v1_reader", path = "../revault_vault_v2_container_v1_reader" }
 revault_lockbox_api_container_v1 = { package = "revault_archive_v1_reader", path = "../revault_archive_v1_reader" }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Security"] }
