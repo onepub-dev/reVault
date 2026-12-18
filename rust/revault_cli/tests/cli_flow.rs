@@ -596,13 +596,24 @@ fn move_lockbox_file_attempt_points_to_vault_command() {
 #[test]
 fn command_first_lockbox_is_rejected_for_lockbox_scoped_commands() {
     let bin = env!("CARGO_BIN_EXE_lockbox");
+    // A user's active Lockbox would make positional paths valid item selectors.
+    let home = tempfile::tempdir().unwrap();
     for args in [
         vec!["open", "test.lbox"],
         vec!["list", "test.lbox"],
         vec!["variable", "get", "test.lbox", "API_KEY"],
         vec!["form", "show", "test.lbox", "/login"],
     ] {
-        let output = Command::new(bin).args(&args).test_output().unwrap();
+        let output = Command::new(bin)
+            .args(&args)
+            .current_dir(home.path())
+            .env("HOME", home.path())
+            .env("XDG_CONFIG_HOME", home.path().join("config"))
+            .env("XDG_DATA_HOME", home.path().join("data"))
+            .env("LOCKBOX_VAULT_DIR", home.path().join("vault"))
+            .env("LOCKBOX_SESSION_AGENT_DIR", home.path().join("agent"))
+            .test_output()
+            .unwrap();
         assert!(
             !output.status.success(),
             "legacy command ordering unexpectedly succeeded: {args:?}"

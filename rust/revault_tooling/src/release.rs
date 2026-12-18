@@ -767,6 +767,7 @@ fn stage_ecosystems(args: StageEcosystems) -> Result {
 }
 
 pub(crate) const RUST_BINDING_SOURCE_PACKAGES: &[&str] = &[
+    "revault_authenticator",
     "revault_secure_memory",
     "revault_lockbox_api",
     "revault_publish_protocol",
