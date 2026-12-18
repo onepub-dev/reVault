@@ -7706,15 +7706,21 @@ fn vault_profile_public_export_and_backup_restore_are_accepted_by_cli() {
         let export = String::from_utf8_lossy(&export.stdout);
         assert!(export.contains("profile=default"));
         assert!(export.contains("public_key_fingerprint="));
+        use sha2::Digest;
+        let bytes = fs::read(&path).unwrap();
+        let expected_hash = encode_hex(&sha2::Sha256::digest(&bytes));
+        assert!(export
+            .lines()
+            .any(|line| line == format!("file_sha256={expected_hash}")));
 
-        let text = String::from_utf8_lossy(&fs::read(&path).unwrap()).to_string();
+        let text = String::from_utf8_lossy(&bytes).to_string();
         if !expected.is_empty() {
             assert!(text.contains(expected), "{name} public export: {text}");
         }
         let contact_key = import_public_key(&fs::read(&path).unwrap()).unwrap();
         let contact_fingerprint = encode_hex(&public_key_fingerprint(&contact_key));
 
-        run_in(
+        let imported = run_output_in(
             bin,
             &[
                 "vault",
@@ -7730,6 +7736,10 @@ fn vault_profile_public_export_and_backup_restore_are_accepted_by_cli() {
             &vault_root,
             &agent_root,
         );
+        assert_success(&imported);
+        assert!(String::from_utf8_lossy(&imported.stdout)
+            .lines()
+            .any(|line| line == format!("file_sha256={expected_hash}")));
     }
 
     let backup = dir.join("default.profile-backup");

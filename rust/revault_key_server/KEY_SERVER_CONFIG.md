@@ -14,16 +14,22 @@ Use a build of both tools that includes `variables generate` and `vault init --m
 
 ### Provision the server
 
-On the server, use the absolute path to the trusted `lbx` executable. The following commands create a dedicated Vault, including the `default` Profile, and export only the public key. Use a fresh Vault directory.
+Use a trusted, system-installed `lbx` on the server. Check that `lbx vault profiles default keys export --help` lists `--system`. Run the first command only when provisioning a fresh Vault. If the system Vault already exists, export its existing key.
 
 ```bash
-sudo install -d -m 0755 /etc/revault
-sudo env LOCKBOX_VAULT_DIR=/etc/revault/vault "$(command -v lbx)" vault init --machine --system
-sudo env LOCKBOX_VAULT_DIR=/etc/revault/vault "$(command -v lbx)" vault profiles default keys export /etc/revault/server.pub
-sudo sha256sum /etc/revault/server.pub
+sudo lbx vault init --machine --system
+sudo lbx vault profiles default keys export /etc/revault/server.pub --system
 ```
 
-Transfer `server.pub` to the workstation through an authenticated channel. Compare its SHA-256 digest with the server console before granting access.
+Both commands use `/etc/revault/vault` unless `LOCKBOX_VAULT_DIR` overrides it. The key server expects the default directory. If `sudo` cannot find `lbx`, use the absolute path to a trusted copy.
+
+Transfer only `server.pub` to the workstation through an authenticated channel. Keep the export output available on the server console. Import the file on the workstation.
+
+```bash
+lbx vault contacts import server ./server.pub
+```
+
+Compare `file_sha256` on both machines before continuing. Stop if the values differ. At the fingerprint prompt, supply the server’s `public_key_fingerprint` from a separately trusted channel. The SHA-256 covers the file bytes and the fingerprint identifies the key.
 
 The explicit `--system` option uses [systemd system credentials](https://manpages.ubuntu.com/manpages/noble/man1/systemd-creds.1.html). The host secret and TPM seal the Vault unlock secret against PCR 7. The service receives that secret from systemd. Root and the running service can read decrypted data. A changed Secure Boot policy, lost host secret or replacement TPM may require recovery. Ordinary `--machine` continues to use the current account's provider.
 
@@ -106,7 +112,7 @@ lbx key-server.lbox variables set VERIFICATION_EMAIL_IP_RATE_LIMIT_PER_HOUR 30
 #### Grant the machine access
 
 ```bash
-lbx key-server.lbox access grant server ./server.pub
+lbx key-server.lbox access grant contact:server
 lbx key-server.lbox access list
 ```
 
@@ -157,8 +163,9 @@ XChaCha20-Poly1305 protects the stored publish and exchange data. File sizes, ti
 3. Use the existing owner Profile to revoke the old machine while the owner is the sole remaining recipient. Grant the replacement access to that same Lockbox.
 
 ```bash
-lbx key-server.lbox access revoke server
-lbx key-server.lbox access grant replacement ./replacement.pub
+lbx vault contacts import replacement ./replacement.pub
+lbx key-server.lbox access revoke contact:server
+lbx key-server.lbox access grant contact:replacement
 lbx key-server.lbox access list
 ```
 

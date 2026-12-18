@@ -355,13 +355,18 @@ fn profile_key_action(action: &str, options: &ArgMatches, name: Option<&str>) ->
         "publish" => {
             publish_profile_options(PublishCliOptions::from_publish_matches(options, args)?)
         }
-        "export" => export_public_options(
-            ProfileExportArgs {
-                name: profile.to_owned(),
-                output_path: required_value(options, "output"),
-            },
-            KeyFormat::parse(optional_value(options, "format").unwrap_or("lockbox"))?,
-        ),
+        "export" => {
+            if options.get_flag("system") {
+                revault_vault_api::machine::system_directive(&default_vault_dir()?)?;
+            }
+            export_public_options(
+                ProfileExportArgs {
+                    name: profile.to_owned(),
+                    output_path: required_value(options, "output"),
+                },
+                KeyFormat::parse(optional_value(options, "format").unwrap_or("lockbox"))?,
+            )
+        }
         _ => Err(cli_error("Unknown Profile key command.")),
     }
 }
@@ -377,6 +382,10 @@ fn fingerprint_input_matches(input: &str, computed_fingerprint: &[u8]) -> CliRes
             .into()),
         },
     }
+}
+
+fn print_file_sha256(bytes: &[u8]) {
+    println!("file_sha256={}", encode_hex(&Sha256::digest(bytes)));
 }
 
 fn print_fingerprint_lines(prefix: &str, fingerprint: &[u8]) {
@@ -709,7 +718,9 @@ fn contact_import_options(options: ContactImportOptions) -> CliResult<()> {
     if vault.contact_exists(name)? && !options.overwrite {
         return Err(Error::AlreadyExists(format!("contact {name}")).into());
     }
-    let contact = import_public_key(&fs::read(public_path)?)?;
+    let bytes = fs::read(public_path)?;
+    let contact = import_public_key(&bytes)?;
+    print_file_sha256(&bytes);
     let expected_fingerprint = options
         .fingerprint
         .clone()
@@ -2172,12 +2183,11 @@ fn export_public_options(options: ProfileExportArgs, format: KeyFormat) -> CliRe
         vault.load_private_key(&options.name)?.public_key()
     };
     let fingerprint = public_key_fingerprint(&public_key);
-    fs::write(
-        &options.output_path,
-        export_public_key(&public_key, format)?,
-    )?;
+    let bytes = export_public_key(&public_key, format)?;
+    fs::write(&options.output_path, &bytes)?;
     println!("profile={}", options.name);
     print_fingerprint_lines("public_key_fingerprint", &fingerprint);
+    print_file_sha256(&bytes);
     Ok(())
 }
 

@@ -1738,7 +1738,7 @@ fn vault_command(verbose: bool) -> Command {
             Command::new("init")
                 .about("Create or open the local vault.")
                 .arg(Arg::new("system").long("system").requires("machine").action(ArgAction::SetTrue)
-                    .help("Provision a Linux system service Vault as root using host + TPM2 system credentials"))
+                    .help("Provision a Linux host + TPM2 service Vault as root in /etc/revault/vault (override with LOCKBOX_VAULT_DIR)"))
                 .arg(Arg::new("machine").long("machine").action(ArgAction::SetTrue)
                     .conflicts_with_all(["overwrite","verify"])
                     .help("Create a new hardware-bound Vault for the current OS account. No portable recovery password."))
@@ -2302,7 +2302,9 @@ fn vault_profile_command(verbose: bool) -> Command {
         .subcommand(
             Command::new("export")
                 .override_usage("lbx vault profiles [NAME] export <OUTPUT> [OPTIONS]")
-                .about("Export only the Profile’s public key for sharing.")
+                .about("Export the Profile’s public key and print its fingerprint and file SHA-256.")
+                .arg(Arg::new("system").long("system").action(ArgAction::SetTrue)
+                    .help("Read the Linux system machine Vault in /etc/revault/vault (override with LOCKBOX_VAULT_DIR)"))
                 .after_help(verbose_help(
                     verbose,
                     "Examples:\n  lbx vault profiles export ./default.pub\n  lbx vault profiles laptop export ./laptop.pub",

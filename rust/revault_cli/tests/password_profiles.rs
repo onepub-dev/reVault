@@ -1151,11 +1151,77 @@ fn invalid_machine_envelope_refuses_password_fallback() {
     f.ok(false, &["vault", "init"]);
     f.fail(false, &["vault", "init", "--machine"]);
     f.fail(false, &["vault", "init", "--system"]);
+    f.fail(
+        false,
+        &[
+            "vault", "profiles", "default", "keys", "export", "user.pub", "--system",
+        ],
+    );
+    assert!(!f.root.path().join("user.pub").exists());
     f.fail(false, &["vault", "init", "--machine", "--system"]);
     f.ok(false, &["vault", "profiles", "list"]);
     // No public command creates a corrupted binding.
     std::fs::write(f.root.path().join("vault/local-vault.machine"), b"invalid").unwrap();
     f.fail(false, &["vault", "profiles", "list"]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn system_export_uses_the_machine_vault_and_hashes_the_written_file() {
+    use sha2::{Digest, Sha256};
+    let f = Fixture::new();
+    // The CLI cannot provision a synthetic systemd credential without a TPM.
+    // Create the Profile and its reference public key through the ordinary CLI.
+    let password = "0123456789abcdef0123456789abcdef";
+    for args in [
+        &["vault", "init"][..],
+        &[
+            "vault",
+            "profiles",
+            "default",
+            "keys",
+            "export",
+            "reference.pub",
+        ],
+    ] {
+        let out = f
+            .command(true, args)
+            .env("LOCKBOX_VAULT_PASSWORD", password)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+    let root = f.root.path();
+    let mut envelope = b"RVS1".to_vec();
+    envelope.extend([0; 16]);
+    envelope.extend(b"YWJj");
+    std::fs::write(root.join("server-vault/local-vault.machine"), envelope).unwrap();
+    std::fs::write(
+        root.join("revault-00000000000000000000000000000000"),
+        password,
+    )
+    .unwrap();
+    let out = f
+        .command(
+            true,
+            &[
+                "vault",
+                "profiles",
+                "default",
+                "keys",
+                "export",
+                "server.pub",
+                "--system",
+            ],
+        )
+        .env("CREDENTIALS_DIRECTORY", root)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let bytes = std::fs::read(root.join("server.pub")).unwrap();
+    assert_eq!(bytes, std::fs::read(root.join("reference.pub")).unwrap());
+    let hash = revault_vault_api::encode_hex(&Sha256::digest(&bytes));
+    assert!(String::from_utf8_lossy(&out.stdout).contains(&format!("file_sha256={hash}")));
 }
 
 #[cfg(target_os = "linux")]

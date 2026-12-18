@@ -103,6 +103,9 @@ pub(crate) fn run() -> CliResult<()> {
     let (command, command_matches) = matches
         .subcommand()
         .ok_or_else(|| Error::InvalidInput("missing command".to_string()))?;
+    if command == "vault" {
+        machine::select_system_vault(command_matches)?;
+    }
     let explicit = command_matches
         .try_get_one::<String>("selected-profile")
         .ok()
