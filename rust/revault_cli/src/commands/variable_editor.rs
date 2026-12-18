@@ -7,90 +7,18 @@ use super::context::{open_existing, Access, CliResult};
 use super::variables::is_hidden_variable;
 
 const LIMIT: usize = 1024 * 1024;
-const IN: i32 = libc::STDIN_FILENO;
-const OUT: i32 = libc::STDOUT_FILENO;
 const ENTER_SCREEN: &[u8] = b"\x1b[?1049h\x1b[?2004h\x1b[?25l";
 const CLEAR: &[u8] = b"\x1b[2J\x1b[H";
 const LEAVE_SCREEN: &[u8] = b"\x1b[?25h\x1b[?2004l\x1b[?1049l";
 
-struct Terminal(libc::termios);
-
-impl Terminal {
-    fn open() -> io::Result<Self> {
-        if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
-            return Err(io::Error::other(
-                "variables edit requires interactive terminal input and output",
-            ));
-        }
-        if std::env::var_os("TERM").is_some_and(|term| term == "dumb") {
-            return Err(io::Error::other(
-                "variables edit requires an ANSI-capable terminal",
-            ));
-        }
-        let mut original = std::mem::MaybeUninit::uninit();
-        // SAFETY: tcgetattr initializes the termios on success.
-        if unsafe { libc::tcgetattr(IN, original.as_mut_ptr()) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let guard = Self(unsafe { original.assume_init() });
-        let mut raw = guard.0;
-        // SAFETY: raw is a valid copy of the terminal settings.
-        unsafe { libc::cfmakeraw(&mut raw) };
-        // Discard unread input before entering or restoring terminal modes.
-        if unsafe { libc::tcsetattr(IN, libc::TCSAFLUSH, &raw) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Out.write_all(ENTER_SCREEN)?;
-        Ok(guard)
-    }
-}
-
-impl Drop for Terminal {
-    fn drop(&mut self) {
-        let _ = Out.write_all(CLEAR);
-        let _ = Out.write_all(LEAVE_SCREEN);
-        // SAFETY: the saved settings came from tcgetattr on this terminal.
-        unsafe { libc::tcsetattr(IN, libc::TCSAFLUSH, &self.0) };
-    }
-}
-
-// Bypass stdout's line buffer for explicit secret reveal.
-struct Out;
-impl Write for Out {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        // SAFETY: bytes is valid for the length passed; write does not retain it.
-        let n = unsafe { libc::write(OUT, bytes.as_ptr().cast(), bytes.len()) };
-        if n < 0 {
-            Err(io::Error::last_os_error())
-        } else {
-            Ok(n as usize)
-        }
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
+#[cfg_attr(unix, path = "variable_editor/unix.rs")]
+#[cfg_attr(windows, path = "variable_editor/windows.rs")]
+mod terminal;
+use terminal::{dimensions, read_byte, Out, Terminal};
 
 fn byte() -> io::Result<u8> {
-    let mut slot = Zeroizing::new([0u8]);
-    loop {
-        // SAFETY: slot is writable for one byte. No buffered input reader is used.
-        match unsafe { libc::read(IN, slot.as_mut_ptr().cast(), 1) } {
-            1 => return Ok(slot[0]),
-            0 => {
-                return Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    "terminal disconnected",
-                ))
-            }
-            _ => {
-                let error = io::Error::last_os_error();
-                if error.kind() != io::ErrorKind::Interrupted {
-                    return Err(error);
-                }
-            }
-        }
-    }
+    read_byte(None)?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "terminal disconnected"))
 }
 
 #[derive(PartialEq, Eq)]
@@ -113,26 +41,20 @@ fn key() -> io::Result<Key> {
     if b != 27 {
         return Ok(Key::Byte(b));
     }
-    let mut fd = libc::pollfd {
-        fd: IN,
-        events: libc::POLLIN,
-        revents: 0,
-    };
-    // SAFETY: fd is a valid one-element pollfd array.
-    if unsafe { libc::poll(&mut fd, 1, 100) } <= 0 {
+    let timeout = Some(std::time::Duration::from_millis(100));
+    let Some(prefix) = read_byte(timeout)? else {
         return Ok(Key::Esc);
-    }
-    let prefix = byte()?;
+    };
     if !matches!(prefix, b'[' | b'O') {
         return Ok(Key::Ignore);
     }
-    let mut seq = [0; 12];
+    let mut seq = Zeroizing::new([0; 12]);
     for n in 0..seq.len() {
         // Escape bytes are terminal control framing, never accepted as value input.
-        if unsafe { libc::poll(&mut fd, 1, 100) } <= 0 {
+        let Some(next) = read_byte(timeout)? else {
             return Ok(Key::Ignore);
-        }
-        seq[n] = byte()?;
+        };
+        seq[n] = next;
         if (b'@'..=b'~').contains(&seq[n]) {
             return Ok(match &seq[..=n] {
                 b"A" => Key::Up,
@@ -321,23 +243,11 @@ impl Draft {
     }
 }
 
-fn dimensions() -> (usize, usize) {
-    let mut size = libc::winsize {
-        ws_row: 0,
-        ws_col: 0,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
-    // SAFETY: ioctl fills a valid winsize for this terminal.
-    let ok = unsafe { libc::ioctl(OUT, libc::TIOCGWINSZ, &mut size) } == 0;
-    if ok && size.ws_col > 0 && size.ws_row > 0 {
-        (
-            usize::from(size.ws_col).saturating_sub(8).max(12),
-            usize::from(size.ws_row).saturating_sub(6).max(2),
-        )
-    } else {
-        (72, 16)
-    }
+fn usable_dimensions(columns: usize, rows: usize) -> (usize, usize) {
+    (
+        columns.saturating_sub(8).max(12),
+        rows.saturating_sub(6).max(2),
+    )
 }
 
 fn render(draft: &Draft) -> CliResult<()> {

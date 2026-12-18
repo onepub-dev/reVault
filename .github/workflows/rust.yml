@@ -460,6 +460,31 @@ jobs:
       - name: Compile fuzz targets
         run: cargo check --locked --manifest-path fuzz/Cargo.toml
 
+  editor-desktop:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/main' || !startsWith(github.event.head_commit.message, '[release candidate] Prepare ')
+    name: Lockbox variable editor / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, windows-2025]
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: variable-editor
+      - name: Test the shipped CLI entry point
+        run: cargo test --locked -p revault_cli --test variable_editor_cli
+      - name: Test Windows console input conversion
+        if: runner.os == 'Windows'
+        run: cargo test --locked -p revault_cli --bin lockbox variable_editor::terminal::tests
+
   portable-core:
     if: github.event_name != 'push' || github.ref != 'refs/heads/main' || !startsWith(github.event.head_commit.message, '[release candidate] Prepare ')
     name: core ${{ matrix.target }}

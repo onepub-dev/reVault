@@ -19,11 +19,11 @@ pub(crate) fn run_matches(matches: &ArgMatches, access: &Access) -> CliResult<()
         .ok_or_else(|| Error::InvalidInput("missing variables command".to_string()))?;
     match subcommand {
         "edit" => {
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             super::variable_editor::run(&default_lockbox_for_command()?, access)?;
-            #[cfg(not(unix))]
+            #[cfg(not(any(unix, windows)))]
             return Err(Error::InvalidOperation(
-                "variables edit currently requires a Unix terminal".into(),
+                "variables edit requires a supported interactive terminal".into(),
             )
             .into());
         }

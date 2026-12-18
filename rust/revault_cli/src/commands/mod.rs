@@ -25,7 +25,7 @@ mod recovery_directory;
 mod recovery_telemetry;
 mod session;
 mod session_protection;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod variable_editor;
 mod variables;
 mod vault;
