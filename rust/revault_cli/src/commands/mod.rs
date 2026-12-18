@@ -404,6 +404,7 @@ fn command_accepts_lockbox(command: &str) -> bool {
             | "var"
             | "variables"
             | "description"
+            | "desc"
             | "form"
             | "forms"
             | "access"

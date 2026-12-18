@@ -58,6 +58,15 @@ fn help_is_grouped_and_commands_have_specific_help() {
     assert!(help.contains("access"));
     assert!(!help.contains("--jobs auto|1|N"));
 
+    assert!(help.contains("alias: desc"));
+    let related = run_output(bin, &["vault", "lockboxes", "--help"]);
+    assert_success(&related);
+    let related = String::from_utf8_lossy(&related.stdout);
+    assert!(related.contains("Related commands:"));
+    for action in ["get", "set TEXT", "clear"] {
+        assert!(related.contains(&format!("lbx [LOCKBOX] description {action}")));
+    }
+
     let add_help = run_output(bin, &["add", "--help"]);
     assert_success(&add_help);
     let add_help = String::from_utf8_lossy(&add_help.stdout);
@@ -7649,7 +7658,15 @@ fn description_commands_support_every_value_source_and_clear() {
     assert_success(&prompted);
     assert_eq!(String::from_utf8_lossy(&prompted.stdout), "from prompt\n");
 
-    run(bin, &[lockbox.to_str().unwrap(), "description", "clear"]);
+    let path = lockbox.to_str().unwrap();
+    let short = run_output(bin, &[path, "desc", "get"]);
+    assert_success(&short);
+    assert_eq!(short.stdout, b"from prompt\n");
+    run(bin, &[path, "desc", "set", "from alias"]);
+    let readback = run_output(bin, &[path, "description", "get"]);
+    assert_success(&readback);
+    assert_eq!(readback.stdout, b"from alias\n");
+    run(bin, &[path, "desc", "clear"]);
     let missing = run_output(bin, &[lockbox.to_str().unwrap(), "description", "get"]);
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("not found"));

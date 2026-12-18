@@ -325,7 +325,7 @@ pub(crate) fn command(verbose: bool) -> Command {
                         .add(ArgValueCompleter::new(completion::archive_value_candidates)),
                 ),
             variables_command(verbose),
-            description_command(verbose),
+            description_command(verbose).visible_alias("desc"),
             form_command(verbose),
             session_command(verbose),
             completion_command(),
@@ -401,7 +401,7 @@ Files
   move            Move or rename a stored entry (aliases: mv, rename).
 
 Data
-  description     Get, set, or clear the encrypted lockbox description.
+  description     Get, set, or clear the encrypted lockbox description (alias: desc).
   variables       Store, retrieve, edit, list, export, or remove variable values.
   forms           Manage typed multi-field form records.
 
@@ -2009,7 +2009,7 @@ fn vault_command(verbose: bool) -> Command {
                 .disable_help_subcommand(true)
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lockbox vault lockboxes list\n  lockbox vault lockboxes doctor secrets.lbox\n  lockbox vault lockboxes remember ./existing.lbox\n  lockbox vault lockboxes move ./old.lbox ./archive/new.lbox\n  lockbox vault lockboxes forget ./old-project.lbox",
+                    "Examples:\n  lockbox vault lockboxes list\n  lockbox vault lockboxes doctor secrets.lbox\n  lockbox vault lockboxes remember ./existing.lbox\n  lockbox vault lockboxes move ./old.lbox ./archive/new.lbox\n  lockbox vault lockboxes forget ./old-project.lbox\n\nRelated commands:\n  lbx [LOCKBOX] description get         Show the encrypted Lockbox description.\n  lbx [LOCKBOX] description set TEXT    Set or replace the description.\n  lbx [LOCKBOX] description clear       Remove the description.\n  Use desc as a shortcut for description.",
                     "Context:\n  The vault remembers lockboxes it has created, opened, or modified so bulk maintenance commands can find them later. Move coordinates the file, session cache, default path, lock sidecar, and vault record. Forget removes only the vault reference; it does not delete the lockbox file.",
                 ))
                 .subcommand_required(true)
