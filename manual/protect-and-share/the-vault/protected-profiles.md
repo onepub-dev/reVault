@@ -5,22 +5,37 @@ description: Keep production keys locked when Auto Open unlocks your Vault.
 # Protected Profiles
 
 {% hint style="info" %}
-This page describes an unreleased native CLI feature. Check for `--fido2` in `lbx vault profiles create --help` before following these examples.
+This page describes an unreleased native CLI feature. Check for `--protect` in `lbx vault profiles create --help` before following these examples.
 {% endhint %}
 
-Use a protected Profile to keep production signing keys locked while Auto Open handles everyday work. You can use one Profile across several Lockboxes. Each CLI command needs its own approval.
+Use a protected Profile to keep private keys or a generated password locked while Auto Open handles everyday work. You can use one Profile across several Lockboxes. Each CLI command needs its own approval.
+
+## Choose the Profile type
+
+A key-pair Profile (the default) has public and private keys. A password Profile stores a generated 256-bit password. Both can use the Vault alone, an extra passphrase, or a security device. Choose the type with `--type` and the unlock method with `--protect`.
+
+```bash
+lbx vault profiles signing create --type key-pair --protect device
+lbx vault profiles deployment create --type password --protect passphrase
+lbx vault profiles deployment verify
+lbx production.lbox create --profile deployment
+lbx vault profiles deployment password --output deployment.secret
+```
+
+The passphrase unlocks the generated password. Changing the passphrase leaves the generated password unchanged. The `password` command writes the generated password to the terminal unless you specify `--output`. A program that receives it can keep and reuse it. For local operations, use `--profile deployment` to avoid printing the password.
+
+Back up the entire Vault for independently protected Profiles. The per-Profile plaintext backup command refuses these Profiles. A password Profile has no public key to export or publish.
 
 ## Choose an unlock method
 
 | Method | What you supply after the Vault opens | When to choose it |
 | --- | --- | --- |
-| `--fido2` | Device verification and touch | Production signing, especially if you leave the key plugged in |
-| `--fido2 --touch-only` | A touch on the key | Frequent local use where you want to prevent unattended access |
-| `--passphrase` | A separate Profile passphrase | You do not have a compatible hardware key |
+| `--protect vault` (default) | Nothing extra | Everyday use with Vault access alone |
+| `--protect device` | Device verification and touch | Production signing, especially if you leave the key plugged in |
+| `--protect device --touch-only` | A touch on the key | Frequent local use where you want to prevent unattended access |
+| `--protect passphrase` | A separate Profile passphrase | You do not have a compatible hardware key |
 
 Neither hardware mode needs a Profile passphrase. The device can still require a PIN during enrolment. Touch alone confirms that someone is present. Anyone with access to your unlocked computer and the key could approve a request. Only touch the key when you have just requested an operation.
-
-A password Profile created with `--password` stores a generated password in the Vault. A protected Profile created with `--passphrase` uses an independent secret to encrypt its own private keys.
 
 ## Check your security key
 
@@ -41,42 +56,46 @@ On Linux and macOS the key must support CTAP PIN protocol 1. Use the default ver
 Start with an [initialised Vault](README.md). Give the first key a name that helps you identify it later. The default name is `primary`.
 
 ```bash
-lbx vault profiles production create --fido2 --key-name everyday
+lbx vault profiles production create --protect device --label everyday
 ```
 
-Follow the prompts to register and test the key. Save the recovery code offline and re-enter it when prompted. Keep it separate from your Vault backup. Anyone with the unlocked Vault and this code can replace all the enrolled keys.
+Follow the prompts to register and test the key. Keep the recovery code offline, separate from your Vault backup. The recovery code alone cannot open the Vault. Anyone who has the code and can open the Vault, including through a saved Vault password, can replace all the enrolled keys.
 
-Register another physical key for each backup you want. Each addition requires approval with an enrolled key, followed by registration and verification of the new key. Keep at least one key in a separate location.
+On Linux, the recovery dialog offers **Save to file** and **Copy with Profile name**. The clipboard includes the Profile name and the code on one line. At the recovery prompt, paste the entire line or just the code. Saving creates a new private plaintext file. Choose a protected location and check your copy before selecting **I’ve saved the code**. Clipboard history can retain copies. On macOS and Windows, confirm in the private terminal. Cancelling leaves the Profile unchanged.
+
+Selecting the button confirms that you saved the code. reVault cannot check where you stored it. To check the saved copy independently, run `lbx vault profiles production verify --recover` with your Profile name.
+
+Use `devices` to manage the physical security keys that unlock a Profile. Use `keys` to manage its cryptographic keys, including exporting the public key. Register another physical key for each backup you want. Each addition requires approval with an enrolled key, followed by registration and verification of the new key. Keep at least one key in a separate location.
 
 ```bash
-lbx vault profiles production keys add backup
-lbx vault profiles production keys add office
-lbx vault profiles production keys list
-lbx vault profiles production verify --fido-key backup
+lbx vault profiles production devices add backup
+lbx vault profiles production devices add office
+lbx vault profiles production devices list
+lbx vault profiles production devices verify backup
 lbx vault backup ./production.rvlt
 ```
 
-Key names are unique within a Profile. Use up to 64 letters (A–Z or a–z), digits, hyphens or underscores. All keys share the Profile's PIN or touch-only policy. The Vault supports up to 32 unlock routes including the optional recovery code. A device can impose a smaller credential list limit.
+A label identifies an enrolment within a Profile. It defaults to `primary` and must be unique in that Profile. Use up to 64 letters (A–Z or a–z), digits, hyphens or underscores. All keys share the Profile's PIN or touch-only policy. The Vault supports up to 32 unlock routes including the optional recovery code. A device can impose a smaller credential list limit.
 
 ### Choose a key
 
-Any enrolled key can unlock the Profile. Use `--fido-key NAME` to restrict a command to one credential, for example when testing a backup or if the device cannot process the whole list. `verify` unlocks and immediately locks the Profile without opening a Lockbox. Use `verify --recover` to test the recovery code.
+Any enrolled key can unlock the Profile. Use `--use-label NAME` to restrict a command to one credential, for example when testing a backup or if the device cannot process the whole list. `verify` unlocks and immediately locks the Profile without opening a Lockbox. Use `devices verify LABEL` to test one enrolment. Use `verify --recover` to check a saved recovery code. Neither check replaces a device or changes the recovery code.
 
 * On Linux and macOS, select a USB device by number during registration. When several keys are connected at unlock, touch the intended key to select it, then touch it again when prompted. For keys without [CTAP 2.1 device selection](https://fidoalliance.org/specs/fido-v2.1-ps-20210615/fido-client-to-authenticator-protocol-v2.1-ps-20210615.html#authenticatorSelection), choose by number in a terminal, or connect only the intended key for background use. Enter the PIN for that device. The CLI never tries your PIN on every connected key.
 * On Windows, use the Windows security prompt to choose an external security key. The CLI checks the returned credential against the requested set.
 
-`keys list` displays the enrolled names. On Linux and macOS it also lists USB devices separately. A connected device's advertised name cannot prove which credentials it holds. Use `verify --fido-key NAME` to confirm a physical key.
+`devices list` displays enrolment labels. On Linux and macOS it also lists USB devices separately. A connected device's advertised name cannot prove which credentials it holds. Use `devices verify NAME` to confirm a physical key.
 
-Existing registrations keep the names `primary` and `spare`. The shortcuts `add-spare` and `--spare` mean `keys add spare` and `--fido-key spare`. To start with two devices and no offline recovery code, use `lbx vault profiles signing create --fido2 --with-spare`.
+Existing registrations keep the names `primary` and `spare`. The shortcuts `add-spare` and `--spare` mean `devices add spare` and `--use-label spare`. To start with two devices and no offline recovery code, use `lbx vault profiles signing create --protect device --with-spare`.
 
 ### Remove a lost key
 
 Authorise removal with a different enrolled key. Keep at least two unlock routes, including at least one hardware key. If necessary, add a replacement first.
 
 ```bash
-lbx vault profiles production keys remove office --fido-key everyday
-lbx vault profiles production keys list
-lbx vault profiles production verify --fido-key backup
+lbx vault profiles production devices remove office --use-label everyday
+lbx vault profiles production devices list
+lbx vault profiles production devices verify backup
 ```
 
 Removal deletes that key's unlock slot from the current Vault. It leaves the other keys, recovery code and Lockbox recipients unchanged. Make a new Vault backup. Earlier backups still accept the removed key.
@@ -89,34 +108,34 @@ Start with a file named `manifest.txt`. The first command creates a Lockbox with
 lbx release.lbox create --profile production
 lbx release.lbox add manifest.txt
 lbx release.lbox access list
-lbx release.lbox cat manifest.txt --fido-key backup
+lbx release.lbox cat manifest.txt --use-label backup
 ```
 
 When the CLI can read the Vault and recognises a single protected recipient, it selects that Profile automatically. If several local Profiles match and one is protected, choose with `--profile NAME`. Use the same names for every protection method. In a grant, use `profile:production` or `contact:production` to resolve a name collision.
 
-Omit `--fido-key` to use any enrolled key. reVault remembers the PIN or touch policy. It keeps the protected keys and resulting content key out of the [Session Agent](../../sessions-and-automation/session-management/revault-session-agent.md).
+Omit `--use-label` to use any enrolled key. reVault remembers the PIN or touch policy. It keeps the protected keys and resulting content key out of the [Session Agent](../../sessions-and-automation/session-management/revault-session-agent.md).
 
-Each additional recipient or password slot provides another route to the content. An owner can grant access with `lbx shared.lbox access grant production`. This leaves the original owner and other recipients in place. Export the public contact with `lbx vault profiles production export production.pub`.
+Each additional recipient or password slot provides another route to the content. An owner can grant access with `lbx shared.lbox access grant production`. This leaves the original owner and other recipients in place. Use `lbx vault profiles production keys export production.pub` to share only the public key. Keep private backups separate.
 
 To move sensitive data out of an ordinary Profile's control, create a new Lockbox with the protected owner, copy the data, verify the contents and review the access list. Older copies remain readable with their original credentials.
 
 ## Change a passphrase or switch methods
 
-You can also protect an existing key-pair Profile. For example, run `lbx vault profiles personal protect --fido2` and then `lbx vault profiles personal rename admin`. Renaming requires the current unlock method. The default Profile and any key that signs the Vault must stay available to the Vault. Use a separate owner for production.
+You can also protect an existing key-pair Profile. For example, run `lbx vault profiles personal protect device` and then `lbx vault profiles personal rename admin`. Renaming requires the current unlock method. The default Profile and any key that signs the Vault must stay available to the Vault. Use a separate owner for production.
 
-To remove independent protection, run `lbx vault profiles admin protect --vault` and authorise with the current credential. Anyone who can open the Vault can then use this Profile. The change preserves the key pair and retained generations. Older Vault copies, exported keys and secrets already read by a process remain usable under their original conditions.
+To remove independent protection, run `lbx vault profiles admin protect vault` and authorise with the current credential. Anyone who can open the Vault can then use this Profile. The change preserves the key pair and retained generations. Older Vault copies, exported keys and secrets already read by a process remain usable under their original conditions.
 
-A password Profile created with `--password` has no key pair to rewrap. For that case, create a new protected identity and transfer access. If it needs to own and sign the Lockbox, follow the new-owner procedure above.
+To protect an existing password Profile, run `lbx vault profiles deployment protect passphrase` or `lbx vault profiles deployment protect device`. This keeps the same generated password. Anyone who already has a copy can still use it. To return to Vault-only protection, run `lbx vault profiles deployment protect vault`.
 
 These commands create a separate passphrase-protected Profile, change its passphrase, then switch it to FIDO2. Choose a unique passphrase of at least 15 characters and keep it outside the Vault.
 
 ```bash
-lbx vault profiles personal create --passphrase
+lbx vault profiles personal create --protect passphrase
 lbx vault profiles personal passphrase
-lbx vault profiles personal protect --fido2
+lbx vault profiles personal protect device
 ```
 
-`passphrase` changes the Profile passphrase. `protect` replaces all unlock methods, including all named keys and the recovery code. Both require the current credential and preserve the opening and signing keys. Existing recipients need no update. Removing a protected Profile requires its current credential, even when you use `--force` to skip the confirmation. To switch from hardware to a passphrase, use `protect --passphrase`.
+`passphrase` changes the Profile passphrase. `protect` replaces all unlock methods, including all named keys and the recovery code. Both require the current credential and preserve the keys or generated password. Existing recipients need no update. Removing a protected Profile requires its current credential, even when you use `--force` to skip the confirmation. To switch from hardware to a passphrase, use `protect passphrase`.
 
 [Key rotation](key-rotation.md) creates a new key generation for an ordinary key-pair Profile. The current preview does not support in-place rotation of protected Profiles. If private keys may have been copied, create a fresh identity and new Lockboxes. Changing the unlock method cannot invalidate copies.
 
@@ -124,7 +143,7 @@ lbx vault profiles personal protect --fido2
 
 1. On a replacement machine, [restore the full Vault](backup-and-restore.md) and unlock it with the Vault passphrase. A public contact export contains no private keys.
 2. With a surviving key, run `lbx vault profiles production verify`. Add and test a replacement, then remove the lost key as described above.
-3. If only the recovery code remains, run `lbx vault profiles production protect --recover --fido2`. Follow the prompts to replace all credentials and save the new recovery code offline.
+3. If only the recovery code remains, run `lbx vault profiles production protect device --recover`. Follow the prompts to replace all credentials and save the new recovery code offline.
 4. Test each new route, compare a known file with the original and make a new Vault backup. Earlier backups still accept the old credentials.
 
 {% hint style="danger" %}
@@ -133,10 +152,10 @@ If you lose every independent unlock method, the Vault passphrase alone cannot r
 
 ## Approve a background request
 
-An AI assistant can run a command such as `lbx release.lbox cat manifest.txt` without a terminal if it can already open the Vault. Before using the FIDO2 key, reVault asks for permission on your desktop.
+An AI assistant can run a command such as `lbx release.lbox cat manifest.txt` without a terminal if it can already open the Vault. Before using the FIDO2 key, reVault asks for permission on your desktop. If you approve this example and touch the key, the assistant can read and retain the contents of `manifest.txt`. A terminal can also be started by software, so its presence does not identify who requested access.
 
 1. Check the process ancestry, PIDs, Profile, operation and Lockbox path. For an existing Lockbox, check the ID too. You may see a shell or helper as the parent.
-2. Deny unexpected requests. Approval covers the command, which can affect multiple items. The dialog shows selected arguments such as the file passed to `cat`. It omits secret values and parent command lines. Deny requests you cannot identify. An unanswered prompt expires after 60 seconds.
+2. Deny unexpected requests. Approval covers the command, which can affect multiple items. The dialog shows selected arguments such as the file passed to `cat`. It omits secret values and parent command lines. Deny requests you cannot identify. An unanswered prompt expires after two minutes. On Linux, a countdown appears for the final 30 seconds.
 3. On Linux and macOS, enter the device PIN in the dialog for verified mode. On Windows, follow the system prompt. Approve once and touch the key when it flashes.
 
 The next command asks again. If the desktop prompt cannot open, the CLI refuses the hardware request, even with a terminal. A headless server can use a separate automation Profile. Keep the offline recovery code away from automation.
@@ -147,4 +166,4 @@ An approved caller can save or forward any plaintext it receives. A process runn
 
 ## Automation
 
-Hardware enrolment also needs a terminal for the recovery code or key swap. Passphrase operations refuse piped input unless you select `--profile-stdin`. Unlock the Vault separately first. Use a dedicated pipe with one line for the current credential and two matching lines for each new passphrase, in prompt order. A job with access to the pipe can use the Profile.
+Hardware enrolment still requires a private terminal for setup and key selection. Passphrase operations refuse piped input unless you select `--profile-stdin`. Unlock the Vault separately first. Use a dedicated pipe with one line for the current credential and two matching lines for each new passphrase, in prompt order. A job with access to the pipe can use the Profile.

@@ -26,7 +26,7 @@ impl VaultDirectory {
             || self.protected_profile_exists(name)?)
     }
 
-    /// Whether a password profile exists under this name.
+    /// Whether a Vault-only password is available for automatic use.
     pub fn password_profile_exists(&self, name: &str) -> Result<bool> {
         Ok(self
             .lockbox
@@ -45,7 +45,7 @@ impl VaultDirectory {
         Ok(names)
     }
 
-    /// Lists password profile names without exposing credentials.
+    /// Lists only Vault-protected passwords eligible for automatic use.
     pub fn list_password_profiles(&self) -> Result<Vec<String>> {
         let mut names = Vec::new();
         for (name, _) in self.lockbox.borrow().list_variables()? {
@@ -65,6 +65,10 @@ impl VaultDirectory {
 
     /// Creates a profile containing a generated 256-bit random password.
     pub fn create_password_profile(&self, name: &str) -> Result<()> {
+        self.store_password_profile(name, &Self::generate_profile_password()?, false)
+    }
+
+    pub(super) fn generate_profile_password() -> Result<SecretString> {
         let mut bytes = [0u8; 32];
         getrandom::fill(&mut bytes).map_err(|err| Error::Io(err.to_string()))?;
         let mut encoded = crate::encode_hex(&bytes);
@@ -72,7 +76,7 @@ impl VaultDirectory {
         bytes.zeroize();
         let password = SecretString::try_from_bytes(encoded.as_bytes().to_vec());
         encoded.zeroize();
-        self.store_password_profile(name, &password?, false)
+        Ok(password?)
     }
 
     /// Stores a password profile. Replacement is restricted to the same type.

@@ -186,9 +186,13 @@ pub(crate) fn run() -> CliResult<()> {
         && command_matches
             .subcommand_matches("profiles")
             .is_some_and(|m| match m.subcommand() {
-                Some(("create", sub)) => sub.get_flag("fido2") || sub.get_flag("passphrase"),
+                Some(("create", sub)) => protected::method(sub) != "vault",
+                Some(("password", _)) => true,
+                Some(("keys", sub)) => !sub
+                    .subcommand_name()
+                    .is_some_and(|action| protected::PROFILE_KEY_ACTIONS.contains(&action)),
                 Some((
-                    "keys" | "add-spare" | "verify" | "protect" | "passphrase" | "rename"
+                    "devices" | "add-spare" | "verify" | "protect" | "passphrase" | "rename"
                     | "remove",
                     _,
                 )) => true,
@@ -208,7 +212,11 @@ pub(crate) fn run() -> CliResult<()> {
     } else {
         explicit
     };
+    let recipient_operation = (command == "create" && command_matches.contains_id("for"))
+        || (command == "access"
+            && matches!(command_matches.subcommand_name(), Some("grant" | "revoke")));
     if !managing
+        && !recipient_operation
         && selected.is_none()
         && (matches.get_flag("profile-stdin")
             || matches.get_flag("spare")
@@ -231,7 +239,7 @@ pub(crate) fn run() -> CliResult<()> {
         }
         let vault = context::profile_vault()?;
         let independent = vault.protected_profile_exists(name)?;
-        let hardware = independent && vault.protected_profile_info(name)?.policy.is_some();
+        let hardware = independent && vault.protected_unlock_info(name)?.policy.is_some();
         request = activity::Request::begin(command, &operation, Some(name), hardware)?;
         let profile = if independent {
             protected::unlock(&vault, name, &matches, &operation, true)

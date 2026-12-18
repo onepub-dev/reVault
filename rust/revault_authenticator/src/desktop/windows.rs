@@ -1,4 +1,4 @@
-use super::Pin;
+use super::{Decision, Pin};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
     System::Diagnostics::ToolHelp::*,
@@ -61,14 +61,18 @@ unsafe extern "system" fn expire(
     }
 }
 
-pub(super) fn dialog(message: &str, _: bool, notice: bool) -> Option<Pin> {
+pub(super) fn dialog(message: &str, _: bool, notice: bool) -> Option<Decision> {
     let text: Vec<_> = message.encode_utf16().chain([0]).collect();
     // SAFETY: message and title are NUL-terminated throughout the modal call.
     let response = unsafe {
         let timer = SetTimer(
             std::ptr::null_mut(),
             0,
-            if notice { 6000 } else { 60000 },
+            if notice {
+                6000
+            } else {
+                super::APPROVAL_TIMEOUT.as_millis() as u32
+            },
             Some(expire),
         );
         if timer == 0 {
@@ -91,5 +95,9 @@ pub(super) fn dialog(message: &str, _: bool, notice: bool) -> Option<Pin> {
         KillTimer(std::ptr::null_mut(), timer);
         answer
     };
-    (response == IDYES).then(Pin::default)
+    match response {
+        IDYES => Some(Decision::Approved(Pin::default())),
+        IDNO => Some(Decision::Denied),
+        _ => None,
+    }
 }

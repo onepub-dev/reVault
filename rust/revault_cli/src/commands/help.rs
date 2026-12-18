@@ -47,11 +47,11 @@ pub(crate) fn command(verbose: bool) -> Command {
                 .help("Read protected Profile passphrases from a dedicated input pipe."),
         )
         .arg(
-            Arg::new("fido-key").long("fido-key").global(true).value_name("NAME").conflicts_with("spare")
-                .help("Restrict this unlock to one enrolled key. Otherwise any enrolled key can be used."),
+            Arg::new("fido-key").long("use-label").alias("fido-key").global(true).value_name("LABEL").conflicts_with("spare")
+                .help("Use only the specified enrolment to unlock this Profile."),
         )
         .arg(
-            Arg::new("spare").long("spare").global(true).action(ArgAction::SetTrue)
+            Arg::new("spare").long("spare").hide(true).global(true).action(ArgAction::SetTrue)
                 .help("Use the key named spare (equivalent to --fido-key spare)."),
         )
         .arg(
@@ -380,8 +380,7 @@ Usage: lockbox [LOCKBOX] <command> [arguments]
 Global options:
     --verbose        Show detailed command forms and advanced options.
     --profile NAME  Select a key-pair Profile for one command.
-    --fido-key NAME  Use one named FIDO2 key. Defaults to any enrolled key.
-    --spare          Shortcut for --fido-key spare.
+    --use-label NAME Use only the specified device enrolment.
 -h, --help           Print this usage information.
 -V, --version        Print version information.
 
@@ -2082,8 +2081,32 @@ fn publish_topology_arg() -> Arg {
         .help("Key server /v1/topology URL.")
 }
 
+// Verbose help uses the generated command list with descriptions.
+const PROFILE_OVERVIEW: &str = "\
+{about-with-newline}
+{usage-heading} {usage}
+
+Commands by task
+  Manage Profiles          list   create   rename   remove   email
+  Unlock methods           protect   verify   passphrase
+  Physical security keys   devices
+  Cryptographic keys       keys
+  Recovery                 backup   restore
+  Read a password          password
+
+Examples
+  lbx vault profiles list
+  lbx vault profiles laptop create --protect device
+  lbx vault profiles laptop devices verify primary
+  lbx vault profiles laptop keys --help
+
+For help with one command, run lbx vault profiles laptop create --help
+For all commands and options, run lbx vault profiles --verbose --help
+";
+
 fn vault_profile_command(verbose: bool) -> Command {
-    Command::new("profiles")
+    let profiles = Command::new("profiles")
+        .help_template(PROFILE_OVERVIEW)
         .alias("profile")
         .about("Manage Profiles. Place the Profile name before the action.")
         .override_usage("lbx vault profiles [NAME] <COMMAND> [OPTIONS]")
@@ -2091,7 +2114,7 @@ fn vault_profile_command(verbose: bool) -> Command {
         .disable_help_subcommand(true)
         .after_help(verbose_help(
             verbose,
-            "Examples:\n  lbx vault profiles list\n  lbx vault profiles laptop create\n  lbx vault profiles laptop publish\n  lbx vault profiles laptop fingerprint\n  lbx vault profiles backup ./default.profile-backup",
+            "Examples:\n  lbx vault profiles list\n  lbx vault profiles laptop create\n  lbx vault profiles laptop keys publish\n  lbx vault profiles laptop keys fingerprint\n  lbx vault profiles backup ./default.profile-backup",
             "Context:\n  A key-pair profile has a public key, private open key and owner signing keys. A password profile stores a generated secret; create one with --password and retrieve it with `lbx vault profiles <NAME> password`. Publish or export the public key so someone else can grant you access to a lockbox. For an independently protected Profile, back up the entire Vault and keep its unlock credentials separately.",
         ))
         .subcommand_required(true)
@@ -2111,24 +2134,27 @@ fn vault_profile_command(verbose: bool) -> Command {
         .subcommand(
             Command::new("create")
                 .override_usage("lbx vault profiles [NAME] create [OPTIONS]")
-                .about("Create an ordinary Profile or protect fresh keys with --fido2 or --passphrase.")
+                .about("Create an ordinary Profile or a generated password Profile. Choose how to unlock it.")
+                .arg(Arg::new("type").long("type").value_parser(["key-pair","password"]).default_value("key-pair").help("Create a key pair or a generated 256-bit password."))
+                .arg(Arg::new("protection").long("protect").value_parser(["vault","passphrase","device"]).help("Use Vault protection alone (default), an additional passphrase or a FIDO2 device."))
+                .group(clap::ArgGroup::new("method").args(["protection","fido2","passphrase"]))
                 .args(super::protected::factor_args())
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lbx vault profiles create\n  lbx vault profiles laptop create\n  lbx vault profiles laptop export ./laptop.pub\n  lbx vault profiles production create --fido2\n  lbx vault profiles production keys add backup\n  lbx vault profiles production keys list",
-                    "Context:\n  Profiles create generates a new profile in your vault. Use --password with an explicit name to store a generated 256-bit password. With no name, reVault creates the `default` profile. For a named Profile, use `lbx vault profiles laptop publish` or `lbx vault profiles laptop export ./laptop.pub`.",
+                    "Examples:\n  lbx vault profiles create\n  lbx vault profiles laptop create\n  lbx vault profiles laptop keys export ./laptop.pub\n  lbx vault profiles production create --protect device\n  lbx vault profiles deployment create --type password --protect passphrase\n  lbx vault profiles production devices add backup\n  lbx vault profiles production devices list",
+                    "Context:\n  Profiles create generates a new profile in your vault. Use --type password with an explicit name to store a generated 256-bit password. With no name, reVault creates the `default` profile. For a named Profile, use `lbx vault profiles laptop keys publish` or `lbx vault profiles laptop keys export ./laptop.pub`.",
                 ))
                 .arg(
                     Arg::new("overwrite")
                         .long("overwrite")
                         .hide(!verbose)
                         .action(ArgAction::SetTrue)
-                        .conflicts_with_all(["fido2","passphrase"])
+                        .conflicts_with_all(["fido2","passphrase","protection","type"])
                         .help("Replace an existing profile."),
                 )
                 .arg(optional("name", "Profile name."))
-                .arg(Arg::new("password").long("password").action(ArgAction::SetTrue)
-                    .conflicts_with_all(["overwrite", "fido2", "passphrase"])
+                .arg(Arg::new("password").long("password").action(ArgAction::SetTrue).hide(true)
+                    .conflicts_with_all(["overwrite", "fido2", "passphrase","type"])
                     .help("Create a password profile with a generated secret stored in the Vault."))
         )
         .subcommand(Command::new("rename")
@@ -2226,7 +2252,7 @@ fn vault_profile_command(verbose: bool) -> Command {
         .subcommand(
             Command::new("backup")
                 .override_usage("lbx vault profiles [NAME] backup <OUTPUT> [OPTIONS]")
-                .about("Back up one profile to a text recovery file.")
+                .about("Save private Profile credentials to a recovery file. Keep it secret.")
                 .after_help(verbose_help(
                     verbose,
                     "Examples:\n  lbx vault profiles backup ./default.profile-backup\n  lbx vault profiles laptop backup ./laptop.profile-backup",
@@ -2273,7 +2299,7 @@ fn vault_profile_command(verbose: bool) -> Command {
         .subcommand(
             Command::new("export")
                 .override_usage("lbx vault profiles [NAME] export <OUTPUT> [OPTIONS]")
-                .about("Export one profile public key.")
+                .about("Export only the Profile’s public key for sharing.")
                 .after_help(verbose_help(
                     verbose,
                     "Examples:\n  lbx vault profiles export ./default.pub\n  lbx vault profiles laptop export ./laptop.pub",
@@ -2323,7 +2349,48 @@ fn vault_profile_command(verbose: bool) -> Command {
                     optional("name", "Profile name.")
                         .add(ArgValueCompleter::new(completion::profile_candidates)),
                 ),
-        )
+        );
+
+    // Reuse the original option definitions. The enclosing keys command
+    // supplies the Profile name, so nested commands cannot override it.
+    let nested = super::protected::PROFILE_KEY_ACTIONS
+        .iter()
+        .map(|&action| {
+            let cmd = profiles
+                .find_subcommand(action)
+                .expect("Profile key command");
+            let operand = if action == "export" { " <OUTPUT>" } else { "" };
+            let example = match action {
+                "history" => " --format json",
+                "export" => " ./laptop.pub",
+                _ => "",
+            };
+            Command::new(action)
+                .about(cmd.get_about().cloned().unwrap_or_default())
+                .override_usage(format!(
+                    "lbx vault profiles <NAME> keys {action}{operand} [OPTIONS]"
+                ))
+                .args(
+                    cmd.get_arguments()
+                        .filter(|a| a.get_id() != "name")
+                        .cloned(),
+                )
+                .after_help(format!(
+                    "Examples:\n  lbx vault profiles laptop keys {action}{example}"
+                ))
+        })
+        .collect::<Vec<_>>();
+    profiles
+        .mut_subcommands(|cmd| {
+            if cmd.get_name() == "add-spare"
+                || super::protected::PROFILE_KEY_ACTIONS.contains(&cmd.get_name())
+            {
+                cmd.hide(true)
+            } else {
+                cmd
+            }
+        })
+        .mut_subcommand("keys", |cmd| cmd.subcommands(nested))
 }
 
 fn format_arg(verbose: bool) -> Arg {
@@ -2646,8 +2713,10 @@ mod migration_inventory_tests {
         for path in paths {
             let mut args = vec!["lockbox".to_string()];
             args.extend(path[..path.len() - 1].iter().cloned());
-            // The keys group requires a Profile name in the normalised parser input.
-            if path == ["vault", "profiles", "keys", "list"] {
+            // Both the device commands and legacy spellings require a Profile name.
+            if path == ["vault", "profiles", "keys", "list"]
+                || path == ["vault", "profiles", "devices", "list"]
+            {
                 args.push("production".to_string());
             }
             args.push("ls".to_string());

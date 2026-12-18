@@ -249,6 +249,7 @@ fn create_configured(
     let path = create_path(&command_lockbox().ok_or_else(|| cli_error("missing lockbox"))?)?;
     ensure_new_lockbox_path(&path)?;
     let mut password = None;
+    let mut independently_protected = false;
     let mut cache_key = None;
     let encryption = if plaintext {
         Encryption::None
@@ -258,7 +259,13 @@ fn create_configured(
             LockboxProtection::Password(password.as_ref().unwrap())
         } else if let Some(contact_name) = matches.get_one::<String>("for") {
             let vault = vault.unwrap();
-            password = resolve_profile_password(contact_name, vault)?;
+            password = resolve_profile_password(contact_name, vault, Some((matches, "create")))?;
+            independently_protected = password.is_some()
+                && vault.protected_profile_exists(
+                    contact_name
+                        .strip_prefix("profile:")
+                        .unwrap_or(contact_name),
+                )?;
             if let Some(password) = password.as_ref() {
                 super::context::validate_new_password(password, "Lockbox password")?;
                 LockboxProtection::Password(password)
@@ -321,11 +328,13 @@ fn create_configured(
                 .ok_or_else(|| cli_error("password profile requires an unlocked Vault"))?
                 .remember_access_slot_label(lb.lockbox_id(), slot.id, profile)?;
         }
-        let backup = VaultOpen::export_key_directory_backup(&lb)?;
-        let opened = VaultOpen::key_directory_backup_with_password(&backup, password)?;
-        cache_key = Some(opened.try_clone_key()?);
-        if let Some(vault) = vault {
-            remember_lockbox_password_if_enabled_with_vault(&lb, password, vault)?;
+        if !independently_protected {
+            let backup = VaultOpen::export_key_directory_backup(&lb)?;
+            let opened = VaultOpen::key_directory_backup_with_password(&backup, password)?;
+            cache_key = Some(opened.try_clone_key()?);
+            if let Some(vault) = vault {
+                remember_lockbox_password_if_enabled_with_vault(&lb, password, vault)?;
+            }
         }
     }
     if let Some(key) = cache_key {
@@ -370,7 +379,7 @@ fn create_with_description(
         let lockbox_path = create_path(require_arg(args, 2, "lockbox")?)?;
         ensure_new_lockbox_path(&lockbox_path)?;
         let signing_key = vault.load_owner_signing_key(VaultDirectory::DEFAULT_KEY_NAME)?;
-        if let Some(password) = resolve_profile_password(contact_name, vault)? {
+        if let Some(password) = resolve_profile_password(contact_name, vault, None)? {
             super::context::validate_new_password(&password, "Lockbox password")?;
             let mut lb = local_vault().create_lockbox_with_signing_key(
                 &lockbox_path,
@@ -408,7 +417,17 @@ fn create_with_description(
     println!("Creating lockbox: {}", lockbox_path.display());
     match access {
         Access::Protected(profile) => {
-            let mut lb = profile.create(&lockbox_path)?;
+            let mut lb = if let Some(password) = profile.password()? {
+                super::context::validate_new_password(&password, "Lockbox password")?;
+                let signer = vault.load_owner_signing_key(VaultDirectory::DEFAULT_KEY_NAME)?;
+                Lockbox::create_file(
+                    &lockbox_path,
+                    LockboxProtection::Password(&password),
+                    &signer,
+                )?
+            } else {
+                profile.create(&lockbox_path)?
+            };
             set_initial_description(&mut lb, description)?;
             mirror_key_directory_with_vault(&lb, &lockbox_path, vault)?;
             let slot = lb
@@ -682,6 +701,7 @@ pub(crate) fn access_matches(matches: &ArgMatches, access: &Access) -> CliResult
         .ok_or_else(|| Error::InvalidInput("missing access command".to_string()))?;
     match command {
         "grant" => grant_access(
+            sub,
             &optional_lockbox_positionals(positional_values(sub, "args"), 1)?,
             access,
         ),
@@ -723,6 +743,7 @@ pub(crate) fn access_matches(matches: &ArgMatches, access: &Access) -> CliResult
             )
         }
         "revoke" => revoke_access(
+            sub,
             &optional_lockbox_positionals(positional_values(sub, "args"), 1)?,
             access,
         ),
@@ -730,13 +751,13 @@ pub(crate) fn access_matches(matches: &ArgMatches, access: &Access) -> CliResult
     }
 }
 
-pub(crate) fn grant_access(args: &[String], access: &Access) -> CliResult<()> {
+fn grant_access(options: &ArgMatches, args: &[String], access: &Access) -> CliResult<()> {
     let lockbox_path = require_arg(args, 0, "lockbox")?;
     let contact_arg = require_arg(args, 1, "profile or contact")?;
     if args.len() == 2 {
         let password = {
             let vault = default_vault()?;
-            resolve_profile_password(contact_arg, &vault)?
+            resolve_profile_password(contact_arg, &vault, Some((options, "access grant")))?
         };
         if let Some(password) = password {
             let mut lb = open_existing(lockbox_path, access)?;
@@ -787,18 +808,26 @@ pub(crate) fn grant_access(args: &[String], access: &Access) -> CliResult<()> {
 fn resolve_profile_password(
     arg: &str,
     vault: &VaultDirectory,
+    request: Option<(&ArgMatches, &str)>,
 ) -> CliResult<Option<revault_vault_api::SecretString>> {
     if arg.starts_with("contact:") || Path::new(arg).exists() {
         return Ok(None);
     }
     let name = arg.strip_prefix("profile:").unwrap_or(arg);
-    if !vault.password_profile_exists(name)? {
+    let independent = vault.protected_profile_exists(name)?
+        && vault.protected_unlock_info(name)?.contact.is_none();
+    if !independent && !vault.password_profile_exists(name)? {
         return Ok(None);
     }
     if name == arg && vault.contact_exists(name)? {
         return Err(cli_error(format!(
             "ambiguous access target: {name}; use profile:{name} or contact:{name}"
         )));
+    }
+    if independent {
+        let (options, operation) = request
+            .ok_or_else(|| cli_error("Unlock the protected password Profile explicitly."))?;
+        return Ok(super::protected::unlock(vault, name, options, operation, true)?.password()?);
     }
     Ok(Some(vault.load_profile_password(name)?))
 }
@@ -869,7 +898,7 @@ fn list_access_with_format(
     Ok(())
 }
 
-pub(crate) fn revoke_access(args: &[String], access: &Access) -> CliResult<()> {
+fn revoke_access(options: &ArgMatches, args: &[String], access: &Access) -> CliResult<()> {
     let lockbox_path = require_arg(args, 0, "lockbox")?;
     let targets = args.get(1..).unwrap_or_default();
     if targets.is_empty() {
@@ -880,7 +909,7 @@ pub(crate) fn revoke_access(args: &[String], access: &Access) -> CliResult<()> {
     for target in targets {
         revoked_slot_ids.insert(resolve_access_revoke_target(&lb, target)?);
     }
-    let retained = retained_access_after_revoke(&lb, &revoked_slot_ids)?;
+    let retained = retained_access_after_revoke(&lb, &revoked_slot_ids, options)?;
     let old_labels = access_slot_labels_by_slot(lb.lockbox_id());
     let new_labels = lb.replace_content_key_with_access(&retained.contacts, &retained.passwords)?;
     mirror_key_directory(&lb, lockbox_path)?;
@@ -1086,6 +1115,7 @@ struct RetainedAccess {
 fn retained_access_after_revoke(
     lockbox: &Lockbox,
     revoked_slot_ids: &BTreeSet<u64>,
+    options: &ArgMatches,
 ) -> CliResult<RetainedAccess> {
     let slots = lockbox.list_key_slots();
     if revoked_slot_ids.len() >= slots.len() {
@@ -1103,7 +1133,9 @@ fn retained_access_after_revoke(
         }
         if slot.protection != LockboxKeySlotProtection::Contact {
             if let Some(name) = labels.get(&slot.id) {
-                if let Some(password) = resolve_profile_password(name, &vault)? {
+                if let Some(password) =
+                    resolve_profile_password(name, &vault, Some((options, "access revoke")))?
+                {
                     if !lockbox.password_opens_slot(slot.id, &password)? {
                         return Err(cli_error(format!("stored password no longer opens retained slot {}; restore its original profile password before revoking", slot.id)));
                     }

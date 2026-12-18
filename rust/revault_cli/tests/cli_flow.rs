@@ -263,19 +263,86 @@ fn help_is_grouped_and_commands_have_specific_help() {
     let vault_passphrase_help = String::from_utf8_lossy(&vault_passphrase_help.stdout);
     assert!(vault_passphrase_help.contains("Change the Vault passphrase."));
 
+    let overview = run_output(bin, &["vault", "profiles", "--help"]);
+    assert_success(&overview);
+    let overview = String::from_utf8_lossy(&overview.stdout);
+    assert_contains_in_order(
+        &overview,
+        &[
+            "Commands by task",
+            "Manage Profiles",
+            "Unlock methods",
+            "Physical security keys",
+            "Cryptographic keys",
+            "Recovery",
+            "Read a password",
+        ],
+    );
+    assert!(overview.contains("keys --help"));
+    assert!(!overview.contains("add-spare"));
+    let verbose = run_output(bin, &["vault", "profiles", "--verbose", "--help"]);
+    assert_success(&verbose);
+    let verbose = String::from_utf8_lossy(&verbose.stdout);
+    assert!(!verbose.contains("add-spare"));
+    assert!(verbose.contains("--use-label"));
+    let commands = verbose
+        .split_once("Commands:")
+        .unwrap()
+        .1
+        .split_once("Options:")
+        .unwrap()
+        .0;
+    for command in commands
+        .lines()
+        .filter(|line| line.starts_with("  ") && !line.starts_with("   "))
+        .filter_map(|line| line.split_whitespace().next())
+    {
+        assert!(
+            overview.split_whitespace().any(|word| word == command),
+            "missing {command} in Profile overview"
+        );
+    }
+
     let vault_profile_create_help = run_output(bin, &["vault", "profile", "create", "--help"]);
     assert_success(&vault_profile_create_help);
     let vault_profile_create_help = String::from_utf8_lossy(&vault_profile_create_help.stdout);
     assert!(vault_profile_create_help.contains("Create an ordinary Profile"));
-    assert!(vault_profile_create_help.contains("lbx vault profiles production create --fido2"));
-    assert!(vault_profile_create_help.contains("lbx vault profiles production keys add backup"));
+    assert!(
+        vault_profile_create_help.contains("lbx vault profiles production create --protect device")
+    );
+    assert!(vault_profile_create_help.contains("--label"));
+    assert!(!vault_profile_create_help.contains("--fido2"));
+    assert!(vault_profile_create_help.contains("lbx vault profiles production devices add backup"));
     let keys = run_output(bin, &["vault", "profiles", "production", "keys", "--help"]);
     assert_success(&keys);
     let keys = String::from_utf8_lossy(&keys.stdout);
-    assert!(keys.contains("lbx vault profiles production keys remove backup"));
-    assert!(keys.contains("--fido-key"));
+    let devices = run_output(
+        bin,
+        &["vault", "profiles", "production", "devices", "--help"],
+    );
+    assert_success(&devices);
+    let devices = String::from_utf8_lossy(&devices.stdout);
+    assert!(devices.contains("lbx vault profiles production devices remove backup"));
+    assert!(devices.contains("--use-label"));
+    assert!(devices.contains("devices verify backup"));
+    assert!(!devices.contains("--fido-key"));
+    assert!(!keys.contains("devices remove"));
+    assert!(!devices.contains("keys export"));
+    for verb in ["history", "rotate", "publish", "export", "fingerprint"] {
+        assert!(keys.split_whitespace().any(|word| word == verb));
+        assert!(!overview.split_whitespace().any(|word| word == verb));
+        let detail = run_output(
+            bin,
+            &["vault", "profiles", "laptop", "keys", verb, "--help"],
+        );
+        assert_success(&detail);
+        assert!(String::from_utf8_lossy(&detail.stdout)
+            .contains(&format!("profiles <NAME> keys {verb}")));
+    }
     assert!(!vault_profile_create_help.contains("creates the `default` profile"));
-    assert!(vault_profile_create_help.contains("lbx vault profiles laptop export ./laptop.pub"));
+    assert!(
+        vault_profile_create_help.contains("lbx vault profiles laptop keys export ./laptop.pub")
+    );
 
     let removed_profile_term = run_output(bin, &["vault", "identity", "list"]);
     assert!(!removed_profile_term.status.success());
@@ -336,7 +403,7 @@ fn help_is_grouped_and_commands_have_specific_help() {
     assert!(vault_profile_help.contains("create"));
     assert!(vault_profile_help.contains("backup"));
     assert!(vault_profile_help.contains("restore"));
-    assert!(vault_profile_help.contains("export"));
+    assert!(vault_profile_help.contains("keys"));
     assert!(!vault_profile_help.contains("export-private"));
     assert!(!vault_profile_help.contains("export-public"));
     assert!(!vault_profile_help.contains("  help"));
@@ -4471,6 +4538,63 @@ fn vault_init_rejects_blank_pass_phrase() {
         "{stderr}"
     );
     assert!(!vault_root.join("local-vault.lbox").exists());
+}
+
+#[test]
+fn profile_keys_group_uses_named_profile_and_preserves_shortcuts() {
+    let bin = env!("CARGO_BIN_EXE_lbx");
+    let dir = unique_dir_named("profile-key-group");
+    fs::create_dir_all(&dir).unwrap();
+    let root = dir.join("vault");
+    let agent = dir.join("agent");
+    let run = |args: &[&str]| run_output_without_content_key(bin, args, &root, &agent);
+    assert_success(&run(&["vault", "init"]));
+    assert_success(&run(&["vault", "profiles", "laptop", "create"]));
+    let publish = run(&["vault", "profiles", "laptop", "keys", "publish"]);
+    assert!(!publish.status.success());
+    assert!(String::from_utf8_lossy(&publish.stderr).contains("profile `laptop` has no email"));
+    assert_success(&run(&[
+        "vault",
+        "profiles",
+        "laptop",
+        "email",
+        "alice@example.test",
+    ]));
+    let compare = |verb: &str| {
+        let nested = run(&["vault", "profiles", "laptop", "keys", verb]);
+        let legacy = run(&["vault", "profiles", "laptop", verb]);
+        assert_success(&nested);
+        assert_success(&legacy);
+        assert_eq!(nested.stdout, legacy.stdout);
+        nested.stdout
+    };
+    let before = compare("fingerprint");
+    let public = dir.join("laptop.pub");
+    let legacy = dir.join("legacy.pub");
+    assert_success(&run(&[
+        "vault",
+        "profiles",
+        "laptop",
+        "keys",
+        "export",
+        public.to_str().unwrap(),
+    ]));
+    assert_success(&run(&[
+        "vault",
+        "profiles",
+        "laptop",
+        "export",
+        legacy.to_str().unwrap(),
+    ]));
+    assert_eq!(fs::read(public).unwrap(), fs::read(legacy).unwrap());
+    assert_success(&run(&["vault", "profiles", "laptop", "keys", "rotate"]));
+    assert_ne!(before, compare("fingerprint"));
+    compare("history");
+    let history = run(&[
+        "vault", "profiles", "laptop", "keys", "history", "--format", "tsv",
+    ]);
+    assert_success(&history);
+    assert!(String::from_utf8_lossy(&history.stdout).contains("\t2\tactive\t"));
 }
 
 #[test]

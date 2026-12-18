@@ -133,13 +133,26 @@ fn vault_profile_matches(matches: &ArgMatches) -> CliResult<()> {
     let (command, sub) = matches
         .subcommand()
         .ok_or_else(|| Error::InvalidInput("missing vault profiles command".to_string()))?;
+    if command == "create" {
+        super::protected::validate_method(sub)?;
+    }
+    if command == "keys" {
+        if let Some((action, options)) = sub.subcommand() {
+            if super::protected::PROFILE_KEY_ACTIONS.contains(&action) {
+                return profile_key_action(action, options, Some(&required_value(sub, "name")));
+            }
+        }
+    }
+    if super::protected::PROFILE_KEY_ACTIONS.contains(&command) {
+        return profile_key_action(command, sub, optional_value(sub, "name"));
+    }
     match command {
-        "create" if sub.get_flag("fido2") || sub.get_flag("passphrase") => {
+        "create" if super::protected::method(sub) != "vault" => {
             super::protected::manage(command, sub)
         }
-        "keys" | "verify" | "add-spare" | "protect" | "passphrase" => super::protected::manage(command, sub),
+        "devices" | "keys" | "verify" | "add-spare" | "protect" | "passphrase" => super::protected::manage(command, sub),
         "list" | "ls" => list_profiles_with_format(output_format_from_matches(sub)?),
-        "create" if sub.get_flag("password") => {
+        "create" if super::protected::password_type(sub) => {
             let name = optional_value(sub, "name")
                 .ok_or_else(|| cli_error("password profiles require an explicit name"))?;
             default_vault()?.create_password_profile(name)?;
@@ -148,7 +161,20 @@ fn vault_profile_matches(matches: &ArgMatches) -> CliResult<()> {
         }
         "create" => keygen_options(optional_value(sub, "name"), sub.get_flag("overwrite")),
         "password" => {
-            let password = default_vault()?.load_profile_password(&required_value(sub, "name"))?;
+            let name = required_value(sub, "name");
+            let vault = super::context::profile_vault()?;
+            let password = if vault.protected_profile_exists(&name)? {
+                if vault.protected_unlock_info(&name)?.contact.is_some() {
+                    return Err(cli_error("This Profile contains a key pair, not a generated password."));
+                }
+                super::protected::unlock(&vault, &name, sub, "Reveal Profile password", false)?
+                    .password()?.ok_or_else(|| cli_error("Missing Profile password."))?
+            } else {
+                if sub.get_flag("profile-stdin") || sub.get_flag("spare") || sub.contains_id("fido-key") {
+                    return Err(cli_error("This password Profile has no independent protection."));
+                }
+                vault.load_profile_password(&name)?
+            };
             password.with_bytes(|bytes| -> CliResult<()> {
                 if let Some(path) = optional_value(sub, "output") {
                     super::variables::write_output_file(path, bytes, sub.get_flag("overwrite"))?;
@@ -171,23 +197,12 @@ fn vault_profile_matches(matches: &ArgMatches) -> CliResult<()> {
             Ok(())
         }
         "email" => profile_email_values(&string_values(sub, "args")),
-        "fingerprint" => profile_fingerprint(&optional_string_arg(sub, "name")),
-        "history" => profile_history_with_format(
-            optional_value(sub, "name").unwrap_or(VaultDirectory::DEFAULT_KEY_NAME),
-            output_format_from_matches(sub)?,
-        ),
-        "publish" => publish_profile_options(PublishCliOptions::from_publish_matches(sub)?),
         "backup" if super::machine::configured()?=>Err(cli_error("private Profile backups would bypass machine protection. Export the public key instead")),
         "backup" => profile_backup_options(ProfileBackupArgs::from_matches(sub)),
         "restore" => profile_restore_options(ProfileRestoreArgs::from_matches(sub)),
-        "export" => export_public_options(
-            ProfileExportArgs::from_matches(sub),
-            KeyFormat::parse(optional_value(sub, "format").unwrap_or("lockbox"))?,
-        ),
         "remove" | "rm" | "delete" => {
             remove_key_options(sub)
         }
-        "rotate" => rotate_key(&optional_string_arg(sub, "name")),
         _ => Err(Error::InvalidInput(format!("unknown vault profiles command: {command}")).into()),
     }
 }
@@ -330,10 +345,25 @@ fn lockbox_alias_matches(matches: &ArgMatches) -> CliResult<()> {
     }
 }
 
-fn optional_string_arg(matches: &ArgMatches, name: &str) -> Vec<String> {
-    optional_value(matches, name)
-        .map(|value| vec![value.to_string()])
-        .unwrap_or_default()
+fn profile_key_action(action: &str, options: &ArgMatches, name: Option<&str>) -> CliResult<()> {
+    let profile = name.unwrap_or(VaultDirectory::DEFAULT_KEY_NAME);
+    let args = name.into_iter().map(str::to_owned).collect::<Vec<_>>();
+    match action {
+        "fingerprint" => profile_fingerprint(&args),
+        "rotate" => rotate_key(&args),
+        "history" => profile_history_with_format(profile, output_format_from_matches(options)?),
+        "publish" => {
+            publish_profile_options(PublishCliOptions::from_publish_matches(options, args)?)
+        }
+        "export" => export_public_options(
+            ProfileExportArgs {
+                name: profile.to_owned(),
+                output_path: required_value(options, "output"),
+            },
+            KeyFormat::parse(optional_value(options, "format").unwrap_or("lockbox"))?,
+        ),
+        _ => Err(cli_error("Unknown Profile key command.")),
+    }
 }
 
 fn fingerprint_input_matches(input: &str, computed_fingerprint: &[u8]) -> CliResult<bool> {
@@ -948,7 +978,7 @@ struct PublishCliOptions {
 }
 
 impl PublishCliOptions {
-    fn from_publish_matches(matches: &ArgMatches) -> CliResult<Self> {
+    fn from_publish_matches(matches: &ArgMatches, positionals: Vec<String>) -> CliResult<Self> {
         Ok(Self {
             format: required_value(matches, "format"),
             server: optional_value(matches, "server").map(str::to_string),
@@ -961,9 +991,7 @@ impl PublishCliOptions {
             fingerprint: None,
             fingerprint_channel: None,
             overwrite: false,
-            positionals: optional_value(matches, "name")
-                .map(|name| vec![name.to_string()])
-                .unwrap_or_default(),
+            positionals,
         })
     }
 
@@ -1357,6 +1385,11 @@ fn profile_restore_options(options: ProfileRestoreArgs) -> CliResult<()> {
 
 fn profile_backup_options(options: ProfileBackupArgs) -> CliResult<()> {
     let vault = default_vault()?;
+    if vault.protected_profile_exists(&options.name)? {
+        return Err(cli_error(
+            "Back up the entire Vault to preserve independent Profile protection.",
+        ));
+    }
     if vault.password_profile_exists(&options.name)? {
         let password = vault.load_profile_password(&options.name)?;
         let backup = PasswordProfileBackup {
@@ -1543,13 +1576,20 @@ fn list_profiles_with_format(format: OutputFormat) -> CliResult<()> {
         let email = vault
             .profile_email(&name)?
             .unwrap_or_else(|| "-".to_string());
-        let kind = if vault.password_profile_exists(&name)? {
+        let protected = vault
+            .protected_profile_exists(&name)?
+            .then(|| vault.protected_unlock_info(&name))
+            .transpose()?;
+        let kind = if vault.password_profile_exists(&name)?
+            || protected
+                .as_ref()
+                .is_some_and(|info| info.contact.is_none())
+        {
             "password"
         } else {
             "key-pair"
         };
-        let protection = if vault.protected_profile_exists(&name)? {
-            let info = vault.protected_profile_info(&name)?;
+        let protection = if let Some(info) = protected {
             let method = match info.policy {
                 None => "passphrase",
                 Some(revault_vault_api::FidoPolicy::Pin) => "FIDO2 PIN + touch",
@@ -2188,18 +2228,6 @@ impl ProfileRestoreArgs {
             name: matches.get_one::<String>("name").cloned(),
             input_path: required_value(matches, "input"),
             overwrite: matches.get_flag("overwrite"),
-        }
-    }
-}
-
-impl ProfileExportArgs {
-    fn from_matches(matches: &ArgMatches) -> Self {
-        Self {
-            name: matches
-                .get_one::<String>("name")
-                .cloned()
-                .unwrap_or_else(|| VaultDirectory::DEFAULT_KEY_NAME.to_string()),
-            output_path: required_value(matches, "output"),
         }
     }
 }

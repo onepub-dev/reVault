@@ -2,12 +2,12 @@
 use super::*;
 use revault_authenticator::{self as native, Credential, Verification};
 
-fn request<T>(
+fn request<T: Send>(
     name: &str,
     operation: &str,
     target: Option<&str>,
     policy: FidoPolicy,
-    run: impl FnOnce(Verification<'_>) -> native::Result<T>,
+    run: impl FnOnce(Verification<'_>) -> native::Result<T> + Send,
 ) -> CliResult<T> {
     let verified = policy == FidoPolicy::Pin;
     if !verified && cfg!(windows) {
@@ -21,8 +21,17 @@ fn request<T>(
     } else {
         Verification::Touch
     };
-    eprintln!("Touch the security key when it flashes.");
-    Ok(run(verification)?)
+    #[cfg(target_os = "linux")]
+    {
+        Ok(native::desktop::with_touch_prompt(name, move || {
+            run(verification)
+        })?)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        eprintln!("Touch the security key when it flashes.");
+        Ok(run(verification)?)
+    }
 }
 
 pub(super) fn enrol(
@@ -53,26 +62,48 @@ fn native_key(key: &FidoCredential) -> Credential {
     }
 }
 
+fn eligible_keys(
+    names: &[String],
+    devices: &[FidoCredential],
+    selected: Option<&str>,
+    exclude: Option<&str>,
+) -> Vec<Credential> {
+    names
+        .iter()
+        .zip(devices)
+        .filter(|(label, _)| {
+            selected.is_none_or(|s| s == label.as_str()) && exclude != Some(label.as_str())
+        })
+        .map(|(_, key)| native_key(key))
+        .collect()
+}
+
+#[test]
+fn selected_enrolment_never_falls_back_to_another_key() {
+    let names = ["primary".to_owned(), "travel".to_owned()];
+    let devices = ["first", "second"].map(|id| FidoCredential {
+        id: id.into(),
+        public_key: String::new(),
+    });
+    let selected = eligible_keys(&names, &devices, Some("travel"), None);
+    assert_eq!(selected.len(), 1);
+    assert_eq!(selected[0].id, "second");
+    assert!(eligible_keys(&names, &devices, Some("unknown"), None).is_empty());
+    assert_eq!(eligible_keys(&names, &devices, None, None).len(), 2);
+}
+
 pub(super) fn unlock(
     name: &str,
-    info: &ProtectedProfileInfo,
+    info: &ProtectedProfileInfo<impl Sync>,
     selected: Option<&str>,
     exclude: Option<&str>,
     operation: &str,
     lockbox: bool,
 ) -> CliResult<SecretString> {
-    let keys: Vec<_> = info
-        .names
-        .iter()
-        .zip(&info.devices)
-        .filter(|(label, _)| {
-            selected.is_none_or(|s| s == label.as_str()) && exclude != Some(label.as_str())
-        })
-        .map(|(_, key)| native_key(key))
-        .collect();
+    let keys = eligible_keys(&info.names, &info.devices, selected, exclude);
     if keys.is_empty() {
         return Err(cli_error(
-            "no eligible key. Use keys list and authorise with a different enrolled key",
+            "no eligible key. Use devices list and authorise with a different enrolled key",
         ));
     }
     let policy = info.policy.ok_or_else(|| cli_error("FIDO2 required"))?;
@@ -80,7 +111,7 @@ pub(super) fn unlock(
         .then(|| approval_target(operation == "create"))
         .transpose()?;
     let display = match selected {
-        Some(label) => format!("{operation} (key {label})"),
+        Some(label) => format!("{operation} (label: {label})"),
         None => operation.to_owned(),
     };
     let output = request(name, &display, target.as_deref(), policy, |v| {

@@ -2300,9 +2300,11 @@ fn key_directory_backup_record_path(lockbox_id: LockboxId) -> Result<LockboxPath
     LockboxPath::new(format!("/key_directories/{lockbox_id}.keydir"))
 }
 
+const REMEMBERED_PASSWORD_PREFIX: &str = "LOCKBOX_VAULT_LOCKBOX_PASSWORD_";
+
 fn lockbox_password_variable_name(lockbox_id: LockboxId) -> Result<VariableName> {
     VariableName::new(format!(
-        "LOCKBOX_VAULT_LOCKBOX_PASSWORD_{}",
+        "{REMEMBERED_PASSWORD_PREFIX}{}",
         crate::encode_hex(lockbox_id.as_bytes())
     ))
 }

@@ -1,4 +1,4 @@
-//! Independent key-pair identities. Never put these into the ordinary
+//! Independent key-pair and password Profiles. Never put these into the ordinary
 //! private-key variables, owner cache or automatic credential enumeration.
 use super::*;
 
@@ -42,9 +42,9 @@ struct Header {
 }
 
 /// Public metadata available before an independent unlock.
-pub struct ProtectedProfileInfo {
+pub struct ProtectedProfileInfo<C = ContactPublicKey> {
     /// Public recipient key.
-    pub contact: ContactPublicKey,
+    pub contact: C,
     /// Public signing key for fingerprint checks and publication.
     pub signing: Vec<u8>,
     /// Per-enrolment hmac-secret salt.
@@ -62,7 +62,7 @@ pub struct ProtectedProfileInfo {
 
 const BUDGET: u32 = revault_lockbox_api::DEFAULT_PASSWORD_SLOT_BUDGET;
 
-impl ProtectedProfileInfo {
+impl<C> ProtectedProfileInfo<C> {
     /// Check the proposed name and work budget before touching a new key.
     pub fn check_new_key(&self, label: &str) -> Result<()> {
         if self.policy.is_none() {
@@ -191,7 +191,7 @@ fn credential(secret: &SecretString, policy: Option<FidoPolicy>) -> Result<Secre
 pub struct ProtectedProfile {
     name: String,
     vault_id: LockboxId,
-    contact: ContactKeyPair,
+    material: ProfileMaterial,
     signer: OwnerSigningKeyPair,
     expires: std::time::Instant,
     generations: Vec<(u16, SecretString, SecretString)>,
@@ -199,7 +199,37 @@ pub struct ProtectedProfile {
     revision: [u8; 32],
 }
 
+enum ProfileMaterial {
+    KeyPair(ContactKeyPair),
+    Password(SecretString),
+}
+
 impl ProtectedProfile {
+    fn public_contact(&self) -> Vec<u8> {
+        match &self.material {
+            ProfileMaterial::KeyPair(pair) => pair.public_key().to_bytes(),
+            ProfileMaterial::Password(_) => Vec::new(),
+        }
+    }
+
+    /// Retrieve the generated password only from a live, independently unlocked Profile.
+    pub fn password(&self) -> Result<Option<SecretString>> {
+        self.check_live()?;
+        match &self.material {
+            ProfileMaterial::Password(secret) => Ok(Some(secret.try_clone()?)),
+            ProfileMaterial::KeyPair(_) => Ok(None),
+        }
+    }
+
+    fn key_pair(&self) -> Result<&ContactKeyPair> {
+        match &self.material {
+            ProfileMaterial::KeyPair(pair) => Ok(pair),
+            ProfileMaterial::Password(_) => Err(Error::InvalidOperation(
+                "Password Profiles have no public key.".into(),
+            )),
+        }
+    }
+
     const LIFETIME: std::time::Duration = std::time::Duration::from_secs(300);
 
     fn check_live(&self) -> Result<()> {
@@ -226,25 +256,25 @@ impl ProtectedProfile {
             path.as_ref(),
             LockboxProtection::ContactPublicKey {
                 name: None,
-                contact: self.contact.public_key(),
+                contact: self.key_pair()?.public_key(),
             },
             &self.signer,
         )
     }
 
-    fn access(&self) -> Result<LockboxOpen<'static>> {
+    fn access(&self) -> Result<LockboxOpen<'_>> {
         self.check_live()?;
-        Ok(LockboxOpen::ContactKeyPair(
-            ContactKeyPair::from_private_key_record(self.contact.private_key_record()?)?,
-        ))
+        match &self.material {
+            ProfileMaterial::Password(password) => Ok(LockboxOpen::Password(password)),
+            ProfileMaterial::KeyPair(pair) => Ok(LockboxOpen::ContactKeyPair(
+                ContactKeyPair::from_private_key_record(pair.private_key_record()?)?,
+            )),
+        }
     }
 
     // A rotation does not rewrite existing Lockboxes. Only retry a key
     // mismatch, and only with generations of this same unlocked Profile.
-    fn with_generation<T>(
-        &self,
-        mut open: impl FnMut(LockboxOpen<'static>) -> Result<T>,
-    ) -> Result<T> {
+    fn with_generation<T>(&self, mut open: impl FnMut(LockboxOpen<'_>) -> Result<T>) -> Result<T> {
         match open(self.access()?) {
             Err(Error::InvalidKey) => {}
             other => return other,
@@ -254,7 +284,7 @@ impl ProtectedProfile {
             let mut bytes = SecretVec::new();
             key.append_to_secure_vec(&mut bytes)?;
             let pair = import_private_key(bytes)?;
-            if pair.public_key().to_bytes() == self.contact.public_key().to_bytes() {
+            if pair.public_key().to_bytes() == self.public_contact() {
                 continue;
             }
             match open(LockboxOpen::ContactKeyPair(pair)) {
@@ -297,7 +327,7 @@ fn corrupt() -> Error {
 
 // The complete public header is authenticated inside the encrypted Lockbox.
 struct Record {
-    info: ProtectedProfileInfo,
+    info: ProtectedProfileInfo<Option<ContactPublicKey>>,
     header: Vec<u8>,
     encrypted: Vec<u8>,
 }
@@ -362,7 +392,13 @@ impl Record {
             policy,
             devices,
             recovery,
-            contact: ContactPublicKey::from_bytes(&contact)?,
+            // An empty contact denotes a password-only payload. The header
+            // is bound to the encrypted record and checked again on unlock.
+            contact: if contact.is_empty() {
+                None
+            } else {
+                Some(ContactPublicKey::from_bytes(&contact)?)
+            },
             signing,
         };
         Ok(Self {
@@ -386,7 +422,7 @@ impl VaultDirectory {
         Ok(self.lockbox.borrow().stat(&path(name)?).is_some())
     }
 
-    /// Names of independently protected key pairs.
+    /// Names of independently protected Profiles.
     pub fn list_protected_profiles(&self) -> Result<Vec<String>> {
         self.list_record_names(ROOT, ".lbox")
     }
@@ -397,7 +433,64 @@ impl VaultDirectory {
 
     /// Public contact and available unlock methods.
     pub fn protected_profile_info(&self, name: &str) -> Result<ProtectedProfileInfo> {
+        let info = self.protected_unlock_info(name)?;
+        Ok(ProtectedProfileInfo {
+            contact: info.contact.ok_or_else(|| {
+                Error::InvalidOperation("Password Profiles have no public key.".into())
+            })?,
+            signing: info.signing,
+            names: info.names,
+            slots: info.slots,
+            devices: info.devices,
+            salt: info.salt,
+            policy: info.policy,
+            recovery: info.recovery,
+        })
+    }
+
+    /// Unlock metadata for both kinds. A password Profile has no public contact.
+    pub fn protected_unlock_info(
+        &self,
+        name: &str,
+    ) -> Result<ProtectedProfileInfo<Option<ContactPublicKey>>> {
         Ok(self.protected_record(name)?.info)
+    }
+
+    /// Generate a password directly inside independent protection.
+    pub fn create_protected_password_profile(
+        &self,
+        name: &str,
+        factors: ProfileEnrollment,
+    ) -> Result<()> {
+        if self.profile_exists(name)? {
+            return Err(Error::AlreadyExists(format!("vault profile {name}")));
+        }
+        self.seal_password(name, Self::generate_profile_password()?, factors)
+    }
+
+    /// Seal an existing Vault-only password without changing its bytes.
+    pub fn protect_password_profile(&self, name: &str, factors: ProfileEnrollment) -> Result<()> {
+        self.seal_password(name, self.load_profile_password(name)?, factors)
+    }
+
+    fn seal_password(
+        &self,
+        name: &str,
+        password: SecretString,
+        factors: ProfileEnrollment,
+    ) -> Result<()> {
+        let profile = ProtectedProfile {
+            name: name.into(),
+            vault_id: self.lockbox.borrow().lockbox_id(),
+            material: ProfileMaterial::Password(password),
+            // This signer authenticates only the internal encrypted record.
+            signer: OwnerSigningKeyPair::generate()?,
+            generations: Vec::new(),
+            wrapping_key: None,
+            revision: [0; 32],
+            expires: std::time::Instant::now() + ProtectedProfile::LIFETIME,
+        };
+        self.seal_profile(&profile, factors, false)
     }
 
     /// Generate independent opening and signing keys. Never copy the default signer.
@@ -412,7 +505,7 @@ impl VaultDirectory {
         let profile = ProtectedProfile {
             name: name.to_owned(),
             vault_id: self.lockbox.borrow().lockbox_id(),
-            contact: ContactKeyPair::generate()?,
+            material: ProfileMaterial::KeyPair(ContactKeyPair::generate()?),
             signer: OwnerSigningKeyPair::generate()?,
             generations: Vec::new(),
             wrapping_key: None,
@@ -483,22 +576,28 @@ impl VaultDirectory {
             names: factors.names,
             slots,
             recovery: factors.recovery.is_some(),
-            contact: profile.contact.public_key().to_bytes(),
+            contact: profile.public_contact(),
             signing: profile.signer.public_key().to_bytes(),
         })?;
         inner.set_variable(
             &VariableName::new("BINDING")?,
             &binding(&profile.name, profile.vault_id, &bytes),
         )?;
-        for (key, private) in [
-            ("CONTACT", profile.contact.private_key_record()?),
-            ("SIGNER", profile.signer.private_key_record()?),
-        ] {
-            inner.set_secret_variable(
-                &VariableName::new(key)?,
-                &SecretString::from_secure_vec(hex_encode_secret(private)?),
-            )?;
-        }
+        inner.set_secret_variable(
+            &VariableName::new("SIGNER")?,
+            &SecretString::from_secure_vec(hex_encode_secret(
+                profile.signer.private_key_record()?,
+            )?),
+        )?;
+        match &profile.material {
+            ProfileMaterial::KeyPair(pair) => inner.set_secret_variable(
+                &VariableName::new("CONTACT")?,
+                &SecretString::from_secure_vec(hex_encode_secret(pair.private_key_record()?)?),
+            )?,
+            ProfileMaterial::Password(password) => {
+                inner.set_secret_variable(&VariableName::new("PASSWORD")?, password)?
+            }
+        };
         for (index, opening, signing) in &profile.generations {
             inner.set_secret_variable(&VariableName::new(format!("OPEN_{index}"))?, opening)?;
             inner.set_secret_variable(&VariableName::new(format!("SIGN_{index}"))?, signing)?;
@@ -512,6 +611,34 @@ impl VaultDirectory {
         }
         let name = &profile.name;
         let destination = path(name)?;
+        if let ProfileMaterial::Password(original) = &profile.material {
+            if verified.password()?.as_ref() != Some(original) {
+                return Err(corrupt());
+            }
+            if !replace && self.password_profile_exists(name)? {
+                let mut vault = self.lockbox.borrow_mut();
+                // Auto Open may have copied this exact password under one or
+                // more Lockbox IDs. Remove those shortcuts in the same commit.
+                for (variable, _) in vault.list_variables()? {
+                    if variable
+                        .as_str()
+                        .trim_start_matches('/')
+                        .starts_with(REMEMBERED_PASSWORD_PREFIX)
+                        && vault
+                            .with_secret_variable(&variable, |saved| saved == original)?
+                            .unwrap_or(false)
+                    {
+                        vault.delete_variable(&variable)?;
+                    }
+                }
+                vault.create_parent_dirs_for(&destination)?;
+                vault.add_file(&destination, &bytes, false)?;
+                vault.delete_variable(&password_profiles::variable(name)?)?;
+                vault.commit()?;
+                drop(vault);
+                return set_private_file_permissions(&self.path);
+            }
+        }
         if replace || !self.private_key_exists(name)? {
             return self.put_record_with_replace(&destination, &bytes, replace);
         }
@@ -539,7 +666,7 @@ impl VaultDirectory {
         Ok(ProtectedProfile {
             name: name.to_owned(),
             vault_id: self.lockbox.borrow().lockbox_id(),
-            contact,
+            material: ProfileMaterial::KeyPair(contact),
             signer,
             generations: Vec::new(),
             wrapping_key: None,
@@ -616,8 +743,18 @@ impl VaultDirectory {
     pub fn protect_with_vault(&self, profile: ProtectedProfile) -> Result<()> {
         self.validate_handle(&profile)?;
         let name = &profile.name;
-        let opening =
-            SecretString::from_secure_vec(export_private_key(&profile.contact, KeyFormat::RawHex)?);
+        if let ProfileMaterial::Password(password) = &profile.material {
+            let mut vault = self.lockbox.borrow_mut();
+            vault.set_secret_variable(&password_profiles::variable(name)?, password)?;
+            vault.delete(&path(name)?)?;
+            vault.commit()?;
+            drop(vault);
+            return set_private_file_permissions(&self.path);
+        }
+        let opening = SecretString::from_secure_vec(export_private_key(
+            profile.key_pair()?,
+            KeyFormat::RawHex,
+        )?);
         let signing =
             SecretString::from_secure_vec(hex_encode_secret(profile.signer.private_key_record()?)?);
         let mut vault = self.lockbox.borrow_mut();
@@ -792,7 +929,7 @@ impl VaultDirectory {
             slots: info.slots,
             devices: info.devices,
             recovery: info.recovery,
-            contact: profile.contact.public_key().to_bytes(),
+            contact: profile.public_contact(),
             signing: profile.signer.public_key().to_bytes(),
         })?;
         inner.set_variable(
@@ -845,10 +982,22 @@ impl VaultDirectory {
             decode_hex_secret_in_place(&mut bytes)?;
             Ok(bytes)
         };
-        let contact = ContactKeyPair::from_private_key_record(read("CONTACT")?)?;
+        let material = match record.info.contact {
+            Some(public) => {
+                let pair = ContactKeyPair::from_private_key_record(read("CONTACT")?)?;
+                if pair.public_key().to_bytes() != public.to_bytes() {
+                    return Err(corrupt());
+                }
+                ProfileMaterial::KeyPair(pair)
+            }
+            None => ProfileMaterial::Password(
+                inner
+                    .with_secret_variable(&VariableName::new("PASSWORD")?, SecretString::try_clone)?
+                    .ok_or_else(corrupt)??,
+            ),
+        };
         let signer = OwnerSigningKeyPair::from_private_key_record(read("SIGNER")?)?;
-        if contact.public_key().to_bytes() != record.info.contact.to_bytes()
-            || signer.public_key().to_bytes() != record.info.signing
+        if signer.public_key().to_bytes() != record.info.signing
             || !inner.owner_signing_key_matches(&signer)?
         {
             return Err(corrupt());
@@ -874,7 +1023,7 @@ impl VaultDirectory {
             revision: Sha256::digest(&record.header).into(),
             name: name.to_owned(),
             vault_id,
-            contact,
+            material,
             signer,
             expires: std::time::Instant::now() + ProtectedProfile::LIFETIME,
         })
@@ -887,6 +1036,61 @@ mod tests {
 
     fn secret(value: &[u8]) -> SecretString {
         SecretString::try_from_slice(value).unwrap()
+    }
+
+    #[test]
+    fn protected_password_device_lifecycle() -> Result<()> {
+        let root = tempfile::tempdir().unwrap();
+        set_private_dir_permissions(root.path())?;
+        let path = root.path().join("vault.lbox");
+        let outer = secret(b"ordinary vault password");
+        let vault = VaultDirectory::create_file(&path, &outer)?;
+        let mut factors = ProfileEnrollment::fido2(FidoPolicy::Pin)?;
+        let key = |id: &str| FidoCredential {
+            id: id.into(),
+            public_key: "simulated".into(),
+        };
+        let first = secret(&[1; 32]);
+        let second = secret(&[2; 32]);
+        let recovery = secret(b"independent offline recovery");
+        factors.add_device(key("a"), first.try_clone()?)?;
+        factors.set_recovery(recovery.try_clone()?)?;
+        vault.create_protected_password_profile("deploy", factors)?;
+        drop(vault);
+        let vault = VaultDirectory::open_file(&path, &outer)?;
+        assert!(!vault
+            .list_password_profiles()?
+            .iter()
+            .any(|s| s == "deploy"));
+        assert!(vault.load_profile_password("deploy").is_err());
+        assert!(vault.protected_profile_info("deploy").is_err());
+        assert!(vault.unlock_fido_profile("deploy", &second).is_err());
+        let original = vault
+            .unlock_fido_profile("deploy", &first)?
+            .password()?
+            .unwrap();
+        assert!(original.with_bytes(|bytes| bytes.len() == 64)?);
+        vault.add_profile_key("deploy", &first, "office", key("b"), &second)?;
+        vault.remove_profile_key("deploy", &second, "primary")?;
+        assert!(vault.unlock_fido_profile("deploy", &first).is_err());
+        assert!(
+            vault
+                .unlock_fido_profile("deploy", &second)?
+                .password()?
+                .unwrap()
+                == original
+        );
+        let unlocked = vault.unlock_protected_profile("deploy", &recovery)?;
+        vault.protect_with_vault(unlocked)?;
+        assert!(vault.load_profile_password("deploy")? == original);
+        let id = vault.lockbox.borrow().lockbox_id();
+        vault.remember_lockbox_password(id, &original)?;
+        vault.protect_password_profile(
+            "deploy",
+            ProfileEnrollment::new(secret(b"a separate profile passphrase"))?,
+        )?;
+        assert!(vault.remembered_lockbox_password(id)?.is_none());
+        Ok(())
     }
 
     #[test]

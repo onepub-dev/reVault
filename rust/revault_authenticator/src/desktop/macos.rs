@@ -1,4 +1,4 @@
-use super::Pin;
+use super::{Decision, Pin};
 use objc2_core_foundation::*;
 
 pub(super) fn parent(child: u32) -> Option<(u32, String)> {
@@ -33,7 +33,7 @@ pub(super) fn parent(child: u32) -> Option<(u32, String)> {
     ))
 }
 
-pub(super) fn dialog(message: &str, verified: bool, notice: bool) -> Option<Pin> {
+pub(super) fn dialog(message: &str, verified: bool, notice: bool) -> Option<Decision> {
     let title = CFString::from_str(if notice {
         "reVault — Access notification"
     } else {
@@ -66,26 +66,39 @@ pub(super) fn dialog(message: &str, verified: bool, notice: bool) -> Option<Pin>
         let mut status = 0;
         let dialog = CFUserNotification::new(
             None,
-            if notice { 6. } else { 60. },
+            if notice {
+                6.
+            } else {
+                super::APPROVAL_TIMEOUT.as_secs_f64()
+            },
             if verified { 1 << 16 } else { 0 },
             &mut status,
             Some(dictionary.as_opaque()),
         )?;
         let mut flags = 0;
         if status != 0
-            || dialog.receive_response(if notice { 6. } else { 60. }, &mut flags) != 0
-            || flags & 3 != 1
+            || dialog.receive_response(
+                if notice {
+                    6.
+                } else {
+                    super::APPROVAL_TIMEOUT.as_secs_f64()
+                },
+                &mut flags,
+            ) != 0
         {
             return None;
         }
+        if flags & 3 != 1 {
+            return Some(Decision::Denied);
+        }
         if verified {
-            Some(Pin::new(
+            Some(Decision::Approved(Pin::new(
                 dialog
                     .response_value(kCFUserNotificationTextFieldValuesKey, 0)?
                     .to_string(),
-            ))
+            )))
         } else {
-            Some(Pin::default())
+            Some(Decision::Approved(Pin::default()))
         }
     }
 }

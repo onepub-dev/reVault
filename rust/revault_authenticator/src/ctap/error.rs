@@ -136,6 +136,8 @@ pub enum Error {
     Pin(&'static str),
     /// A response field had an unexpected type or shape.
     Parse(&'static str),
+    /// Desktop consent or recovery setup could not complete.
+    Desktop(&'static str),
 }
 
 impl fmt::Display for Error {
@@ -147,6 +149,7 @@ impl fmt::Display for Error {
             Self::Hid(ref msg) => write!(f, "HID: {msg}"),
             Self::Cbor(ref msg) => write!(f, "cbor: {msg}"),
             Self::Pin(msg) => write!(f, "pin protocol: {msg}"),
+            Self::Desktop(msg) => f.write_str(msg),
             Self::Parse(msg) => write!(f, "parse: {msg}"),
         }
     }

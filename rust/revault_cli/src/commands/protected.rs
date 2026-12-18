@@ -35,7 +35,13 @@ pub(super) fn discover(path: &str) -> CliResult<Option<String>> {
     let slots: Vec<_> = file
         .key_slots
         .iter()
-        .filter(|s| s.protection == revault_lockbox_api::LockboxKeySlotProtection::Contact)
+        .filter(|s| {
+            matches!(
+                s.protection,
+                revault_lockbox_api::LockboxKeySlotProtection::Contact
+                    | revault_lockbox_api::LockboxKeySlotProtection::Password
+            )
+        })
         .map(|s| s.id)
         .collect();
     if slots.is_empty() {
@@ -93,29 +99,70 @@ fn flag(name: &'static str, help: &'static str) -> Arg {
 pub(super) fn factor_args() -> [Arg; 5] {
     [
         Arg::new("key-name")
-            .long("key-name")
+            .long("label")
+            .alias("key-name")
             .value_name("NAME")
-            .requires("fido2")
-            .help("Name the new FIDO2 key (default primary)."),
-        flag("fido2", "Require a FIDO2 key with PIN and touch.").conflicts_with("passphrase"),
+            .requires("method")
+            .help("Label this enrolment (default primary)."),
+        flag(
+            "fido2",
+            "Protect this Profile with a FIDO2 device. Requires PIN and touch by default.",
+        )
+        .long("device")
+        .alias("fido2")
+        .hide(true)
+        .conflicts_with("passphrase"),
         flag(
             "touch-only",
             "Require presence only, without verifying the user.",
         )
-        .requires("fido2"),
+        .requires("method"),
         flag(
             "with-spare",
             "Enrol a second key instead of generating a recovery code.",
         )
-        .requires("fido2"),
+        .requires("method"),
         flag(
             "passphrase",
             "Protect the Profile with an independent passphrase.",
-        ),
+        )
+        .hide(true),
     ]
 }
 
-pub(super) fn commands() -> [Command; 5] {
+pub(super) fn password_type(args: &ArgMatches) -> bool {
+    args.get_flag("password")
+        || args
+            .get_one::<String>("type")
+            .is_some_and(|v| v == "password")
+}
+
+pub(super) fn method(args: &ArgMatches) -> &str {
+    if args.get_flag("fido2") {
+        "device"
+    } else if args.get_flag("passphrase") {
+        "passphrase"
+    } else {
+        args.get_one::<String>("protection")
+            .map_or("vault", String::as_str)
+    }
+}
+
+pub(super) fn validate_method(args: &ArgMatches) -> CliResult<()> {
+    if method(args) != "device"
+        && (args.contains_id("key-name")
+            || args.get_flag("with-spare")
+            || args.get_flag("touch-only"))
+    {
+        return Err(cli_error("Device options require device protection."));
+    }
+    Ok(())
+}
+
+pub(super) const PROFILE_KEY_ACTIONS: &[&str] =
+    &["history", "rotate", "fingerprint", "publish", "export"];
+
+pub(super) fn commands() -> [Command; 6] {
     let named = |action: &'static str, about: &'static str| {
         Command::new(action)
             .about(about)
@@ -126,23 +173,46 @@ pub(super) fn commands() -> [Command; 5] {
         flag("recover", "Use the offline recovery code for this unlock.")
             .conflicts_with_all(["spare", "fido-key"])
     };
+    let devices = named("devices", "Manage physical security keys that unlock this Profile.")
+        .override_usage("lbx vault profiles <NAME> devices <COMMAND>")
+        .subcommand_required(true)
+        .disable_help_subcommand(true)
+        .subcommand(Command::new("list").visible_alias("ls")
+            .about("List enrolment labels and connected hardware.")
+            .override_usage("lbx vault profiles <NAME> devices list"))
+        .subcommand(Command::new("add")
+            .about("Add an enrolment under a new label.")
+            .override_usage("lbx vault profiles <NAME> devices add <LABEL>")
+            .arg(Arg::new("key-name").value_name("LABEL").required(true)))
+        .subcommand(Command::new("verify")
+            .about("Test only the enrolment with this label, then lock the Profile again.")
+            .override_usage("lbx vault profiles <NAME> devices verify <LABEL>")
+            .arg(Arg::new("key-name").value_name("LABEL").required(true).conflicts_with_all(["spare","fido-key"])))
+        .subcommand(Command::new("remove").visible_aliases(["rm","delete"])
+            .about("Remove one enrolment. Keep two unlock routes.")
+            .override_usage("lbx vault profiles <NAME> devices remove <LABEL>")
+            .arg(Arg::new("key-name").value_name("LABEL").required(true)))
+        .after_help("Examples:\n  lbx vault profiles production devices list\n  lbx vault profiles production devices add backup\n  lbx vault profiles production devices verify backup\n  lbx vault profiles production devices remove backup");
+    // Keep existing scripts working without advertising device actions under keys.
+    let keys = named("keys", "Manage the Profile’s cryptographic keys.")
+        .override_usage("lbx vault profiles <NAME> keys <COMMAND>")
+        .subcommand_required(true)
+        .disable_help_subcommand(true)
+        .subcommands(devices.get_subcommands().filter(|cmd| cmd.get_name() != "verify").cloned().map(|cmd| cmd.hide(true)))
+        .after_help("Examples:\n  lbx vault profiles laptop keys export laptop.pub\n  lbx vault profiles laptop keys history\n\nTo manage physical security keys, use lbx vault profiles laptop devices --help.");
     [
-        named("keys","List, enrol or remove named FIDO2 keys.")
-            .override_usage("lbx vault profiles <NAME> keys <COMMAND>")
-            .subcommand_required(true)
-            .disable_help_subcommand(true)
-            .subcommand(Command::new("list").visible_alias("ls").about("List enrolled keys and available hardware.").override_usage("lbx vault profiles <NAME> keys list"))
-            .subcommand(Command::new("add").about("Authorise with an existing key and register another.").override_usage("lbx vault profiles <NAME> keys add <KEY>").arg(Arg::new("key-name").required(true)))
-            .subcommand(Command::new("remove").visible_aliases(["rm","delete"]).about("Remove a key using a different enrolled key. Keep two unlock routes.").override_usage("lbx vault profiles <NAME> keys remove <KEY>").arg(Arg::new("key-name").required(true)))
-            .after_help("Examples:\n  lbx vault profiles production keys list\n  lbx vault profiles production keys add backup\n  lbx vault profiles production keys remove backup"),
+        devices,
+        keys,
         named(
             "verify",
             "Unlock and immediately lock the Profile without opening an archive.",
         )
-        .arg(recovery()),
+        .arg(recovery().help(
+            "Test the saved recovery code without replacing any devices or changing the code.",
+        )),
         named(
             "add-spare",
-            "Enrol a key named spare. Equivalent to keys add spare.",
+            "Enrol a key named spare. Equivalent to devices add spare.",
         ),
         named(
             "passphrase",
@@ -150,17 +220,27 @@ pub(super) fn commands() -> [Command; 5] {
         ),
         named(
             "protect",
-            "Change protection on a key-pair Profile, preserving its identity.",
+            "Replace the unlock methods while preserving the Profile’s keys or generated password.",
+        )
+        .override_usage("lbx vault profiles <NAME> protect <METHOD> [OPTIONS]")
+        .arg(
+            Arg::new("protection")
+                .value_name("METHOD")
+                .value_parser(["vault", "passphrase", "device"])
+                .help("Choose Vault-only access, a separate passphrase or a security device."),
         )
         .args(factor_args())
-        .arg(flag(
-            "vault",
-            "Remove independent protection after authorising with the existing credential.",
-        ))
+        .arg(
+            flag(
+                "vault",
+                "Remove independent protection after authorising with the existing credential.",
+            )
+            .hide(true),
+        )
         .arg(recovery())
         .group(
             clap::ArgGroup::new("method")
-                .args(["fido2", "passphrase", "vault"])
+                .args(["fido2", "passphrase", "vault", "protection"])
                 .required(true),
         ),
     ]
@@ -197,6 +277,7 @@ pub(super) fn target_first(args: &mut Vec<String>) {
                 | "delete"
                 | "rotate"
                 | "keys"
+                | "devices"
                 | "verify"
                 | "add-spare"
                 | "passphrase"
@@ -232,7 +313,7 @@ fn swap_key() -> CliResult<()> {
     Ok(())
 }
 
-fn recovery_code() -> CliResult<SecretString> {
+fn recovery_code(name: &str) -> CliResult<SecretString> {
     if !io::stderr().is_terminal() || !io::stdin().is_terminal() {
         return Err(cli_error(
             "a private terminal is required to record recovery material",
@@ -242,23 +323,26 @@ fn recovery_code() -> CliResult<SecretString> {
     getrandom::fill(&mut *bytes).map_err(|_| cli_error("recovery code unavailable"))?;
     let code = Zeroizing::new(revault_vault_api::encode_hex(&*bytes));
     let secret = SecretString::try_from_slice(code.as_bytes())?;
-    eprintln!("Keep this recovery code offline, separate from the Vault backup. It can replace the key.\n{}", code.as_str());
-    if profile_secret("Re-enter the saved recovery code: ", false)? != secret {
-        return Err(cli_error(
-            "recovery code mismatch, no Profile changes saved",
-        ));
+    #[cfg(target_os = "linux")]
+    revault_authenticator::desktop::confirm_recovery(name, &code)?;
+    #[cfg(not(target_os = "linux"))]
+    {
+        eprintln!("Recovery code for {name}\n{}\nKeep it offline, separate from your Vault backup. It can replace your security key.", code.as_str());
+        eprint!("Have you stored the code safely? Type yes to continue: ");
+        io::stderr().flush()?;
+        let mut answer = String::new();
+        io::stdin().read_line(&mut answer)?;
+        if answer.trim() != "yes" {
+            return Err(cli_error(
+                "recovery setup cancelled, no Profile changes saved",
+            ));
+        }
     }
     Ok(secret)
 }
 
 fn enrollment(name: &str, args: &ArgMatches) -> CliResult<ProfileEnrollment> {
-    if args
-        .try_get_one::<bool>("fido2")
-        .ok()
-        .flatten()
-        .copied()
-        .unwrap_or(false)
-    {
+    if args.try_get_one::<bool>("fido2").ok().flatten().is_some() && method(args) == "device" {
         require_enrolment_terminal()?;
         let policy = if args.get_flag("touch-only") {
             FidoPolicy::Touch
@@ -281,7 +365,7 @@ fn enrollment(name: &str, args: &ArgMatches) -> CliResult<ProfileEnrollment> {
             let (key, response) = fido::enrol(name, policy, factors.challenge(), "spare", &[key])?;
             factors.add_device(key, response)?;
         } else {
-            factors.set_recovery(recovery_code()?)?;
+            factors.set_recovery(recovery_code(name)?)?;
         }
         return Ok(factors);
     }
@@ -294,6 +378,33 @@ fn enrollment(name: &str, args: &ArgMatches) -> CliResult<ProfileEnrollment> {
     Ok(ProfileEnrollment::new(secret)?)
 }
 
+fn recovery_input(name: &str, input: SecretString) -> CliResult<SecretString> {
+    let label = revault_authenticator::desktop::recovery_label(name);
+    let decoded = input.with_bytes(|bytes| -> CliResult<Option<Zeroizing<[u8; 64]>>> {
+        if !bytes.starts_with(b"reVault recovery code for ") {
+            return Ok(None);
+        }
+        let code = bytes.strip_prefix(label.as_bytes()).ok_or_else(|| {
+            cli_error(
+                "The copied recovery code is labelled for another Profile. Check the Profile name.",
+            )
+        })?;
+        if code.len() != 64 || !code.iter().all(u8::is_ascii_hexdigit) {
+            return Err(cli_error(
+                "The copied recovery code is incomplete or invalid.",
+            ));
+        }
+        let mut output = Zeroizing::new([0u8; 64]);
+        output.copy_from_slice(code);
+        Ok(Some(output))
+    })??;
+    // Allocate protected memory only after the read guard has been released.
+    match decoded {
+        Some(code) => Ok(SecretString::try_from_slice(&*code)?),
+        None => Ok(input),
+    }
+}
+
 pub(super) fn unlock(
     vault: &VaultDirectory,
     name: &str,
@@ -301,7 +412,7 @@ pub(super) fn unlock(
     operation: &str,
     lockbox: bool,
 ) -> CliResult<ProtectedProfile> {
-    let info = vault.protected_profile_info(name)?;
+    let info = vault.protected_unlock_info(name)?;
     let recover = args
         .try_get_one::<bool>("recover")
         .ok()
@@ -325,6 +436,11 @@ pub(super) fn unlock(
     if secret.is_empty() {
         return Err(cli_error("missing Profile credential"));
     }
+    let secret = if recover {
+        recovery_input(name, secret)?
+    } else {
+        secret
+    };
     Ok(vault.unlock_protected_profile(name, &secret)?)
 }
 
@@ -338,33 +454,33 @@ fn key_selector(args: &ArgMatches) -> Option<&str> {
 fn validate_label(label: &str) -> CliResult<()> {
     revault_vault_api::validate_vault_record_name(label)?;
     if label.len() > 64 {
-        return Err(cli_error("key names cannot exceed 64 characters"));
+        return Err(cli_error("Enrolment labels cannot exceed 64 characters"));
     }
     Ok(())
 }
 
-fn manage_keys(
+fn manage_devices(
     vault: &VaultDirectory,
     name: &str,
     args: &ArgMatches,
     alias: bool,
 ) -> CliResult<()> {
     if !vault.protected_profile_exists(name)? {
-        return Err(cli_error("key management requires a FIDO2 Profile"));
+        return Err(cli_error("Device management requires a FIDO2 Profile."));
     }
-    let info = vault.protected_profile_info(name)?;
+    let info = vault.protected_unlock_info(name)?;
     let policy = info
         .policy
-        .ok_or_else(|| cli_error("use protect --fido2 first"))?;
+        .ok_or_else(|| cli_error("use protect device first"))?;
     let (action, label) = if alias {
         ("add", "spare")
     } else {
         let (action, sub) = args
             .subcommand()
-            .ok_or_else(|| cli_error("missing key command"))?;
+            .ok_or_else(|| cli_error("missing device command"))?;
         if action == "list" {
             for label in &info.names {
-                println!("Enrolled key: {label}");
+                println!("Enrolment label: {label}");
             }
             println!(
                 "Offline recovery: {}",
@@ -391,6 +507,20 @@ fn manage_keys(
         )
     };
     validate_label(label)?;
+    if action == "verify" {
+        if key_selector(args).is_some() {
+            return Err(cli_error("Specify only the label after devices verify."));
+        }
+        if !info.names.iter().any(|item| item == label) {
+            return Err(cli_error(
+                "No enrolment has this label. Use devices list to check the labels.",
+            ));
+        }
+        let response = fido::unlock(name, &info, Some(label), None, "Verify Profile only", false)?;
+        vault.unlock_fido_profile(name, &response)?.lock();
+        println!("Verified enrolment {label} for Profile {name}.");
+        return Ok(());
+    }
     let remove = action == "remove";
     if remove {
         if !info.names.iter().any(|n| n == label) {
@@ -434,30 +564,39 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
         "create" => {
             if key_selector(args).is_some() {
                 return Err(cli_error(
-                    "use --key-name to name a new key or --with-spare to register two",
+                    "use --label to label a new enrolment or --with-spare to register two",
                 ));
             }
             if vault.profile_exists(name)? || vault.protected_profile_exists(name)? {
                 return Err(cli_error("Profile name already in use"));
             }
-            vault.create_protected_profile(name, enrollment(name, args)?)?;
+            let factors = enrollment(name, args)?;
+            if password_type(args) {
+                vault.create_protected_password_profile(name, factors)?;
+            } else {
+                vault.create_protected_profile(name, factors)?;
+            }
         }
         "protect" | "passphrase" => {
-            if action == "passphrase" && vault.protected_profile_info(name)?.policy.is_some() {
+            if action == "protect" {
+                validate_method(args)?;
+            }
+            if action == "passphrase" && vault.protected_unlock_info(name)?.policy.is_some() {
                 return Err(cli_error(
-                    "this Profile uses hardware. Use protect --passphrase to switch methods",
+                    "this Profile uses hardware. Use protect passphrase to switch methods",
                 ));
             }
             if action == "protect" && !vault.protected_profile_exists(name)? {
-                if !vault.private_key_exists(name)? {
-                    return Err(cli_error("protect requires a key-pair Profile"));
+                let password = vault.password_profile_exists(name)?;
+                if !password && !vault.private_key_exists(name)? {
+                    return Err(cli_error("Profile not found."));
                 }
                 if args.get_flag("recover") || key_selector(args).is_some() {
                     return Err(cli_error(
                         "no independent key or recovery credential enrolled",
                     ));
                 }
-                if args.get_flag("vault") {
+                if method(args) == "vault" {
                     return Ok(());
                 }
                 if name == VaultDirectory::DEFAULT_KEY_NAME {
@@ -466,12 +605,17 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
                     ));
                 }
                 eprintln!("Older backups and previously issued keys keep their original access. Use a fresh identity if those copies are untrusted.");
-                vault.protect_key_pair(name, enrollment(name, args)?)?;
+                let factors = enrollment(name, args)?;
+                if password {
+                    vault.protect_password_profile(name, factors)?;
+                } else {
+                    vault.protect_key_pair(name, factors)?;
+                }
                 revault_vault_api::forget_all()?;
                 println!("Profile {name} protection changed. Existing sessions cleared.");
                 return Ok(());
             }
-            let downgrade = action == "protect" && args.get_flag("vault");
+            let downgrade = action == "protect" && method(args) == "vault";
             let operation = if downgrade {
                 "Remove independent protection and allow Vault-only access"
             } else {
@@ -486,7 +630,7 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
             if action == "protect" {
                 eprintln!("Replacing all current unlock methods, including all named keys and recovery. Old backups keep their old credentials.");
             }
-            if action == "protect" && args.get_flag("fido2") {
+            if action == "protect" && method(args) == "device" {
                 eprint!("Connect the new key and press Enter to enrol it: ");
                 io::stderr().flush()?;
                 if !io::stdin().is_terminal() || io::stdin().read_line(&mut String::new())? == 0 {
@@ -496,7 +640,9 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
             vault.replace_profile_factors(old, enrollment(name, args)?)?;
         }
         "verify" => unlock(&vault, name, args, "Verify Profile only", false)?.lock(),
-        "keys" | "add-spare" => return manage_keys(&vault, name, args, action == "add-spare"),
+        "devices" | "keys" | "add-spare" => {
+            return manage_devices(&vault, name, args, action == "add-spare")
+        }
         _ => return Err(cli_error("unknown protected Profile command")),
     }
     println!("Profile {name} — {action} succeeded");
@@ -506,6 +652,22 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recovery_accepts_labelled_and_plain_codes() {
+        let code = "ab".repeat(32);
+        let profile = "owner-2";
+        let record = format!(
+            "{}{code}",
+            revault_authenticator::desktop::recovery_label(profile)
+        );
+        let secret = |s: &str| SecretString::try_from_slice(s.as_bytes()).unwrap();
+        for value in [&record, &code] {
+            assert!(recovery_input(profile, secret(value)).unwrap() == secret(&code));
+        }
+        assert!(recovery_input("other", secret(&record)).is_err());
+        assert!(recovery_input(profile, secret(&record[..record.len() - 1])).is_err());
+    }
+
     fn parse(params: &str) -> Result<ArgMatches, clap::Error> {
         let mut args = params.split_whitespace().map(str::to_owned).collect();
         target_first(&mut args);
@@ -516,6 +678,13 @@ mod tests {
     #[test]
     fn named_keys_are_target_first() {
         for args in [
+            "vault profiles prod create --device --label office",
+            "vault profiles prod protect --device --label home",
+            "vault profiles prod devices verify travel",
+            "vault profiles prod devices list",
+            "vault profiles prod devices ls",
+            "vault profiles prod devices add travel",
+            "vault profiles prod devices remove travel --fido-key home",
             "vault profiles prod keys list",
             "vault profiles prod keys ls",
             "vault profiles prod keys add travel",
@@ -527,6 +696,13 @@ mod tests {
             parse(args).unwrap();
         }
         for args in [
+            "vault profiles prod devices verify",
+            "vault profiles prod devices verify travel --recover",
+            "vault profiles prod devices verify travel --use-label office",
+            "vault profiles prod devices verify travel --spare",
+            "vault profiles prod create --label office",
+            "vault profiles prod devices remove",
+            "vault profiles prod devices add",
             "vault profiles prod keys remove",
             "vault profiles prod keys add",
             "vault profiles prod create --key-name home",
@@ -538,6 +714,7 @@ mod tests {
     #[test]
     fn target_first_and_legacy_profile_forms_agree() {
         for args in [
+            "vault profiles prod create --device",
             "vault profiles prod create --fido2",
             "vault profile create prod --fido2",
         ] {

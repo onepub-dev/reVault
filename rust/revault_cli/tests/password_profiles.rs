@@ -524,6 +524,154 @@ fn password_profile_lifecycle_and_vaultless_server_access() {
 }
 
 #[test]
+fn password_profile_independent_protection_preserves_password_and_access() {
+    let f = Fixture::new();
+    f.ok(false, &["vault", "init"]);
+    let run = |args: &[&str], input: &str, success: bool| {
+        let mut child = f
+            .command(false, args)
+            .arg("--profile-stdin")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(
+            out.status.success(),
+            success,
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        if !success {
+            assert!(out.stdout.is_empty());
+        }
+        out.stdout
+    };
+    let old = "unique separate profile phrase\n";
+    let new = "updated independent profile phrase\n";
+    let reveal = ["vault", "profiles", "deploy", "password"];
+    run(
+        &[
+            "vault",
+            "profiles",
+            "deploy",
+            "create",
+            "--type",
+            "password",
+            "--protect",
+            "passphrase",
+        ],
+        &old.repeat(2),
+        true,
+    );
+    let original = run(&reveal, old, true);
+    assert_eq!(original.len(), 65);
+    run(&reveal, new, false);
+    f.fail(false, &reveal);
+    f.fail(
+        false,
+        &[
+            "vault",
+            "profiles",
+            "deploy",
+            "keys",
+            "export",
+            "invalid.pub",
+        ],
+    );
+    f.fail(
+        false,
+        &["vault", "profiles", "deploy", "backup", "invalid.backup"],
+    );
+    let listing = f.ok(false, &["vault", "profiles", "list", "--format", "tsv"]);
+    assert!(String::from_utf8_lossy(&listing)
+        .lines()
+        .any(|l| l.contains("deploy") && l.contains("password") && l.contains("passphrase")));
+    std::fs::write(f.root.path().join("item"), b"preserved payload").unwrap();
+    run(&["recipient.lbox", "create", "--for", "deploy"], old, true);
+    run(
+        &["recipient.lbox", "add", "item", "--profile", "deploy"],
+        old,
+        true,
+    );
+    assert_eq!(
+        run(&["recipient.lbox", "cat", "item"], old, true),
+        b"preserved payload"
+    );
+    f.fail(false, &["recipient.lbox", "cat", "item"]);
+    f.ok(false, &["existing.lbox", "create"]);
+    f.ok(false, &["existing.lbox", "open"]);
+    f.ok(false, &["existing.lbox", "add", "item"]);
+    run(&["existing.lbox", "access", "grant", "deploy"], old, true);
+    assert_eq!(
+        run(
+            &["existing.lbox", "cat", "item", "--profile", "deploy"],
+            old,
+            true
+        ),
+        b"preserved payload"
+    );
+    run(
+        &["protected.lbox", "create", "--profile", "deploy"],
+        old,
+        true,
+    );
+    run(
+        &["protected.lbox", "add", "item", "--profile", "deploy"],
+        old,
+        true,
+    );
+    let read = ["protected.lbox", "cat", "item", "--profile", "deploy"];
+    assert_eq!(run(&read, old, true), b"preserved payload");
+    run(&read, new, false);
+    f.fail(false, &["protected.lbox", "cat", "item"]);
+    run(
+        &["vault", "profiles", "deploy", "passphrase"],
+        &format!("{old}{new}{new}"),
+        true,
+    );
+    run(&reveal, old, false);
+    assert_eq!(run(&reveal, new, true), original);
+    run(
+        &["vault", "profiles", "deploy", "protect", "vault"],
+        new,
+        true,
+    );
+    assert_eq!(f.ok(false, &reveal), original);
+    run(
+        &["vault", "profiles", "deploy", "protect", "passphrase"],
+        &old.repeat(2),
+        true,
+    );
+    f.fail(false, &reveal);
+    run(
+        &["vault", "profiles", "deploy", "rename", "production"],
+        old,
+        true,
+    );
+    assert_eq!(
+        run(&["vault", "profiles", "production", "password"], old, true),
+        original
+    );
+    assert_eq!(
+        run(
+            &["protected.lbox", "cat", "item", "--profile", "production"],
+            old,
+            true
+        ),
+        b"preserved payload"
+    );
+    run(
+        &["vault", "profiles", "production", "remove", "--force"],
+        old,
+        true,
+    );
+    f.fail(false, &["vault", "profiles", "production", "password"]);
+}
+
+#[test]
 fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
     let f = Fixture::new();
     f.ok(false, &["vault", "init"]);
