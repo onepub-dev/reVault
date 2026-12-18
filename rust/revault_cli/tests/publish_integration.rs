@@ -100,9 +100,14 @@ fn service_profile_relay(machine: bool) {
             "vault",
             "profiles",
             "runner",
+            "keys",
             "publish",
             "--server",
             &url,
+            "--ttl",
+            "300",
+            "--max-receives",
+            "10",
             "--format",
             "key-value",
         ],
@@ -162,7 +167,7 @@ fn cli_publish_and_receive_with_two_servers() {
     let _agent_guard = common::TestAgentGuard::new(&agent_root, Some(&vault_root));
     init_vault_with_email(bin, &vault_root, &agent_root, "alice@example.test");
 
-    let publish = publish_contact(bin, &vault_root, &agent_root, &cluster);
+    let publish = publish_contact(bin, &vault_root, &agent_root, &cluster, true);
     let owner = cluster.owner_store(&publish.publish_code);
     let verified = owner.verify_email(&publish.verified_query_code, &publish.verified_query_token);
     assert!(verified.success, "profile verification did not succeed");
@@ -298,7 +303,7 @@ fn cli_publish_can_be_received_from_failover_path() {
     let _agent_guard = common::TestAgentGuard::new(&agent_root, Some(&vault_root));
     init_vault_with_email(bin, &vault_root, &agent_root, "alice@example.test");
 
-    let publish = publish_contact(bin, &vault_root, &agent_root, &cluster);
+    let publish = publish_contact(bin, &vault_root, &agent_root, &cluster, false);
     let owner_store = cluster.owner_store(&publish.publish_code);
     let (owner_id, _secondary_id) = cluster
         .publish_locator(&publish.publish_code)
@@ -369,24 +374,23 @@ fn publish_contact(
     vault_root: &PathBuf,
     agent_root: &PathBuf,
     cluster: &TwoServerCluster,
+    nested: bool,
 ) -> PublishedProfile {
     let topology_url = cluster.topology_url();
-    let publish = run_output_in(
-        bin,
-        &[
-            "vault",
-            "profile",
-            "publish",
-            "--topology-url",
-            &topology_url,
-            "--ttl",
-            "300",
-            "--max-receives",
-            "10",
-        ],
-        vault_root,
-        agent_root,
-    );
+    let mut args = vec!["vault", "profiles"];
+    if nested {
+        args.extend(["default", "keys"]);
+    }
+    args.extend([
+        "publish",
+        "--topology-url",
+        &topology_url,
+        "--ttl",
+        "300",
+        "--max-receives",
+        "10",
+    ]);
+    let publish = run_output_in(bin, &args, vault_root, agent_root);
     assert_success(&publish);
     let text = String::from_utf8_lossy(&publish.stdout);
     assert!(text.contains("Check your inbox and click the verification link"));

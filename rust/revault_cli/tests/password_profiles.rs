@@ -640,6 +640,21 @@ fn password_profile_independent_protection_preserves_password_and_access() {
         b"preserved payload"
     );
     f.fail(false, &["recipient.lbox", "cat", "item"]);
+    let selected = |args: &[&str]| {
+        let mut command = vec!["recipient.lbox"];
+        command.extend_from_slice(args);
+        command.extend(["--profile", "deploy"]);
+        run(&command, old, true)
+    };
+    selected(&["move", "/item", "/renamed"]);
+    assert!(String::from_utf8_lossy(&selected(&["list"])).contains("renamed"));
+    selected(&["extract", "/renamed", "restored"]);
+    assert_eq!(
+        std::fs::read(f.root.path().join("restored")).unwrap(),
+        b"preserved payload"
+    );
+    selected(&["remove", "--force", "/renamed"]);
+    assert!(!String::from_utf8_lossy(&selected(&["list"])).contains("renamed"));
     f.ok(false, &["existing.lbox", "create"]);
     f.ok(false, &["existing.lbox", "open"]);
     f.ok(false, &["existing.lbox", "add", "item"]);
@@ -1212,6 +1227,8 @@ fn system_export_uses_the_machine_vault_and_hashes_the_written_file() {
                 "export",
                 "server.pub",
                 "--system",
+                "--format",
+                "lockbox-pem",
             ],
         )
         .env("CREDENTIALS_DIRECTORY", root)
@@ -1219,6 +1236,16 @@ fn system_export_uses_the_machine_vault_and_hashes_the_written_file() {
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     let bytes = std::fs::read(root.join("server.pub")).unwrap();
+    let legacy = f
+        .command(
+            true,
+            &["vault", "profiles", "export", "legacy.pub", "--system"],
+        )
+        .env("CREDENTIALS_DIRECTORY", root)
+        .output()
+        .unwrap();
+    assert!(legacy.status.success(), "{legacy:?}");
+    assert_eq!(std::fs::read(root.join("legacy.pub")).unwrap(), bytes);
     assert_eq!(bytes, std::fs::read(root.join("reference.pub")).unwrap());
     let hash = revault_vault_api::encode_hex(&Sha256::digest(&bytes));
     assert!(String::from_utf8_lossy(&out.stdout).contains(&format!("file_sha256={hash}")));

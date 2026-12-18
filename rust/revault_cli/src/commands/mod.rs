@@ -9,6 +9,8 @@ mod extraction_limits;
 mod files;
 mod filters;
 mod form;
+#[cfg(all(test, target_os = "linux"))]
+mod hardware_fixture;
 mod help;
 mod helpers;
 mod item_descriptions;
@@ -79,7 +81,11 @@ pub(crate) fn run() -> CliResult<()> {
     clap_complete::CompleteEnv::with_factory(|| help::command(false))
         .bin(binary_name)
         .complete();
-    let mut args: Vec<String> = normalize_form_define_separator(std::env::args().skip(1).collect());
+    run_args(std::env::args().skip(1).collect())
+}
+
+fn run_args(args: Vec<String>) -> CliResult<()> {
+    let mut args = normalize_form_define_separator(args);
     protected::target_first(&mut args);
     reject_variables_set_single_dash_secret(&args)?;
 
@@ -309,7 +315,10 @@ pub(crate) fn run() -> CliResult<()> {
     if let Some(event) = request {
         event.complete(result.is_ok());
     }
-    record_e2e_invocation(command, command_matches, result.is_ok());
+    // Count the parsed command before dispatch aliases Lockbox inspection to doctor.
+    if let Some((name, args)) = matches.subcommand() {
+        record_e2e_invocation(name, args, result.is_ok());
+    }
     result
 }
 

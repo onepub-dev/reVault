@@ -271,6 +271,8 @@ fn cli_shards() -> Vec<(&'static str, Vec<&'static str>)> {
                 "mirror_cli",
                 "--test",
                 "password_profiles",
+                "--test",
+                "variable_editor_cli",
             ],
         ),
     ]

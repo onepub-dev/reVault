@@ -318,6 +318,10 @@ pub(super) fn target_first(args: &mut Vec<String>) {
 }
 
 fn require_enrolment_terminal() -> CliResult<()> {
+    #[cfg(all(test, target_os = "linux"))]
+    if super::hardware_fixture::active() {
+        return Ok(());
+    }
     if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
         return Err(cli_error(
             "a private terminal is required for hardware enrolment",
@@ -327,6 +331,10 @@ fn require_enrolment_terminal() -> CliResult<()> {
 }
 
 fn swap_key() -> CliResult<()> {
+    #[cfg(all(test, target_os = "linux"))]
+    if super::hardware_fixture::active() {
+        return Ok(());
+    }
     eprint!("Connect the new security key and press Enter: ");
     io::stderr().flush()?;
     if io::stdin().read_line(&mut String::new())? == 0 {
@@ -336,6 +344,12 @@ fn swap_key() -> CliResult<()> {
 }
 
 fn recovery_code(name: &str) -> CliResult<SecretString> {
+    #[cfg(all(test, target_os = "linux"))]
+    if super::hardware_fixture::active() {
+        return Ok(SecretString::try_from_slice(
+            super::hardware_fixture::CODE.as_bytes(),
+        )?);
+    }
     if !io::stderr().is_terminal() || !io::stdin().is_terminal() {
         return Err(cli_error(
             "a private terminal is required to record recovery material",

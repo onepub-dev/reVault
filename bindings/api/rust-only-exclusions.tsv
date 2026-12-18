@@ -135,3 +135,38 @@ pending_contact_restorations	CLI migration reminder and interrupted access-grant
 save_contact_restoration	CLI migration reminder and interrupted access-grant reconciliation.
 update_contact_restoration	CLI migration reminder and interrupted access-grant reconciliation.
 wrapped_grant_digest	CLI migration reminder and interrupted access-grant reconciliation.
+add_device	Native Profile enrolment builder. The ABI has no hardware challenge, desktop PIN or recovery secret transport.
+add_named_device	Native Profile enrolment builder. The ABI has no hardware challenge, desktop PIN or recovery secret transport.
+challenge	Native Profile enrolment builder. The ABI has no hardware challenge, desktop PIN or recovery secret transport.
+check_new_key	Native Profile enrolment builder. The ABI has no hardware challenge, desktop PIN or recovery secret transport.
+fido2	Native Profile enrolment builder. The ABI has no hardware challenge, desktop PIN or recovery secret transport.
+set_recovery	Native Profile enrolment builder. The ABI has no hardware challenge, desktop PIN or recovery secret transport.
+desktop_pin	Native Profile enrolment builder. The ABI has no hardware challenge, desktop PIN or recovery secret transport.
+add_profile_key	Native factor management uses the command-scoped unlock handle and locally verified credentials.
+add_profile_spare	Native factor management uses the command-scoped unlock handle and locally verified credentials.
+remove_profile_key	Native factor management uses the command-scoped unlock handle and locally verified credentials.
+unlock_desktop_pin	Native factor management uses the command-scoped unlock handle and locally verified credentials.
+unlock_fido_profile	Native factor management uses the command-scoped unlock handle and locally verified credentials.
+unlock_protected_profile	Native factor management uses the command-scoped unlock handle and locally verified credentials.
+replace_profile_factors	Native factor management uses the command-scoped unlock handle and locally verified credentials.
+create_protected_password_profile	CLI mixed Profile lifecycle with independent protection. Foreign Profile operations do not accept independent unlock handles.
+create_protected_profile	CLI mixed Profile lifecycle with independent protection. Foreign Profile operations do not accept independent unlock handles.
+protect_key_pair	CLI mixed Profile lifecycle with independent protection. Foreign Profile operations do not accept independent unlock handles.
+protect_password_profile	CLI mixed Profile lifecycle with independent protection. Foreign Profile operations do not accept independent unlock handles.
+protect_with_vault	CLI mixed Profile lifecycle with independent protection. Foreign Profile operations do not accept independent unlock handles.
+delete_unlocked_profile	CLI mixed Profile lifecycle with independent protection. Foreign Profile operations do not accept independent unlock handles.
+rename_unlocked_profile	CLI mixed Profile lifecycle with independent protection. Foreign Profile operations do not accept independent unlock handles.
+list_protected_profiles	Native Profile discovery and device selection metadata for interactive unlock.
+protected_profile_exists	Native Profile discovery and device selection metadata for interactive unlock.
+protected_profile_info	Native Profile discovery and device selection metadata for interactive unlock.
+protected_unlock_info	Native Profile discovery and device selection metadata for interactive unlock.
+lock	Scoped native Profile access. No unlocked Profile handle or borrowed secret crosses the ABI.
+password	Scoped native Profile access. No unlocked Profile handle or borrowed secret crosses the ABI.
+select_key_pair	Scoped native Profile access. No unlocked Profile handle or borrowed secret crosses the ABI.
+recipient_label	Scoped native Profile access. No unlocked Profile handle or borrowed secret crosses the ABI.
+known_owner_recipient	CLI local recipient selection and verified owner hints for authorising signed writes.
+recipient_profiles	CLI local recipient selection and verified owner hints for authorising signed writes.
+remember_verified_owner	CLI local recipient selection and verified owner hints for authorising signed writes.
+open_machine	Native service provisioning and platform credential access. The ABI has no machine credential provider contract.
+provider	Native service provisioning and platform credential access. The ABI has no machine credential provider contract.
+system_directive	Native service provisioning and platform credential access. The ABI has no machine credential provider contract.

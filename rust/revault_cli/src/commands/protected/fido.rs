@@ -41,6 +41,16 @@ pub(super) fn enrol(
     label: &str,
     existing: &[FidoCredential],
 ) -> CliResult<(FidoCredential, SecretString)> {
+    #[cfg(all(test, target_os = "linux"))]
+    if crate::commands::hardware_fixture::active() {
+        return Ok((
+            FidoCredential {
+                id: label.into(),
+                public_key: "fixture".into(),
+            },
+            crate::commands::hardware_fixture::response(label, salt)?,
+        ));
+    }
     let action = format!("Register and test key {label}");
     let exclude = existing.iter().map(native_key).collect::<Vec<_>>();
     let (key, output) = request(name, &action, None, policy, |v| {
@@ -105,6 +115,10 @@ pub(super) fn unlock(
         return Err(cli_error(
             "no eligible key. Use devices list and authorise with a different enrolled key",
         ));
+    }
+    #[cfg(all(test, target_os = "linux"))]
+    if crate::commands::hardware_fixture::active() {
+        return crate::commands::hardware_fixture::response(&keys[0].id, &info.salt);
     }
     let policy = info.policy.ok_or_else(|| cli_error("FIDO2 required"))?;
     let target = lockbox

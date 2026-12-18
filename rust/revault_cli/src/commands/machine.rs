@@ -72,7 +72,14 @@ pub(super) fn create(system: bool) -> CliResult<VaultDirectory> {
         ));
     }
     let blob = if system {
-        MachineProtector::provision_system()?
+        #[cfg(all(test, target_os = "linux"))]
+        let fixture = super::hardware_fixture::system_envelope();
+        #[cfg(not(all(test, target_os = "linux")))]
+        let fixture: Option<Vec<u8>> = None;
+        match fixture {
+            Some(blob) => blob,
+            None => MachineProtector::provision_system()?,
+        }
     } else {
         MachineProtector::provision()?
     };
