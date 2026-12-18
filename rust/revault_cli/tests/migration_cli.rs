@@ -1698,6 +1698,7 @@ fn all_migration_reports_partial_failures_and_can_be_repeated() {
     assert_failure_contains(&fixture.run(&["doctor", "migrate", "all"]), "--replace");
     let result = fixture.run(&["doctor", "migrate", "all", "--replace"]);
     assert_failure_contains(&result, "known Lockbox is missing");
+    assert!(!String::from_utf8_lossy(&result.stdout).contains("rotate that secret"));
     assert!(
         String::from_utf8_lossy(&result.stdout).contains("2 Lockboxes complete; 1 failed"),
         "stdout: {}\nstderr: {}",
@@ -1721,6 +1722,7 @@ fn all_migration_reports_partial_failures_and_can_be_repeated() {
     fixture.success(&["vault", "lockboxes", "forget", path(&missing)]);
     let repeated = fixture.success(&["doctor", "migrate", "all", "--replace"]);
     assert!(String::from_utf8_lossy(&repeated.stdout).contains("2 Lockboxes complete; 0 failed"));
+    assert!(!String::from_utf8_lossy(&repeated.stdout).contains("rotate that secret"));
     assert_eq!(
         fixture.success(&[path(&source), "cat", "/payload"]).stdout,
         b"bulk historical payload"

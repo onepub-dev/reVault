@@ -113,7 +113,6 @@ fn migrate_all(access: &Access) -> CliResult<()> {
     if !pending.is_empty() {
         println!("Review former recipients with lbx vault contact pending.");
     }
-    println!("Old Lockbox copies retain their original protection. Once every Lockbox holding a secret has been upgraded, rotate that secret at its issuing service and update the migrated copies.");
     if failed > 0 {
         return Err(cli_error("some known Lockboxes could not be migrated; resolve the reported failures and rerun `lbx doctor migrate all --replace`"));
     }
