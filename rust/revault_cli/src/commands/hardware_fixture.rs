@@ -130,7 +130,7 @@ fn hardware_cli_lifecycle() {
     profile("work keys remove legacy", true);
     assert!(!profile("work devices list", true).contains("legacy"));
     profile("travel create --protect device", true);
-    profile("travel devices add backup --use-label primary", true);
+    profile("travel devices add backup --authorise-with primary", true);
     profile("travel devices verify backup", true);
     profile("travel verify --recover --profile-stdin", true);
     profile("travel protect vault --recover --profile-stdin", true);
@@ -142,7 +142,7 @@ fn hardware_cli_lifecycle() {
     profile("travel devices verify safe", true);
     profile("travel protect device --label desk --label desk", false);
     profile("travel protect device --label a --label b --label c", false);
-    profile("travel verify --use-label safe", true);
+    profile("travel verify --authorise-with safe", true);
     profile("travel verify --recover --profile-stdin", false);
     invoke(false, &["session", "stop"], true);
 }

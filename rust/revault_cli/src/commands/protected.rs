@@ -227,10 +227,6 @@ pub(super) fn commands() -> [Command; 5] {
             .override_usage("lbx vault profiles <NAME> devices add <NEW_LABEL> [--authorise-with <EXISTING_LABEL>]")
             .arg(Arg::new("key-name").value_name("NEW_LABEL").required(true)
                 .help("A unique name you choose, such as backup or office."))
-            // Keep the global selector's ID so the same restriction reaches the unlock step.
-            .arg(Arg::new("fido-key").long("authorise-with").aliases(["use-label", "fido-key"])
-                .value_name("EXISTING_LABEL")
-                .help("Require this enrolled device to approve the change. By default, any enrolled device can approve."))
             .after_help("Example: lbx vault profiles production devices add backup --authorise-with primary\nFirst approve with primary. Then connect the device you want to register as backup. Each PIN belongs to the physical device used at that step."))
         .subcommand(Command::new("verify")
             .about("Test only the enrolment with this label, then lock the Profile again.")
@@ -774,7 +770,6 @@ mod tests {
             "vault profiles prod devices ls",
             "vault profiles prod devices add travel",
             "vault profiles prod devices add travel --authorise-with home",
-            "vault profiles prod devices add travel --use-label home",
             "vault profiles prod devices remove travel --fido-key home",
             "vault profiles prod keys list",
             "vault profiles prod keys ls",
@@ -789,12 +784,14 @@ mod tests {
         for args in [
             "vault profiles prod devices verify",
             "vault profiles prod devices verify travel --recover",
-            "vault profiles prod devices verify travel --use-label office",
+            "vault profiles prod devices verify travel --authorise-with office",
             "vault profiles prod devices verify travel --spare",
             "vault profiles prod create --label office",
             "vault profiles prod devices remove",
             "vault profiles prod devices add",
-            "vault profiles prod devices add travel --authorise-with home --use-label office",
+            "vault profiles prod devices add travel --use-label home",
+            "vault profiles prod verify --use-label home",
+            "vault profiles prod devices add travel --authorise-with home --authorise-with office",
             "vault profiles prod keys remove",
             "vault profiles prod keys add",
             "vault profiles prod create --key-name home",

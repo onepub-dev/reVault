@@ -150,7 +150,7 @@ fn assert_with(
         .is_some_and(|max| allowed.len() > max as usize)
     {
         return Err(Error::Parse(
-            "key credential list limit exceeded. Select one with --use-label NAME",
+            "key credential list limit exceeded. Select one with --authorise-with NAME",
         ));
     }
     // WebAuthn PRF domain separation. Windows applies this internally.

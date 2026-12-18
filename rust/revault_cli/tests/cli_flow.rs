@@ -293,7 +293,7 @@ fn help_is_grouped_and_commands_have_specific_help() {
     assert_success(&verbose);
     let verbose = String::from_utf8_lossy(&verbose.stdout);
     assert!(!verbose.contains("add-spare"));
-    assert!(verbose.contains("--use-label"));
+    assert!(verbose.contains("--authorise-with"));
     let commands = verbose
         .split_once("Commands:")
         .unwrap()
@@ -344,7 +344,7 @@ fn help_is_grouped_and_commands_have_specific_help() {
     assert_success(&devices);
     let devices = String::from_utf8_lossy(&devices.stdout);
     assert!(devices.contains("lbx vault profiles production devices remove backup"));
-    assert!(devices.contains("--use-label"));
+    assert!(devices.contains("--authorise-with"));
     assert!(devices.contains("devices verify backup"));
     assert!(!devices.contains("--fido-key"));
     assert!(!keys.contains("devices remove"));

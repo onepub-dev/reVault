@@ -90,8 +90,8 @@ pub(crate) fn command(verbose: bool) -> Command {
                 .help("Read protected Profile passphrases from a dedicated input pipe."),
         )
         .arg(
-            Arg::new("fido-key").long("use-label").alias("fido-key").global(true).value_name("LABEL")
-                .help("Use only the specified enrolment to unlock this Profile."),
+            Arg::new("fido-key").long("authorise-with").alias("fido-key").global(true).value_name("EXISTING_LABEL")
+                .help("Require this enrolled device to unlock the Profile. By default, any enrolled device can approve."),
         )
         .arg(
             Arg::new("key")
@@ -419,7 +419,7 @@ Usage: lockbox [LOCKBOX] <command> [arguments]
 Global options:
     --verbose        Show detailed command forms and advanced options.
     --profile NAME  Select a key-pair Profile for one command.
-    --use-label NAME Use only the specified device enrolment.
+    --authorise-with LABEL  Require this enrolled device to unlock the Profile.
 -h, --help           Print this usage information.
 -V, --version        Print version information.
 

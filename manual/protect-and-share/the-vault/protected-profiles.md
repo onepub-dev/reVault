@@ -115,7 +115,7 @@ lbx vault profiles production devices add backup --authorise-with primary
 
 First use the device labelled `primary` and enter its PIN if prompted. When reVault asks you to register `backup`, switch to the new device and use its own PIN.
 
-Any enrolled key can unlock the Profile. Use `--use-label NAME` to restrict a command to one credential, for example when testing a backup or if the device cannot process the whole list. `verify` unlocks and immediately locks the Profile without opening a Lockbox. Use `devices verify LABEL` to test one enrolment. Use `verify --recover` to check a saved recovery code. Neither check replaces a device or changes the recovery code.
+Any enrolled key can unlock the Profile. Use `--authorise-with NAME` to restrict a command to one credential, for example when testing a backup or if the device cannot process the whole list. `verify` unlocks and immediately locks the Profile without opening a Lockbox. Use `devices verify LABEL` to test one enrolment. Use `verify --recover` to check a saved recovery code. Neither check replaces a device or changes the recovery code.
 
 * On Linux and macOS, select a USB device by number during registration. When several keys are connected at unlock, touch the intended key to select it, then touch it again when prompted. For keys without [CTAP 2.1 device selection](https://fidoalliance.org/specs/fido-v2.1-ps-20210615/fido-client-to-authenticator-protocol-v2.1-ps-20210615.html#authenticatorSelection), choose by number in a terminal, or connect only the intended key for background use. Enter the PIN for that device. The CLI never tries your PIN on every connected key.
 * On Windows, use the Windows security prompt to choose an external security key. The CLI checks the returned credential against the requested set.
@@ -134,14 +134,14 @@ lbx vault profiles signing create --protect device --label everyday --label back
 lbx vault profiles production protect device --label everyday --label backup
 ```
 
-Connect each device when prompted. Verify both enrolments and keep the devices in separate locations. Losing both devices leaves no offline recovery route. To keep a recovery code, enrol one device during setup and add the other later with `devices add backup`. Existing enrolment labels still work with `--use-label`.
+Connect each device when prompted. Verify both enrolments and keep the devices in separate locations. Losing both devices leaves no offline recovery route. To keep a recovery code, enrol one device during setup and add the other later with `devices add backup`.
 
 ### Remove a lost key
 
 Authorise removal with a different enrolled key. Keep at least two unlock routes, including at least one hardware key. If necessary, add a replacement first.
 
 ```bash
-lbx vault profiles production devices remove office --use-label everyday
+lbx vault profiles production devices remove office --authorise-with everyday
 lbx vault profiles production devices list
 lbx vault profiles production devices verify backup
 ```
@@ -156,14 +156,14 @@ Start with a file named `manifest.txt`. The first command creates a Lockbox with
 lbx release.lbox create --profile production
 lbx release.lbox add manifest.txt
 lbx release.lbox access list
-lbx release.lbox cat manifest.txt --use-label backup
+lbx release.lbox cat manifest.txt --authorise-with backup
 ```
 
 Use `--profile production` at creation to choose the signing owner. When the CLI can read the Vault and recognises one protected recipient, it selects that Profile automatically. If several local Profiles match and one is protected, signed writes prefer the unique recipient whose signing key matches the owner previously verified by the Vault. The Lockbox checks the signer again on write.
 
 Use `--profile NAME` to test a particular recipient, to resolve an ambiguous read or when the Vault has no matching owner record. This can happen with a Lockbox created on another computer. Selecting another recipient does not transfer ownership. In a grant, use `profile:production` or `contact:production` to resolve a name collision.
 
-Omit `--use-label` to use any enrolled key. reVault remembers the PIN or touch policy. It keeps the protected keys and resulting content key out of the [Session Agent](../../sessions-and-automation/session-management/revault-session-agent.md).
+Omit `--authorise-with` to use any enrolled key. reVault remembers the PIN or touch policy. It keeps the protected keys and resulting content key out of the [Session Agent](../../sessions-and-automation/session-management/revault-session-agent.md).
 
 Each additional recipient or password slot provides another route to the content. An owner can grant access with `lbx shared.lbox access grant production`. This leaves the original owner and other recipients in place. Use `lbx vault profiles production keys export production.pub` to share only the public key. Keep private backups separate.
 
