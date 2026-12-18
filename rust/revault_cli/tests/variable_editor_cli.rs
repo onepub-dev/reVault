@@ -147,6 +147,9 @@ impl Editor {
     }
 
     fn finish(&mut self) {
+        // macOS waits for pending output to drain on TCSAFLUSH. Read the
+        // editor's final screen restoration before waiting for the child.
+        self.expect(b"\x1b[?1049l");
         let until = Instant::now() + Duration::from_secs(5);
         loop {
             if let Some(status) = self.child.try_wait().unwrap() {
