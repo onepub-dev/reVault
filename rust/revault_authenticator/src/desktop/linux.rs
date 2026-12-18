@@ -85,7 +85,7 @@ unsafe extern "C" fn clicked(_: Widget, data: Widget) {
 }
 
 struct Request {
-    profile_pin: bool,
+    pin_caption: &'static std::ffi::CStr,
     deadline: Instant,
     title: CString,
     action: CString,
@@ -115,9 +115,33 @@ pub(super) fn approval(
         })
         .collect::<Vec<_>>()
         .join(" ← ");
-    let profile_pin = matches!(policy, super::ApprovalMode::ProfilePin);
+    let pin_caption = if matches!(policy, super::ApprovalMode::ProfilePin) {
+        c"<b>Profile PIN</b>"
+    } else if operation.starts_with("Authorise adding device ") {
+        c"<b>PIN for the registered device</b>"
+    } else if operation.starts_with("Register new device ") {
+        c"<b>PIN for the new device</b>"
+    } else {
+        c"<b>Existing FIDO2 PIN for your security key</b>"
+    };
     let (verified, next) = match policy {
         super::ApprovalMode::ProfilePin => (true, None),
+        super::ApprovalMode::Existing(Some(true))
+            if operation.starts_with("Authorise adding device ") =>
+        {
+            (
+                true,
+                Some("Enter the PIN for the registered device you’ll touch."),
+            )
+        }
+        super::ApprovalMode::Existing(Some(true))
+            if operation.starts_with("Register new device ") =>
+        {
+            (
+                true,
+                Some("Use the FIDO2 PIN already set on the new device."),
+            )
+        }
         super::ApprovalMode::Existing(Some(true)) => {
             (true, Some("Use the PIN already set on the key."))
         }
@@ -129,7 +153,7 @@ pub(super) fn approval(
     let prompt = super::prompt(operation);
     let (heading, details) = super::operation_details(operation, profile, mode);
     let request = Request {
-        profile_pin,
+        pin_caption,
         deadline,
         title: CString::new(format!("reVault — {}", prompt.title)).ok()?,
         action: CString::new(prompt.action).ok()?,
@@ -583,15 +607,7 @@ fn render(
                 let input = row(1, 6);
                 add(area, input);
                 if verified {
-                    markup(
-                        line(input, c""),
-                        if info.profile_pin {
-                            c"<b>Profile PIN</b>"
-                        } else {
-                            c"<b>Existing FIDO2 PIN for your security key</b>"
-                        }
-                        .as_ptr(),
-                    );
+                    markup(line(input, c""), info.pin_caption.as_ptr());
                     add(input, field);
                 }
                 if let Some(next) = &info.next {

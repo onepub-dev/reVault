@@ -124,6 +124,26 @@ struct Prompt {
 }
 
 fn operation_details<'a>(operation: &'a str, profile: &str, mode: &str) -> (&'a str, String) {
+    if let Some((new, eligible)) = operation
+        .strip_prefix("Authorise adding device ")
+        .and_then(|s| s.split_once(" using "))
+    {
+        let caption = if eligible.contains(", ") {
+            "Use one of"
+        } else {
+            "Use"
+        };
+        return (
+            "Approve with a registered device",
+            format!("Profile: {profile}\n{caption}: {eligible}\nNew label: {new}\n{mode}"),
+        );
+    }
+    if let Some(new) = operation.strip_prefix("Register new device ") {
+        return (
+            "Register the new device",
+            format!("Profile: {profile}\nNew label: {new}\n{mode}"),
+        );
+    }
     match operation.strip_prefix("Register and test key ") {
         Some(name) => (
             "Register your security device",
@@ -140,6 +160,25 @@ fn operation_details<'a>(operation: &'a str, profile: &str, mode: &str) -> (&'a 
         ),
         None => (operation, format!("Profile: {profile}\n{mode}")),
     }
+}
+
+#[cfg(test)]
+#[test]
+fn device_add_separates_authorisers_from_new_device() {
+    let op = "Authorise adding device backup using primary, travel";
+    let (heading, details) = operation_details(op, "work", "Unlock method: PIN and touch");
+    assert_eq!(heading, "Approve with a registered device");
+    assert!(details.contains("Use one of: primary, travel\nNew label: backup"));
+    assert_eq!(prompt(op).action, "Authorise");
+    let op = "Authorise adding device backup using travel";
+    assert!(operation_details(op, "work", "Touch only")
+        .1
+        .contains("Use: travel\n"));
+    let op = "Register new device backup";
+    let (heading, details) = operation_details(op, "work", "Touch only");
+    assert_eq!(heading, "Register the new device");
+    assert!(!details.contains("travel"));
+    assert_eq!(prompt(op).action, "Register device");
 }
 
 #[cfg(test)]
@@ -167,6 +206,16 @@ fn prompt(operation: &str) -> Prompt {
         match (words.next().unwrap_or(""), words.next().unwrap_or("")) {
             ("Choose",_) if operation=="Choose a new Profile PIN"=>("Set Profile PIN","Continue","Choose 6 to 12 digits. You’ll need this PIN and your desktop keyring each time you use this Profile."),
             ("Confirm",_) if operation=="Confirm your new Profile PIN"=>("Confirm Profile PIN","Confirm PIN","Enter the same PIN again. Next, save your offline recovery code."),
+            ("Authorise", "adding") if operation.starts_with("Authorise adding device ") => (
+                "Add a device",
+                "Authorise",
+                "Use a device that already unlocks this Profile. You’ll connect the new device next.",
+            ),
+            ("Register", "new") if operation.starts_with("Register new device ") => (
+                "Add a device",
+                "Register device",
+                "Use the device you’re adding. It will be able to unlock this Profile.",
+            ),
             ("Register", _) if operation.starts_with("Register and test key ") => (
                 "Register security device",
                 "Register device",

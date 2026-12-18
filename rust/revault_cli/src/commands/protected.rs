@@ -223,11 +223,11 @@ pub(super) fn commands() -> [Command; 5] {
             .override_usage("lbx vault profiles [NAME] devices list")
             .after_help("Examples:\n  lbx vault profiles devices ls\n  lbx vault profiles production devices ls\n  lbx vault profiles production devices verify backup"))
         .subcommand(Command::new("add")
-            .about("Choose a label for a new device, then select the physical key when prompted.")
-            .override_usage("lbx vault profiles <NAME> devices add <LABEL>")
+            .about("Authorise with an enrolled device, then register the new device.")
+            .override_usage("lbx vault profiles <NAME> devices add <LABEL> [--use-label <EXISTING_LABEL>]")
             .arg(Arg::new("key-name").value_name("LABEL").required(true)
                 .help("A unique name you choose, such as backup or office."))
-            .after_help("Example: lbx vault profiles production devices add backup\nAuthorise with an enrolled key, then connect the new key when prompted."))
+            .after_help("Example: lbx vault profiles production devices add backup --use-label primary\nFirst use primary to approve the change. Without --use-label, any enrolled device can approve. Then connect the device you want to register as backup. Each PIN belongs to the physical device used at that step."))
         .subcommand(Command::new("verify")
             .about("Test only the enrolment with this label, then lock the Profile again.")
             .override_usage("lbx vault profiles <NAME> devices verify <LABEL>")
@@ -348,12 +348,14 @@ fn require_enrolment_terminal() -> CliResult<()> {
     Ok(())
 }
 
-fn swap_key() -> CliResult<()> {
+fn swap_key(label: &str) -> CliResult<()> {
     #[cfg(all(test, target_os = "linux"))]
     if super::hardware_fixture::active() {
         return Ok(());
     }
-    eprint!("Connect the new security key and press Enter: ");
+    eprint!(
+        "Remove the device you just used. Connect the new device for {label} and press Enter: "
+    );
     io::stderr().flush()?;
     if io::stdin().read_line(&mut String::new())? == 0 {
         return Err(cli_error("enrolment cancelled"));
@@ -434,7 +436,7 @@ fn enrollment(name: &str, args: &ArgMatches) -> CliResult<ProfileEnrollment> {
         let (key, response) = fido::enrol(name, policy, factors.challenge(), label, &[])?;
         factors.add_named_device(label, key.clone(), response)?;
         if let Some(label) = second {
-            swap_key()?;
+            swap_key(label)?;
             let (key, response) = fido::enrol(name, policy, factors.challenge(), label, &[key])?;
             factors.add_named_device(label, key, response)?;
         } else {
@@ -612,12 +614,17 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
         info.check_new_key(label)?;
         require_enrolment_terminal()?;
     }
+    let operation = if remove {
+        format!("Authorise removal of device {label}")
+    } else {
+        format!("Authorise adding device {label}")
+    };
     let current = fido::unlock(
         name,
         &info,
         key_selector(args),
         remove.then_some(label),
-        &format!("Authorise {action} of FIDO2 key {label}"),
+        &operation,
         false,
     )?;
     if remove {
@@ -625,7 +632,7 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
         eprintln!("Earlier Vault backups retain the removed credential.");
     } else {
         vault.unlock_fido_profile(name, &current)?.lock();
-        swap_key()?;
+        swap_key(label)?;
         let (key, response) = fido::enrol(name, policy, &info.salt, label, &info.devices)?;
         vault.add_profile_key(name, &current, label, key, &response)?;
     }

@@ -118,7 +118,9 @@ fn hardware_cli_lifecycle() {
     assert!(devices.contains("Offline recovery: no"));
     profile("work devices verify office", true);
     profile("work devices remove home", false);
-    profile("work devices add travel", true);
+    profile("work devices add travel --use-label missing", false);
+    assert!(!profile("work devices list", true).contains("travel"));
+    profile("work devices add travel --use-label office", true);
     profile("work devices add travel", false);
     profile("work devices verify travel", true);
     profile("work devices remove travel", true);
@@ -128,7 +130,7 @@ fn hardware_cli_lifecycle() {
     profile("work keys remove legacy", true);
     assert!(!profile("work devices list", true).contains("legacy"));
     profile("travel create --protect device", true);
-    profile("travel devices add backup", true);
+    profile("travel devices add backup --use-label primary", true);
     profile("travel devices verify backup", true);
     profile("travel verify --recover --profile-stdin", true);
     profile("travel protect vault --recover --profile-stdin", true);
