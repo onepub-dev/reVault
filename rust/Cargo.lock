@@ -3030,7 +3030,7 @@ dependencies = [
 
 [[package]]
 name = "revault_authenticator"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aes 0.9.4",
  "async-hid",
@@ -3057,8 +3057,8 @@ dependencies = [
  "criterion",
  "flatbuffers",
  "revault_key_server",
- "revault_lockbox_api 0.0.69",
- "revault_vault_api 0.0.70",
+ "revault_lockbox_api 0.0.70",
+ "revault_vault_api 0.0.71",
  "serde",
  "serde_json",
  "tempfile",
@@ -3067,7 +3067,7 @@ dependencies = [
 
 [[package]]
 name = "revault_cli"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
@@ -3081,13 +3081,13 @@ dependencies = [
  "revault_archive_v3_reader",
  "revault_authenticator",
  "revault_key_server",
- "revault_lockbox_api 0.0.69",
+ "revault_lockbox_api 0.0.70",
  "revault_lockbox_api 0.0.9",
  "revault_migrate_v2",
  "revault_migration",
  "revault_publish_protocol",
  "revault_vault_api 0.0.10",
- "revault_vault_api 0.0.70",
+ "revault_vault_api 0.0.71",
  "revault_vault_v1_reader",
  "revault_vault_v2_container_v1_reader",
  "revault_vault_v3_reader",
@@ -3101,7 +3101,7 @@ dependencies = [
 
 [[package]]
 name = "revault_key_server"
-version = "0.0.56"
+version = "0.0.57"
 dependencies = [
  "async-io",
  "async-trait",
@@ -3124,9 +3124,9 @@ dependencies = [
  "log",
  "pem 3.0.6",
  "rcgen",
- "revault_lockbox_api 0.0.69",
+ "revault_lockbox_api 0.0.70",
  "revault_publish_protocol",
- "revault_vault_api 0.0.70",
+ "revault_vault_api 0.0.71",
  "rind",
  "rind-rcgen",
  "rind-rustls",
@@ -3174,7 +3174,7 @@ dependencies = [
 
 [[package]]
 name = "revault_lockbox_api"
-version = "0.0.69"
+version = "0.0.70"
 dependencies = [
  "argon2 0.6.0",
  "cap-fs-ext",
@@ -3454,14 +3454,14 @@ dependencies = [
 
 [[package]]
 name = "revault_migration"
-version = "0.0.58"
+version = "0.0.59"
 dependencies = [
  "getrandom 0.4.3",
  "revault_archive_v1_initial_reader",
  "revault_archive_v1_legacy_reader",
  "revault_archive_v1_reader",
  "revault_archive_v3_reader",
- "revault_lockbox_api 0.0.69",
+ "revault_lockbox_api 0.0.70",
  "revault_lockbox_api 0.0.9",
  "revault_migrate_archive_v1",
  "revault_migrate_archive_v3",
@@ -3471,7 +3471,7 @@ dependencies = [
  "revault_migrate_vault_v2",
  "revault_migration_format 0.0.44",
  "revault_vault_api 0.0.10",
- "revault_vault_api 0.0.70",
+ "revault_vault_api 0.0.71",
  "revault_vault_v1_reader",
  "revault_vault_v2_container_v1_reader",
  "revault_vault_v3_reader",
@@ -3609,11 +3609,11 @@ dependencies = [
 
 [[package]]
 name = "revault_publish_protocol"
-version = "0.0.63"
+version = "0.0.64"
 dependencies = [
  "getrandom 0.4.3",
  "httparse",
- "revault_lockbox_api 0.0.69",
+ "revault_lockbox_api 0.0.70",
  "rind-rustls",
  "rustls",
  "serde",
@@ -3652,7 +3652,7 @@ dependencies = [
  "clap",
  "ctrlc",
  "flate2",
- "revault_lockbox_api 0.0.69",
+ "revault_lockbox_api 0.0.70",
  "rind-rustls",
  "semver",
  "serde",
@@ -3693,7 +3693,7 @@ dependencies = [
 
 [[package]]
 name = "revault_vault_api"
-version = "0.0.70"
+version = "0.0.71"
 dependencies = [
  "aes 0.8.4",
  "async-io",
@@ -3711,7 +3711,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-io-kit",
  "revault_authenticator",
- "revault_lockbox_api 0.0.69",
+ "revault_lockbox_api 0.0.70",
  "revault_publish_protocol",
  "rind",
  "secret-service",
@@ -3796,9 +3796,9 @@ name = "revault_wasm_bindings"
 version = "0.0.51"
 dependencies = [
  "js-sys",
- "revault_lockbox_api 0.0.69",
+ "revault_lockbox_api 0.0.70",
  "revault_secure_memory 0.1.1",
- "revault_vault_api 0.0.70",
+ "revault_vault_api 0.0.71",
  "wasm-bindgen",
 ]
 
