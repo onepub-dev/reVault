@@ -398,7 +398,7 @@ Files
 
 Data
   description     Get, set, or clear the encrypted lockbox description.
-  variables       Store, retrieve, list, export, or remove variable values.
+  variables       Store, retrieve, edit, list, export, or remove variable values.
   forms           Manage typed multi-field form records.
 
 Session
@@ -907,7 +907,7 @@ fn base_command(name: &'static str, about: &'static str) -> Command {
 fn variables_command(verbose: bool) -> Command {
     base_command(
         "variables",
-        "Store, retrieve, list, export, or remove variable values.",
+        "Store, retrieve, edit, list, export, or remove variable values.",
     )
     .aliases(["var", "variable"])
     .subcommand(item_description_command(verbose, "description", false))
@@ -918,6 +918,9 @@ fn variables_command(verbose: bool) -> Command {
     ))
     .subcommand_required(true)
     .arg_required_else_help(true)
+    .subcommand(Command::new("edit")
+        .about("Interactively edit multiline variables; selected secrets are visible while editing.")
+        .long_about("Edit variables in a Unix terminal. The list masks secrets. Opening a secret for editing reveals it to the terminal; avoid shared or recorded sessions. Ctrl+S stages a value; Ctrl+S from the list saves changes together. Quit without saving discards staged edits."))
     .subcommand(Command::new("generate")
         .about("Generate a new secret variable as lowercase hexadecimal. Never replaces an existing variable.")
         .arg(Arg::new("args").value_name("NAME").required(true).action(ArgAction::Append).num_args(1))
