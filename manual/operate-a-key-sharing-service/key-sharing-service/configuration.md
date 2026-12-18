@@ -12,7 +12,7 @@ Production operation requires a separate commercial licence.
 
 An administrator manages the configuration from a workstation using a FIDO2 Profile. The Linux service opens the same Lockbox automatically after a restart. Each has its own access slot. Neither needs the other machine's private key.
 
-Use a build of both tools that includes `variables generate` and `vault init --machine --system`. Check `lbx vault init --help` on the server before starting. The example assumes an existing workstation Vault and an Ubuntu 24.04 system service with TPM 2.0 or a vTPM. The example binds to loopback behind an HTTPS reverse proxy. Adapt the hostname, mail settings and public URL before use.
+Use a build of both tools that includes `variables generate` and `vault init --machine --system`. Check `lbx vault init --help` on the server before starting. The example assumes an existing workstation Vault and an Ubuntu 24.04 system service with TPM 2.0 or a vTPM. The key server terminates HTTPS directly on its own IPv6 address. Another web server can keep using ports 80 and 443 on a different address.
 
 ### Provision the server
 
@@ -31,30 +31,90 @@ The explicit `--system` option uses [systemd system credentials](https://manpage
 
 ### Prepare the Lockbox on the workstation
 
+The following example migrates a single server that already uses native HTTPS on a dedicated IPv6 address. Replace the documentation address, hostname, ACME contact and mail sender. Keep the existing server ID, cluster ID, topology version, origin epoch and shard count. For a new deployment, test certificate issuance with `ACME_PRODUCTION=false` first.
+
+If the owner Profile or configuration Lockbox already exists, reuse it. Generate the database key only when creating the first encrypted state.
+
 ```bash
 lbx vault profiles keyserver-owner create --protect device
 lbx key-server.lbox create --profile keyserver-owner
 lbx key-server.lbox variables generate DATABASE_KEY --bits 256 --secret
-lbx key-server.lbox variables set BIND_ADDR 127.0.0.1:8089
+```
+
+Choose the signing owner once at creation. Later writes use the known owner. Each command still requires device approval. To make several changes with a single approval, run `lbx key-server.lbox variables edit` in a private terminal. Press **Ctrl+S** to stage a value, then **Ctrl+S** from the list to save the changes together. Opening a secret for editing reveals its value.
+
+#### Network and storage
+
+Use the address already assigned to the server. Keep the certificate cache in its existing directory. For plaintext migration, `STATE_DIR` points to a **new, absent destination**. The old TOML `state_dir` is the source passed to `encrypt-state --from`.
+
+```bash
+lbx key-server.lbox variables set BIND_ADDR '[2001:db8::2]:443'
+lbx key-server.lbox variables set ACME_DOMAIN keyshare0.example.com
+lbx key-server.lbox variables set ACME_EMAIL admin@example.com
+lbx key-server.lbox variables set ACME_CACHE_DIR /var/lib/revault-key-server/acme
+lbx key-server.lbox variables set ACME_PRODUCTION true
+lbx key-server.lbox variables set ACME_HTTP_PORT 80
 lbx key-server.lbox variables set STATE_DIR /var/lib/revault-key-server/encrypted
+```
+
+#### Identity and routing
+
+```bash
 lbx key-server.lbox variables set SERVER_ID 0
-lbx key-server.lbox variables set CLUSTER_ID production
+lbx key-server.lbox variables set CLUSTER_ID default
 lbx key-server.lbox variables set PUBLIC_URL https://keyshare0.example.com/v1/publish
+lbx key-server.lbox variables set TOPOLOGY_VERSION 1
+lbx key-server.lbox variables set ORIGIN_EPOCH 1
 lbx key-server.lbox variables set TOPOLOGY_SERVER_0 '0=https://keyshare0.example.com/v1/publish,active'
 lbx key-server.lbox variables set ROUTE_0 '0=0'
-lbx key-server.lbox variables set SMTP_HOST smtp.example.com
+```
+
+Each TOML `[[topology_server]]` table becomes one variable. The value combines `id`, `url` and `status`. Each `[[route]]` combines `owner`, `primary` and any `failover` IDs. An empty failover list gives `0=0`. With standbys 1 and 2, use `0=0,1,2`. The suffix distinguishes entries. The IDs inside the value determine the actual route.
+
+#### Publish and receive limits
+
+These examples preserve explicit limits. Omitting a limit can change behaviour even if the server starts successfully.
+
+```bash
+lbx key-server.lbox variables set VERIFICATION_TTL_SECONDS 1800
+lbx key-server.lbox variables set DEFAULT_RECEIVE_TTL_SECONDS 7200
+lbx key-server.lbox variables set MAX_RECEIVE_TTL_SECONDS 7200
+lbx key-server.lbox variables set MAX_PAYLOAD_BYTES 8192
+lbx key-server.lbox variables set MAX_RECEIVES_PER_PUBLISH 8
+lbx key-server.lbox variables set RATE_LIMIT_PER_MINUTE 120
+lbx key-server.lbox variables set RATE_LIMIT_BURST 40
+```
+
+#### SMTP and verification email
+
+Enter the relay username and password at the prompts. For a Gmail relay with an app password, enter that password at the second prompt. The multiline example uses actual line breaks. Pasting TOML’s literal `\n` into a Lockbox variable would put those characters in the message.
+
+```bash
+lbx key-server.lbox variables set SMTP_HOST smtp.gmail.com
 lbx key-server.lbox variables set SMTP_PORT 587
-lbx key-server.lbox variables set SMTP_TLS starttls
-lbx key-server.lbox variables set SMTP_FROM publisher@example.com
 lbx key-server.lbox variables set SMTP_USERNAME --secret --interactive
 lbx key-server.lbox variables set SMTP_PASSWORD --secret --interactive
+lbx key-server.lbox variables set SMTP_FROM support@example.com
+lbx key-server.lbox variables set SMTP_TLS starttls
+lbx key-server.lbox variables set SMTP_TIMEOUT_SECONDS 30
+lbx key-server.lbox variables set VERIFICATION_EMAIL_SUBJECT 'Verify your reVault publish'
+lbx key-server.lbox variables set VERIFICATION_EMAIL_TEMPLATE 'Verify {email} for this reVault publish:
+
+{verification_url}
+
+This link expires in 30 minutes.'
+lbx key-server.lbox variables set VERIFICATION_EMAIL_RATE_LIMIT_PER_HOUR 5
+lbx key-server.lbox variables set VERIFICATION_EMAIL_IP_RATE_LIMIT_PER_HOUR 30
+```
+
+#### Grant the machine access
+
+```bash
 lbx key-server.lbox access grant server ./server.pub
 lbx key-server.lbox access list
 ```
 
-Choose the signing owner once with `create --profile keyserver-owner`. For later writes, `lbx` selects the owner automatically when it can identify that Profile in the local Vault. Granting access to the server’s public key leaves the workstation as the only local recipient in this example. Each command still requires device approval.
-
-Enter the username and password at their prompts. Record the signing fingerprint in the `owner` column through a trusted channel. The warning that another slot can open the Lockbox is expected for unattended access. Copy only the signed Lockbox to the server.
+Granting access to the server’s public key leaves the workstation owner as the only local Profile in this example. Record the signing fingerprint in the `owner` column through a trusted channel. The warning that another slot can open the Lockbox is expected for unattended access. Copy only the signed Lockbox to the server.
 
 Use uppercase root variables for the scalar settings in the reference below. For example, `acme_domain` becomes `ACME_DOMAIN`. Use numbered variables for repeated settings, such as `TOPOLOGY_SERVER_1`, `ROUTE_1`, `REPLICATION_PEER_URL_1` and `PROMOTED_OWNER_1`. Each topology value is `ID=URL,STATUS` and each route is `OWNER=PRIMARY,FAILOVER,...`. Mark `SMTP_PASSWORD`, `TOPOLOGY_TOKEN`, `REPLICATION_TOKEN` and `DATABASE_KEY` secret. Keep unrelated variables in a different Lockbox.
 
@@ -109,6 +169,119 @@ lbx key-server.lbox access list
 Copy the updated Lockbox to the replacement, install with the verified owner fingerprint and run `doctor`. Skip generation and plaintext migration. Verify that the database key matches the restored state before accepting traffic. Revocation cannot invalidate old copies. Treat suspected compromise as a separate incident requiring rotation of exposed credentials and database re-encryption.
 
 ## Settings reference
+
+Defaults below come from the running server’s configuration code. The example above explicitly sets request and email limits that would otherwise be disabled. Use uppercase root variables in a signed configuration Lockbox. Omit optional settings to use the defaults.
+
+| TOML setting | Lockbox variable | Default | Purpose |
+| --- | --- | --- | --- |
+| Lockbox only | `DATABASE_KEY` | Required | Secret containing exactly 64 hexadecimal digits. Generate once and retain it with your recovery backups. |
+
+### Server and storage
+
+| TOML setting | Lockbox variable | Default | Purpose |
+| --- | --- | --- | --- |
+| `bind_addr` | `BIND_ADDR` | 127.0.0.1:8089 | Listener address and port. Enclose IPv6 addresses in brackets. |
+| `state_dir` | `STATE_DIR` | /var/lib/revault-key-server | Persistent data directory. Use a separate destination for plaintext migration. |
+| `server_id` | `SERVER_ID` | 0 | Stable member ID from 0 to 35. Lowercase a to z also represent 10 to 35. |
+| `cluster_id` | `CLUSTER_ID` | default | Cluster identifier shared by cooperating servers. |
+| `public_url` | `PUBLIC_URL` | Derived | Public HTTPS URL ending in /v1/publish. Set it explicitly for public use. |
+| `developer_mode` | `DEVELOPER_MODE` | false | Exposes development verification links and can bypass mail delivery. Keep disabled in production. |
+| `shard_count` | `SHARD_COUNT` | 16 | Storage shards. Preserve the existing count during migration. |
+| `index_cache_entries` | `INDEX_CACHE_ENTRIES` | 65536 | Total index entry budget divided among shards. Overflow uses temporary bucket files. |
+| `compact_min_bytes` | `COMPACT_MIN_BYTES` | 67108864 | Minimum segment size in bytes for compaction consideration. |
+
+### Native TLS
+
+| TOML setting | Lockbox variable | Default | Purpose |
+| --- | --- | --- | --- |
+| `acme_domain` | `ACME_DOMAIN` | Empty | DNS hostname without scheme or port. Setting it enables native HTTPS. |
+| `acme_email` | `ACME_EMAIL` | Empty | ACME contact address, required for native HTTPS. |
+| `acme_cache_dir` | `ACME_CACHE_DIR` | /var/lib/revault-key-server/acme | Absolute path to persistent ACME account and certificate files. |
+| `acme_production` | `ACME_PRODUCTION` | false | Use true for production certificates and false for staging. |
+| `acme_http_port` | `ACME_HTTP_PORT` | 80 | HTTP-01 listener on the bind IP. Must differ from the HTTPS port. |
+
+### Publishing and rate limits
+
+| TOML setting | Lockbox variable | Default | Purpose |
+| --- | --- | --- | --- |
+| `verification_ttl_seconds` | `VERIFICATION_TTL_SECONDS` | 1800 | Lifetime of a verification link in seconds. |
+| `default_receive_ttl_seconds` | `DEFAULT_RECEIVE_TTL_SECONDS` | 7200 | Default time to retrieve a verified publish, in seconds. |
+| `max_receive_ttl_seconds` | `MAX_RECEIVE_TTL_SECONDS` | 7200 | Longest permitted receive window in seconds. |
+| `max_payload_bytes` | `MAX_PAYLOAD_BYTES` | 8192 | Maximum encoded public Profile payload in bytes. |
+| `max_receives_per_publish` | `MAX_RECEIVES_PER_PUBLISH` | 8 | Successful retrievals allowed per publish. |
+| `rate_limit_per_minute` | `RATE_LIMIT_PER_MINUTE` | 0 | Requests replenished per minute per socket peer. Zero disables this limiter. |
+| `rate_limit_burst` | `RATE_LIMIT_BURST` | 0 | Request bucket capacity. With limiting enabled, zero gives a capacity of one. |
+
+### Email delivery
+
+| TOML setting | Lockbox variable | Default | Purpose |
+| --- | --- | --- | --- |
+| `smtp_host` | `SMTP_HOST` | Empty | Relay hostname. Verification needs a configured relay. |
+| `smtp_port` | `SMTP_PORT` | 587 | Relay port. Common values are 587 for STARTTLS and 465 for implicit TLS. |
+| `smtp_username` | `SMTP_USERNAME` | Empty | Relay login. Supply both login and password for authenticated SMTP. |
+| `smtp_password` | `SMTP_PASSWORD` | Empty | Relay password or app password. Store as a secret. |
+| `smtp_from` | `SMTP_FROM` | SMTP username | Sender address. If omitted, the username must be an email address. |
+| `smtp_tls` | `SMTP_TLS` | starttls | Use starttls or tls (also accepted as ssl). The none mode disables TLS. |
+| `smtp_timeout_seconds` | `SMTP_TIMEOUT_SECONDS` | 30 | Positive relay timeout in seconds. Publication waits at most eight seconds for acknowledgement. |
+| `verification_email_subject` | `VERIFICATION_EMAIL_SUBJECT` | Verify your reVault publish | Subject template. |
+| `verification_email_template` | `VERIFICATION_EMAIL_TEMPLATE` | Built-in message | Message body. The default text appears in the example above. Keep the expiry wording consistent with the verification lifetime. |
+| `verification_email_rate_limit_per_hour` | `VERIFICATION_EMAIL_RATE_LIMIT_PER_HOUR` | 5 | Hourly verification email limit per address. Zero disables it. |
+| `verification_email_ip_rate_limit_per_hour` | `VERIFICATION_EMAIL_IP_RATE_LIMIT_PER_HOUR` | 0 | Hourly verification email limit per socket peer. Zero disables it. |
+
+### Topology and replication settings
+
+| TOML setting | Lockbox variable | Default | Purpose |
+| --- | --- | --- | --- |
+| `topology_version` | `TOPOLOGY_VERSION` | 1 | Version advertised to clients. Increase when changing the topology manually. |
+| `topology_server` | `TOPOLOGY_SERVER_0` | No explicit entries | One member per table. Use ID=URL,STATUS. Status defaults to active and can also be standby, promoted or disabled. |
+| `route` | `ROUTE_0` | Automatic | One route per table. Use OWNER=PRIMARY followed by optional comma-separated failover IDs. |
+| `topology_token` | `TOPOLOGY_TOKEN` | Empty | Shared secret for trusted topology and heartbeat requests. |
+| `topology_stale_after_ms` | `TOPOLOGY_STALE_AFTER_MS` | 90000 | Age in milliseconds after which a peer is considered stale. |
+| `topology_heartbeat_interval_ms` | `TOPOLOGY_HEARTBEAT_INTERVAL_MS` | 30000 | Heartbeat interval in milliseconds. Zero disables heartbeats. Positive values have a minimum of 1000. |
+| `replication_token` | `REPLICATION_TOKEN` | Empty | Shared secret for replication and peer resynchronisation. |
+| `replication_peer_url` | `REPLICATION_PEER_URL_0` | None | Peer HTTPS endpoint ending in /v1/replicate. Use a TOML array for multiple peers. |
+| `origin_epoch` | `ORIGIN_EPOCH` | Startup time in milliseconds | Epoch for replication ordering. Preserve an explicitly configured epoch. |
+| `promoted_owner` | `PROMOTED_OWNER_0` | None | Owner ID this standby may serve after promotion. Use a TOML array for several IDs. |
+
+### Reciprocal exchange limits
+
+| TOML setting | Lockbox variable | Default | Purpose |
+| --- | --- | --- | --- |
+| `exchange_owner_id` | `EXCHANGE_OWNER_ID` | 0 | Owner of reciprocal invitations. This is separate from the member ID. |
+| `exchange_max_invitations` | `EXCHANGE_MAX_INVITATIONS` | 1000000 | Maximum invitation count, also constrained by the byte budget. |
+| `exchange_max_bytes` | `EXCHANGE_MAX_BYTES` | 1073741824 | Invitation storage budget in bytes. |
+| `exchange_per_identity` | `EXCHANGE_PER_IDENTITY` | 100 | Invitation limit per identity. |
+
+### Repeated settings and table fields
+
+For one entry, the loader also accepts `TOPOLOGY_SERVER`, `ROUTE`, `REPLICATION_PEER_URL` and `PROMOTED_OWNER` without a suffix. For multiple entries, give each variable a distinct numeric suffix such as `_0`, `_1` or `_2`. The server ID comes from the value.
+
+| TOML field | Required or default | Where it goes in the Lockbox value |
+| --- | --- | --- |
+| `topology_server.id` | Required | Member ID before the equals sign in `TOPOLOGY_SERVER_0`. |
+| `topology_server.url` | Required | Public publish URL after the equals sign. |
+| `topology_server.status` | `active` | Optional status after the comma. |
+| `route.owner` | Required | Owner ID before the equals sign in `ROUTE_0`. |
+| `route.primary` | Required | First server ID after the equals sign. |
+| `route.failover` | Empty array | Remaining server IDs in order, separated by commas. |
+
+```toml
+[[topology_server]]
+id = 0
+url = "https://keyshare0.example.com/v1/publish"
+status = "active"
+
+[[route]]
+owner = 0
+primary = 0
+failover = []
+```
+
+The equivalent Lockbox variables are `TOPOLOGY_SERVER_0` with value `0=https://keyshare0.example.com/v1/publish,active` and `ROUTE_0` with value `0=0`.
+
+The server rejects the retired names `default_ttl_seconds` and `max_ttl_seconds`. Use `default_receive_ttl_seconds` and `max_receive_ttl_seconds` instead.
+
+### Legacy TOML example
 
 The examples below show the legacy TOML spelling for operators converting an existing configuration. For an installed service, set the equivalent uppercase variables as shown above. Explicit `run --config FILE.toml` remains available for legacy foreground use without database encryption.
 
@@ -203,32 +376,9 @@ which preserves configuration), followed by a service restart. Keep a custom
 cache directory inside a service-writable path, or explicitly adjust the unit's
 `ReadWritePaths`.
 
-## Core settings
+## Verification mail checks
 
-| Key              | Runtime default               | Purpose                                                               |
-| ---------------- | ----------------------------- | --------------------------------------------------------------------- |
-| `bind_addr`      | `127.0.0.1:8089`              | Local listening address.                                              |
-| `state_dir`      | `/var/lib/revault-key-server` | Persistent publish, index, replication and server-secret state.       |
-| `server_id`      | `0`                           | Stable member/owner identifier from `0` to `35`.                      |
-| `cluster_id`     | `default`                     | Cluster name; identical on cooperating members.                       |
-| `public_url`     | derived locally               | Reachable HTTPS `/v1/publish` URL. Set this explicitly in production. |
-| `developer_mode` | `false`                       | Enables temporary developer behaviour. Never enable it in production. |
-
-Keep `server_id` stable when replacing a machine. Set `origin_epoch` to a stable deployment value; changing it affects replication conflict and idempotency tracking.
-
-## Publish and email limits
-
-| Key                           | Default | Purpose                                      |
-| ----------------------------- | ------- | -------------------------------------------- |
-| `verification_ttl_seconds`    | `1800`  | Lifetime of the email-verification link.     |
-| `default_receive_ttl_seconds` | `7200`  | Default receive window after verification.   |
-| `max_receive_ttl_seconds`     | `7200`  | Maximum client-requested receive window.     |
-| `max_payload_bytes`           | `8192`  | Maximum encoded public Profile payload.      |
-| `max_receives_per_publish`    | `8`     | Successful receives allowed per publish.     |
-| `rate_limit_per_minute`       | `120`   | Per-IP public request rate; `0` disables it. |
-| `rate_limit_burst`            | `40`    | Per-IP burst capacity.                       |
-
-Email settings are `smtp_host`, `smtp_port`, `smtp_username`, `smtp_password`, `smtp_from`, `smtp_tls` and `smtp_timeout_seconds`. Valid TLS modes are `starttls`, `tls` and `none`; do not use `none` across an untrusted network.
+The subject and body support `{email}`, `{publish_code}` and `{verification_url}`. Clients connecting through the same proxy can share a socket peer’s limits.
 
 Run `sudo revault_key_server doctor` to check the SMTP connection and any
 configured login without sending email. A failed connection or login makes
@@ -240,22 +390,11 @@ for the relay to accept the verification email. Acceptance does not guarantee
 inbox delivery. If the relay rejects the message, check the service journal,
 correct the configuration and restart the service before publishing again.
 
-The subject and body support `{email}`, `{publish_code}` and `{verification_url}`. Configure them with `verification_email_subject` and `verification_email_template`. The per-address and per-IP hourly controls are `verification_email_rate_limit_per_hour` and `verification_email_ip_rate_limit_per_hour`; `0` disables the corresponding limit.
-
 ## Topology and replication
-
-The topology settings are:
-
-* `topology_version`
-* `topology_token`
-* `topology_stale_after_ms` (default `90000`)
-* `topology_heartbeat_interval_ms` (default `30000`)
-* one or more `[[topology_server]]` tables
-* optional `[[route]]` tables
 
 Read [Topology and failover](topology-server.md) before configuring more than one member.
 
-Replication uses `replication_token` and one or more `replication_peer_url` values pointing to `/v1/replicate`. `promoted_owner` authorises a standby to serve a failed owner's publishes. It may be repeated. Promotion is an explicit operator action.
+Replication uses `replication_token` and one or more `replication_peer_url` values pointing to `/v1/replicate`. `promoted_owner` authorises a standby to serve a failed owner's publishes. Use an array for multiple owners. Promotion is an explicit operator action.
 
 ```toml
 topology_token = "replace-with-a-long-random-topology-secret"
@@ -302,13 +441,9 @@ Identity quotas cannot stop an attacker creating new identities. Do not log
 request bodies or management capabilities; backups need their own retention
 policy. The relay cannot mark a local contact verified.
 
-| Key                   | Default    | Purpose                                         |
-| --------------------- | ---------- | ----------------------------------------------- |
-| `shard_count`         | `16`       | Number of local store shards.                   |
-| `index_cache_entries` | `65536`    | Maximum cached index entries.                   |
-| `compact_min_bytes`   | `67108864` | Segment threshold before background compaction. |
+### Encrypted indexes
 
-Choose these before production deployment and change them only with a tested migration plan.
+The server rebuilds encrypted indexes at startup. A shard that spills entries to disk defers compaction until a restart with enough cache for its live entries. Allow additional memory during startup replay.
 
 ## Operate and diagnose
 

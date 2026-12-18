@@ -10,7 +10,7 @@ Production operation requires a separate commercial license.
 
 An administrator manages the configuration from a workstation using a FIDO2 Profile. The Linux service opens the same Lockbox automatically after a restart. Each has its own access slot. Neither needs the other machine's private key.
 
-Use a build of both tools that includes `variables generate` and `vault init --machine --system`. Check `lbx vault init --help` on the server before starting. The example assumes an existing workstation Vault and an Ubuntu 24.04 system service with TPM 2.0 or a vTPM. The example binds to loopback behind an HTTPS reverse proxy. Adapt the hostname, mail settings and public URL before use.
+Use a build of both tools that includes `variables generate` and `vault init --machine --system`. Check `lbx vault init --help` on the server before starting. The example assumes an existing workstation Vault and an Ubuntu 24.04 system service with TPM 2.0 or a vTPM. The key server terminates HTTPS directly on its own IPv6 address. Another web server can keep using ports 80 and 443 on a different address.
 
 ### Provision the server
 
@@ -29,30 +29,90 @@ The explicit `--system` option uses systemd system credentials. The host secret 
 
 ### Prepare the Lockbox on the workstation
 
+The following example migrates a single server that already uses native HTTPS on a dedicated IPv6 address. Replace the documentation address, hostname, ACME contact and mail sender. Keep the existing server ID, cluster ID, topology version, origin epoch and shard count. For a new deployment, test certificate issuance with `ACME_PRODUCTION=false` first.
+
+If the owner Profile or configuration Lockbox already exists, reuse it. Generate the database key only when creating the first encrypted state.
+
 ```bash
 lbx vault profiles keyserver-owner create --protect device
 lbx key-server.lbox create --profile keyserver-owner
 lbx key-server.lbox variables generate DATABASE_KEY --bits 256 --secret
-lbx key-server.lbox variables set BIND_ADDR 127.0.0.1:8089
+```
+
+Choose the signing owner once at creation. Later writes use the known owner. Each command still requires device approval. To make several changes with a single approval, run `lbx key-server.lbox variables edit` in a private terminal. Press **Ctrl+S** to stage a value, then **Ctrl+S** from the list to save the changes together. Opening a secret for editing reveals its value.
+
+#### Network and storage
+
+Use the address already assigned to the server. Keep the certificate cache in its existing directory. For plaintext migration, `STATE_DIR` points to a **new, absent destination**. The old TOML `state_dir` is the source passed to `encrypt-state --from`.
+
+```bash
+lbx key-server.lbox variables set BIND_ADDR '[2001:db8::2]:443'
+lbx key-server.lbox variables set ACME_DOMAIN keyshare0.example.com
+lbx key-server.lbox variables set ACME_EMAIL admin@example.com
+lbx key-server.lbox variables set ACME_CACHE_DIR /var/lib/revault-key-server/acme
+lbx key-server.lbox variables set ACME_PRODUCTION true
+lbx key-server.lbox variables set ACME_HTTP_PORT 80
 lbx key-server.lbox variables set STATE_DIR /var/lib/revault-key-server/encrypted
+```
+
+#### Identity and routing
+
+```bash
 lbx key-server.lbox variables set SERVER_ID 0
-lbx key-server.lbox variables set CLUSTER_ID production
+lbx key-server.lbox variables set CLUSTER_ID default
 lbx key-server.lbox variables set PUBLIC_URL https://keyshare0.example.com/v1/publish
+lbx key-server.lbox variables set TOPOLOGY_VERSION 1
+lbx key-server.lbox variables set ORIGIN_EPOCH 1
 lbx key-server.lbox variables set TOPOLOGY_SERVER_0 '0=https://keyshare0.example.com/v1/publish,active'
 lbx key-server.lbox variables set ROUTE_0 '0=0'
-lbx key-server.lbox variables set SMTP_HOST smtp.example.com
+```
+
+Each TOML `[[topology_server]]` table becomes one variable. The value combines `id`, `url` and `status`. Each `[[route]]` combines `owner`, `primary` and any `failover` IDs. An empty failover list gives `0=0`. With standbys 1 and 2, use `0=0,1,2`. The suffix distinguishes entries. The IDs inside the value determine the actual route.
+
+#### Publish and receive limits
+
+These examples preserve explicit limits. Omitting a limit can change behaviour even if the server starts successfully.
+
+```bash
+lbx key-server.lbox variables set VERIFICATION_TTL_SECONDS 1800
+lbx key-server.lbox variables set DEFAULT_RECEIVE_TTL_SECONDS 7200
+lbx key-server.lbox variables set MAX_RECEIVE_TTL_SECONDS 7200
+lbx key-server.lbox variables set MAX_PAYLOAD_BYTES 8192
+lbx key-server.lbox variables set MAX_RECEIVES_PER_PUBLISH 8
+lbx key-server.lbox variables set RATE_LIMIT_PER_MINUTE 120
+lbx key-server.lbox variables set RATE_LIMIT_BURST 40
+```
+
+#### SMTP and verification email
+
+Enter the relay username and password at the prompts. For a Gmail relay with an app password, enter that password at the second prompt. The multiline example uses actual line breaks. Pasting TOML’s literal `\n` into a Lockbox variable would put those characters in the message.
+
+```bash
+lbx key-server.lbox variables set SMTP_HOST smtp.gmail.com
 lbx key-server.lbox variables set SMTP_PORT 587
-lbx key-server.lbox variables set SMTP_TLS starttls
-lbx key-server.lbox variables set SMTP_FROM publisher@example.com
 lbx key-server.lbox variables set SMTP_USERNAME --secret --interactive
 lbx key-server.lbox variables set SMTP_PASSWORD --secret --interactive
+lbx key-server.lbox variables set SMTP_FROM support@example.com
+lbx key-server.lbox variables set SMTP_TLS starttls
+lbx key-server.lbox variables set SMTP_TIMEOUT_SECONDS 30
+lbx key-server.lbox variables set VERIFICATION_EMAIL_SUBJECT 'Verify your reVault publish'
+lbx key-server.lbox variables set VERIFICATION_EMAIL_TEMPLATE 'Verify {email} for this reVault publish:
+
+{verification_url}
+
+This link expires in 30 minutes.'
+lbx key-server.lbox variables set VERIFICATION_EMAIL_RATE_LIMIT_PER_HOUR 5
+lbx key-server.lbox variables set VERIFICATION_EMAIL_IP_RATE_LIMIT_PER_HOUR 30
+```
+
+#### Grant the machine access
+
+```bash
 lbx key-server.lbox access grant server ./server.pub
 lbx key-server.lbox access list
 ```
 
-Choose the signing owner once with `create --profile keyserver-owner`. For later writes, `lbx` selects the owner automatically when it can identify that Profile in the local Vault. Granting access to the server’s public key leaves the workstation as the only local recipient in this example. Each command still requires device approval.
-
-Enter the username and password at their prompts. Record the signing fingerprint in the `owner` column through a trusted channel. The warning that another slot can open the Lockbox is expected for unattended access. Copy only the signed Lockbox to the server.
+Granting access to the server’s public key leaves the workstation owner as the only local Profile in this example. Record the signing fingerprint in the `owner` column through a trusted channel. The warning that another slot can open the Lockbox is expected for unattended access. Copy only the signed Lockbox to the server.
 
 Use uppercase root variables for the scalar settings in the reference below. For example, `acme_domain` becomes `ACME_DOMAIN`. Use numbered variables for repeated settings, such as `TOPOLOGY_SERVER_1`, `ROUTE_1`, `REPLICATION_PEER_URL_1` and `PROMOTED_OWNER_1`. Each topology value is `ID=URL,STATUS` and each route is `OWNER=PRIMARY,FAILOVER,...`. Mark `SMTP_PASSWORD`, `TOPOLOGY_TOKEN`, `REPLICATION_TOKEN` and `DATABASE_KEY` secret. Keep unrelated variables in a different Lockbox.
 
@@ -170,7 +230,7 @@ failover = []
 
 ## File Format
 
-The config file uses TOML-style scalar `key = value` settings plus arrays of
+The legacy config file uses TOML scalar `key = value` settings plus arrays of
 tables for topology members and routes.
 
 Comments are supported:
@@ -180,7 +240,7 @@ Comments are supported:
 bind_addr = "127.0.0.1:8089"
 ```
 
-String values may be quoted:
+Quote string values in TOML.
 
 ```toml
 cluster_id = "production"
@@ -193,11 +253,14 @@ server_id = 0
 developer_mode = false
 ```
 
-Some scalar keys may be repeated to create lists:
+Use TOML arrays for multiple replication peers or promoted owners.
 
 ```toml
-replication_peer_url = "https://keyshare1.example.com/v1/replicate"
-replication_peer_url = "https://keyshare2.example.com/v1/replicate"
+replication_peer_url = [
+  "https://keyshare1.example.com/v1/replicate",
+  "https://keyshare2.example.com/v1/replicate"
+]
+promoted_owner = [1, 2]
 ```
 
 Topology members and routes use TOML arrays of tables:
@@ -225,12 +288,22 @@ Unknown keys are rejected.
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `bind_addr` | `127.0.0.1:8089` | Local address and port the HTTP server binds to. The installed config stays on loopback so a TLS reverse proxy can expose it deliberately. |
+| `bind_addr` | `127.0.0.1:8089` | Local address and port the HTTP server binds to. Set a specific unicast address for native HTTPS. |
 | `state_dir` | `/var/lib/revault-key-server` | Directory used for persisted publish records, indexes, replication state, and server secret material. |
 | `server_id` | `0` | Stable routing id for this server. Valid ids are `0..35`, written as `0..9`, `a..z`, or numeric values. |
 | `cluster_id` | `default` | Public cluster identifier returned in topology documents. All cooperating servers should use the same cluster id. |
 | `public_url` | derived from `bind_addr` | External URL for this server's publish API. Clients and peer servers use this URL for publish, receive, delete, and replication routing, so set it to the reachable HTTPS URL in production. |
 | `developer_mode` | `false` | Developer/test mode. Do not enable in production. When enabled, the server uses a temporary state directory. |
+
+## Native HTTPS
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `acme_domain` | empty | DNS hostname. Setting it enables native HTTPS. |
+| `acme_email` | empty | Required contact for certificate issuance. |
+| `acme_cache_dir` | `/var/lib/revault-key-server/acme` | Absolute directory for account keys and certificates. |
+| `acme_production` | `false` | Use production certificates when true. |
+| `acme_http_port` | `80` | HTTP-01 challenge listener on the bind IP. |
 
 ## Publish Limits
 
@@ -269,7 +342,7 @@ receiver can tell the publisher what is blocking the receive.
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `smtp_host` | empty | SMTP server hostname. The installed template uses `smtp.gmail.com` for Gmail. |
+| `smtp_host` | empty | SMTP server hostname. For Gmail use `smtp.gmail.com`. |
 | `smtp_port` | `587` | SMTP port. Gmail STARTTLS uses `587`; implicit TLS commonly uses `465`. |
 | `smtp_username` | empty | SMTP username. For Gmail, use the Gmail address or configured account username. |
 | `smtp_password` | empty | SMTP password. For Gmail accounts with 2-step verification, use an app password. |
@@ -424,9 +497,9 @@ id.
 | Key | Default | Description |
 | --- | --- | --- |
 | `replication_token` | none | Shared secret used to sign and verify peer replication messages. Required for replication and `resync-peer`. Peer replication HTTP requests should also include the `topology_token` header so they are treated as trusted inter-server traffic and bypass the public IP limiter. |
-| `replication_peer_url` | none | Peer `/v1/replicate` endpoint. May be repeated. |
-| `origin_epoch` | current time in milliseconds | Local replication epoch used for conflict/idempotency tracking. Installed bootstrap config sets this to `1`. |
-| `promoted_owner` | none | Owner id this server is allowed to serve as a promoted standby. May be repeated. |
+| `replication_peer_url` | none | Peer `/v1/replicate` endpoint. Use a TOML array for multiple values. |
+| `origin_epoch` | current time in milliseconds | Local replication epoch used for conflict/idempotency tracking. The single-server migration example preserves an explicit epoch of `1`. |
+| `promoted_owner` | none | Owner id this server is allowed to serve as a promoted standby. Use a TOML array for multiple values. |
 
 Example two-server replication pair:
 
@@ -481,6 +554,15 @@ id.
 | `shard_count` | `16` | Number of local store shards. Usually leave unchanged after deployment. |
 | `index_cache_entries` | `65536` | Maximum cached index entries. |
 | `compact_min_bytes` | `67108864` | Segment size threshold before background compaction is considered. |
+
+## Reciprocal exchanges
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `exchange_owner_id` | `0` | Owner of exchange invitations. |
+| `exchange_max_invitations` | `1000000` | Maximum invitation count, subject to the byte limit. |
+| `exchange_max_bytes` | `1073741824` | Invitation storage budget in bytes. |
+| `exchange_per_identity` | `100` | Invitation limit per identity. |
 
 ## Single Server Example
 
@@ -546,6 +628,15 @@ public_url = "https://keyshare0.example.com/v1/publish"
 topology_version = 1
 topology_token = "replace-with-a-long-random-topology-secret"
 
+replication_token = "replace-with-a-long-random-secret"
+replication_peer_url = "https://keyshare1.example.com/v1/replicate"
+
+verification_ttl_seconds = 1800
+default_receive_ttl_seconds = 7200
+max_receive_ttl_seconds = 7200
+max_payload_bytes = 8192
+max_receives_per_publish = 8
+
 [[topology_server]]
 id = 0
 url = "https://keyshare0.example.com/v1/publish"
@@ -565,15 +656,6 @@ failover = [1]
 owner = 1
 primary = 1
 failover = [0]
-
-replication_token = "replace-with-a-long-random-secret"
-replication_peer_url = "https://keyshare1.example.com/v1/replicate"
-
-verification_ttl_seconds = 1800
-default_receive_ttl_seconds = 7200
-max_receive_ttl_seconds = 7200
-max_payload_bytes = 8192
-max_receives_per_publish = 8
 ```
 
 Server 1:
@@ -589,6 +671,15 @@ public_url = "https://keyshare1.example.com/v1/publish"
 topology_version = 1
 topology_token = "replace-with-a-long-random-topology-secret"
 
+replication_token = "replace-with-a-long-random-secret"
+replication_peer_url = "https://keyshare0.example.com/v1/replicate"
+
+verification_ttl_seconds = 1800
+default_receive_ttl_seconds = 7200
+max_receive_ttl_seconds = 7200
+max_payload_bytes = 8192
+max_receives_per_publish = 8
+
 [[topology_server]]
 id = 0
 url = "https://keyshare0.example.com/v1/publish"
@@ -608,15 +699,6 @@ failover = [1]
 owner = 1
 primary = 1
 failover = [0]
-
-replication_token = "replace-with-a-long-random-secret"
-replication_peer_url = "https://keyshare0.example.com/v1/replicate"
-
-verification_ttl_seconds = 1800
-default_receive_ttl_seconds = 7200
-max_receive_ttl_seconds = 7200
-max_payload_bytes = 8192
-max_receives_per_publish = 8
 ```
 
 ## Operational Notes
