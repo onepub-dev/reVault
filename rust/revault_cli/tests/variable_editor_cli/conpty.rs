@@ -82,6 +82,29 @@ impl Drop for Attributes {
     }
 }
 
+// A CI runner may give the test process redirected standard handles. Open
+// the console devices only in the attached test child so lbx itself retains
+// the same redirected-I/O checks as a normal invocation.
+#[test]
+#[ignore = "invoked inside the test pseudoconsole"]
+fn console_child() {
+    let console = |device: &str| {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(device)
+            .unwrap()
+    };
+    let status = Command::new(env!("CARGO_BIN_EXE_lbx"))
+        .args([super::ARCHIVE, "variables", "edit"])
+        .stdin(console("CONIN$"))
+        .stdout(console("CONOUT$"))
+        .stderr(console("CONOUT$"))
+        .status()
+        .unwrap();
+    assert!(status.success(), "editor failed with {status}");
+}
+
 pub(super) struct Editor {
     process: OwnedHandle,
     input: PipeWriter,
@@ -120,9 +143,11 @@ impl Editor {
         startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
         startup.lpAttributeList = attributes.list;
         let mut process = PROCESS_INFORMATION::default();
-        let exe = wide(command.get_program());
+        let exe = wide(std::env::current_exe().unwrap().as_os_str());
         // All arguments here are fixed synthetic test values.
-        let mut line = wide(OsStr::new("lbx editor.lbox variables edit"));
+        let mut line = wide(OsStr::new(
+            "variable_editor_cli --ignored --exact conpty::console_child --nocapture",
+        ));
         let cwd = wide(dir.as_os_str());
         let mut env = Vec::new();
         let mut settings: Vec<_> = [

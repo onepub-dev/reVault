@@ -400,7 +400,8 @@ fn windows_console_edits_and_saves_a_multiline_unicode_secret() {
     let list = editor.expect(b"********");
     assert!(!list.windows(21).any(|v| v == b"old synthetic fixture"));
     editor.send(b"\r");
-    editor.expect(b"old synthetic fixture");
+    // The cursor highlights the first character with a separate VT sequence.
+    editor.expect(b"synthetic fixture");
     editor.send("\x15\x1b[200~{\"message\":\n  \"café 🙂\"}\x1b[201~\x13".as_bytes());
     editor.expect(b"Value staged.");
     editor.send(b"\x13");
