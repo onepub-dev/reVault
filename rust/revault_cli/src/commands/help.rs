@@ -359,7 +359,7 @@ pub(crate) fn command(verbose: bool) -> Command {
         ]).mut_subcommands(|sub|{
             if super::protected::supports(sub.get_name()) {
                 sub.arg(Arg::new("selected-profile").long("profile").global(true).value_name("NAME")
-                    .help("Select a local key-pair Profile. Inferred for known protected recipients."))
+                    .help("Select a local Profile. Inferred for known protected recipients."))
             }else{sub}
         });
     if verbose {
@@ -923,8 +923,8 @@ fn variables_command(verbose: bool) -> Command {
     .subcommand_required(true)
     .arg_required_else_help(true)
     .subcommand(Command::new("edit")
-        .about("Interactively edit multiline variables; selected secrets are visible while editing.")
-        .long_about("Edit variables in a Unix terminal. The list masks secrets. Opening a secret for editing reveals it to the terminal; avoid shared or recorded sessions. Ctrl+S stages a value; Ctrl+S from the list saves changes together. Quit without saving discards staged edits."))
+        .about("Edit multiline variables. Selected secrets are visible while editing.")
+        .long_about("Edit variables in an interactive terminal. The list masks secrets. Opening a secret for editing reveals it to the terminal. Avoid shared or recorded sessions. Ctrl+S stages a value. Ctrl+S from the list saves changes together. Quit without saving discards staged edits."))
     .subcommand(Command::new("generate")
         .about("Generate a new secret variable as lowercase hexadecimal. Never replaces an existing variable.")
         .arg(Arg::new("args").value_name("NAME").required(true).action(ArgAction::Append).num_args(1))
@@ -2139,7 +2139,7 @@ fn vault_profile_command(verbose: bool) -> Command {
                 .override_usage("lbx vault profiles [NAME] create [OPTIONS]")
                 .about("Create an ordinary Profile or a generated password Profile. Choose how to unlock it.")
                 .arg(Arg::new("type").long("type").value_parser(["key-pair","password"]).default_value("key-pair").help("Create a key pair or a generated 256-bit password."))
-                .arg(Arg::new("protection").long("protect").value_parser(["vault","passphrase","device"]).help("Use Vault protection alone (default), an additional passphrase or a FIDO2 device."))
+                .arg(Arg::new("protection").long("protect").value_parser(["vault","passphrase","device","pin"]).help("Use Vault protection alone (default), an additional passphrase, a FIDO2 device or a Linux desktop PIN."))
                 .group(clap::ArgGroup::new("method").args(["protection","fido2","passphrase"]))
                 .args(super::protected::factor_args())
                 .after_help(verbose_help(

@@ -12,7 +12,7 @@ Use a protected Profile to keep private keys or a generated password locked whil
 
 ## Choose the Profile type
 
-A key-pair Profile (the default) has public and private keys. A password Profile stores a generated 256-bit password. Both can use the Vault alone, an extra passphrase, or a security device. Choose the type with `--type` and the unlock method with `--protect`.
+A key-pair Profile (the default) has public and private keys. A password Profile stores a generated 256-bit password. Both can use the Vault alone, an extra passphrase, a desktop PIN or a security device. Choose the type with `--type` and the unlock method with `--protect`.
 
 ```bash
 lbx vault profiles signing create --type key-pair --protect device
@@ -31,11 +31,29 @@ Back up the entire Vault for independently protected Profiles. The per-Profile p
 | Method | What you supply after the Vault opens | When to choose it |
 | --- | --- | --- |
 | `--protect vault` (default) | Nothing extra | Everyday use with Vault access alone |
+| `--protect pin` | A 6 to 12 digit Profile PIN in a Linux desktop dialog | Review each request from a local tool without a hardware key |
 | `--protect device` | Device verification and touch | Production signing, especially if you leave the key plugged in |
 | `--protect device --touch-only` | A touch on the key | Frequent local use where you want to prevent unattended access |
 | `--protect passphrase` | A separate Profile passphrase | You do not have a compatible hardware key |
 
 Neither hardware mode needs a Profile passphrase. The device can still require a PIN during enrolment. Touch alone confirms that someone is present. Anyone with access to your unlocked computer and the key could approve a request. Only touch the key when you have just requested an operation.
+
+## Ask for a Profile PIN on Linux
+
+Use a Profile PIN when a tool such as an AI assistant can run `lbx` and you want to review each command that needs the Profile secret. You need GTK 3 and an unlocked Linux Secret Service keyring. Run setup in a private terminal.
+
+```bash
+lbx vault profiles work create --protect pin
+lbx vault profiles work verify
+```
+
+For an existing Profile, run `lbx vault profiles work protect pin` instead of creating it. Choose and confirm a new PIN for this Profile in the desktop window. Save the recovery code offline, separate from your Vault backup. Check it with `lbx vault profiles work verify --recover`.
+
+Check the operation, requesting processes and Lockbox before entering your PIN. Deny unexpected requests. A background command needs the same desktop approval. The CLI refuses PIN entry through standard input and cancels the request after two minutes. Once approved, the requesting program can keep any data the command returns.
+
+The keyring stores a random secret and a retry count for this enrolment. Five consecutive failed attempts lock PIN access. A successful PIN unlock resets the count. If you forget your PIN, lose the keyring or move to another computer, unlock the Vault and run `lbx vault profiles work protect pin --recover`. Enter the offline recovery code and save the new one. Checking the recovery code alone leaves the PIN locked. Without the keyring and PIN, you need that recovery code.
+
+A program with full access to your desktop account could read the keyring secret and try PINs offline against a copy of the unlocked Vault. Use a hardware device or a long independent passphrase if this is a concern.
 
 ## Check your security key
 

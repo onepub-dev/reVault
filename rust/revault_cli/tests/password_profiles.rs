@@ -98,6 +98,45 @@ impl Drop for Fixture {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn profile_pin_rejects_unattended_setup_without_changing_access() {
+    let f = Fixture::new();
+    f.ok(false, &["vault", "init"]);
+    f.ok(
+        false,
+        &["vault", "profiles", "work", "create", "--type", "password"],
+    );
+    let reveal = ["vault", "profiles", "work", "password"];
+    let original = f.ok(false, &reveal);
+    assert!(!original.is_empty());
+    for args in [
+        &[
+            "vault",
+            "profiles",
+            "work",
+            "protect",
+            "pin",
+            "--profile-stdin",
+        ][..],
+        &[
+            "vault",
+            "profiles",
+            "newowner",
+            "create",
+            "--protect",
+            "pin",
+        ][..],
+    ] {
+        let result = f.run(false, args);
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("PIN entry via stdin is disabled"));
+    }
+    assert!(original == f.ok(false, &reveal));
+    let list = f.ok(false, &["vault", "profiles", "list", "--format", "tsv"]);
+    assert!(!String::from_utf8_lossy(&list).contains("newowner"));
+}
+
 #[test]
 #[ignore = "requires the original format-6 development CLI (8d9fa146)"]
 fn original_suite_upgrades_vault_and_password_grants_once() {

@@ -165,6 +165,8 @@ fn prompt(operation: &str) -> Prompt {
     let (title, action, consequence) = {
         let mut words = operation.split_whitespace();
         match (words.next().unwrap_or(""), words.next().unwrap_or("")) {
+            ("Choose",_) if operation=="Choose a new Profile PIN"=>("Set Profile PIN","Continue","Choose 6 to 12 digits. You’ll need this PIN and your desktop keyring each time you use this Profile."),
+            ("Confirm",_) if operation=="Confirm your new Profile PIN"=>("Confirm Profile PIN","Confirm PIN","Enter the same PIN again. Next, save your offline recovery code."),
             ("Register", _) if operation.starts_with("Register and test key ") => (
                 "Register security device",
                 "Register device",
@@ -246,6 +248,48 @@ fn approval_copy_distinguishes_setup_from_disclosure() {
     assert_eq!(prompt("unknown").action, "Allow once");
 }
 
+#[cfg(target_os = "linux")]
+pub(super) enum ApprovalMode {
+    Existing(Option<bool>),
+    ProfilePin,
+}
+
+/// Request a software Profile PIN in a masked desktop window only.
+#[cfg(target_os = "linux")]
+pub fn profile_pin(
+    profile: &str,
+    operation: &str,
+    target: Option<&str>,
+) -> Result<Zeroizing<String>> {
+    let deadline = std::time::Instant::now() + APPROVAL_TIMEOUT;
+    let response = ui::approval(
+        &label(operation)?,
+        &label(profile)?,
+        target.map(label).transpose()?.as_deref(),
+        "Unlock method: Profile PIN",
+        &ancestry()?,
+        ApprovalMode::ProfilePin,
+        deadline,
+    );
+    if std::time::Instant::now() >= deadline {
+        return Err(Error::Desktop("Profile PIN request timed out."));
+    }
+    match response {
+        Some(Decision::Approved(pin))
+            if (6..=12).contains(&pin.len()) && pin.bytes().all(|v| v.is_ascii_digit()) =>
+        {
+            Ok(pin)
+        }
+        Some(Decision::Approved(_)) => {
+            Err(Error::Desktop("Use 6 to 12 digits for your Profile PIN."))
+        }
+        Some(Decision::Denied) => Err(Error::Desktop("Profile PIN request denied.")),
+        None => Err(Error::Desktop(
+            "Profile PIN requires a graphical desktop. No terminal fallback is allowed.",
+        )),
+    }
+}
+
 fn decide(
     profile: &str,
     operation: &str,
@@ -284,7 +328,7 @@ fn decide(
         target.as_deref(),
         mode,
         &chain,
-        policy,
+        ApprovalMode::Existing(policy),
         deadline,
     );
     #[cfg(not(target_os = "linux"))]

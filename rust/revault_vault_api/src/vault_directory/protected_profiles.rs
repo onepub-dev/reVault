@@ -2,6 +2,9 @@
 //! private-key variables, owner cache or automatic credential enumeration.
 use super::*;
 
+#[cfg(target_os = "linux")]
+mod pin;
+
 const ROOT: &str = "/protected-profiles";
 const MAGIC: &[u8; 4] = b"RPP1";
 
@@ -37,6 +40,8 @@ struct Header {
     policy: Option<FidoPolicy>,
     devices: Vec<FidoCredential>,
     recovery: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    desktop_pin: bool,
     contact: Vec<u8>,
     signing: Vec<u8>,
 }
@@ -58,6 +63,8 @@ pub struct ProtectedProfileInfo<C = ContactPublicKey> {
     pub devices: Vec<FidoCredential>,
     /// Whether offline recovery is available.
     pub recovery: bool,
+    /// A desktop PIN and local keyring secret protect this Profile.
+    pub desktop_pin: bool,
 }
 
 const BUDGET: u32 = revault_lockbox_api::DEFAULT_PASSWORD_SLOT_BUDGET;
@@ -94,6 +101,7 @@ fn check_label(name: &str, names: &[String]) -> Result<()> {
 pub struct ProfileEnrollment {
     names: Vec<String>,
     challenge: [u8; 32],
+    desktop_pin: bool,
     passphrase: Option<SecretString>,
     policy: Option<FidoPolicy>,
     devices: Vec<(FidoCredential, SecretString)>,
@@ -106,6 +114,7 @@ impl ProfileEnrollment {
         getrandom::fill(&mut challenge).map_err(|e| Error::Io(e.to_string()))?;
         Ok(Self {
             challenge,
+            desktop_pin: false,
             passphrase,
             policy,
             devices: Vec::new(),
@@ -360,10 +369,12 @@ impl Record {
             policy,
             devices,
             recovery,
+            desktop_pin,
             contact,
             signing,
         } = serde_json::from_slice(&bytes[8..]).map_err(|_| corrupt())?;
-        if policy.is_some() == devices.is_empty()
+        if (desktop_pin && (policy.is_some() || !recovery))
+            || policy.is_some() == devices.is_empty()
             || devices.len() + usize::from(recovery) > BUDGET as usize
         {
             return Err(corrupt());
@@ -392,6 +403,7 @@ impl Record {
             policy,
             devices,
             recovery,
+            desktop_pin,
             // An empty contact denotes a password-only payload. The header
             // is bound to the encrypted record and checked again on unlock.
             contact: if contact.is_empty() {
@@ -445,6 +457,7 @@ impl VaultDirectory {
             salt: info.salt,
             policy: info.policy,
             recovery: info.recovery,
+            desktop_pin: info.desktop_pin,
         })
     }
 
@@ -554,7 +567,11 @@ impl VaultDirectory {
             .as_ref()
             .or_else(|| factors.devices.first().map(|(_, r)| r))
             .ok_or_else(|| Error::InvalidInput("missing primary credential".into()))?;
-        let first = credential(primary, factors.policy)?;
+        let first = if factors.desktop_pin {
+            primary.try_clone()?
+        } else {
+            credential(primary, factors.policy)?
+        };
         let mut inner =
             Lockbox::create_in_memory(LockboxProtection::Password(&first), &profile.signer)?;
         let mut slots = Vec::new();
@@ -576,6 +593,7 @@ impl VaultDirectory {
             names: factors.names,
             slots,
             recovery: factors.recovery.is_some(),
+            desktop_pin: factors.desktop_pin,
             contact: profile.public_contact(),
             signing: profile.signer.public_key().to_bytes(),
         })?;
@@ -929,6 +947,7 @@ impl VaultDirectory {
             slots: info.slots,
             devices: info.devices,
             recovery: info.recovery,
+            desktop_pin: false,
             contact: profile.public_contact(),
             signing: profile.signer.public_key().to_bytes(),
         })?;

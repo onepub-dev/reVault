@@ -1591,6 +1591,7 @@ fn list_profiles_with_format(format: OutputFormat) -> CliResult<()> {
         };
         let protection = if let Some(info) = protected {
             let method = match info.policy {
+                None if info.desktop_pin => "Profile PIN",
                 None => "passphrase",
                 Some(revault_vault_api::FidoPolicy::Pin) => "FIDO2 PIN + touch",
                 Some(revault_vault_api::FidoPolicy::Touch) => "FIDO2 touch",

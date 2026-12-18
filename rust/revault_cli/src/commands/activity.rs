@@ -197,7 +197,7 @@ impl Request {
         command: &str,
         operation: &str,
         profile: Option<&str>,
-        hardware: bool,
+        prompts_for_approval: bool,
     ) -> CliResult<Option<Self>> {
         if !super::command_accepts_lockbox(command) || command == "close" {
             return Ok(None);
@@ -223,7 +223,7 @@ impl Request {
             details: serde_json::json!({"profile":profile,"operation":operation,"target":target,"parents":chain}),
         };
         request.record("requested")?;
-        if !hardware {
+        if !prompts_for_approval {
             if policy == "approve" {
                 if let Err(e) = desktop::confirm(profile, operation, &target) {
                     request.record("denied")?;

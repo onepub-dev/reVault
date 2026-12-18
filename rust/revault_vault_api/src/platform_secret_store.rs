@@ -17,6 +17,30 @@ const SERVICE: &str = "dev.onepub.lockbox.vault";
 #[cfg(all(target_os = "linux", not(test)))]
 mod linux;
 
+// Explicit desktop PIN protection is independent of automatic Vault opening.
+#[cfg(target_os = "linux")]
+pub(crate) fn pin_item(item: &str, update: Option<&[u8]>) -> Result<Option<SecretString>> {
+    #[cfg(not(test))]
+    if env::var(MODE_ENV)
+        .ok()
+        .map(|v| parse_disabled_mode(&v))
+        .transpose()?
+        .unwrap_or(false)
+    {
+        return Err(Error::Configuration("Desktop PIN protection requires Linux Secret Service. Remove the LOCKBOX_PLATFORM_SECRET_STORE override or use offline recovery.".into()));
+    }
+    if let Some(bytes) = update {
+        #[cfg(not(test))]
+        linux::put(item, bytes)?;
+        #[cfg(test)]
+        test_platform_store()
+            .lock()
+            .unwrap()
+            .insert(item.to_owned(), bytes.to_vec());
+    }
+    platform_get_vault_password_for_item(item)
+}
+
 const DISABLED_MARKER: &str = ".platform-secret-store-disabled";
 const AUTO_OPEN_SCOPE_FILE: &str = ".auto-open-scope";
 const MODE_ENV: &str = "LOCKBOX_PLATFORM_SECRET_STORE";
@@ -526,7 +550,7 @@ mod tests {
         test_platform_store()
             .lock()
             .expect("test platform store lock poisoned")
-            .clear();
+            .remove(&super::vault_item_name()?);
 
         set_auto_open_scope(AutoOpenScope::Vault)?;
         let password = SecretString::try_from_bytes(b"stored vault secret".to_vec())?;

@@ -25,11 +25,12 @@ impl Terminal {
         if unsafe { libc::tcgetattr(IN, original.as_mut_ptr()) } != 0 {
             return Err(io::Error::last_os_error());
         }
+        // SAFETY: tcgetattr succeeded above and initialized original.
         let guard = Self(unsafe { original.assume_init() });
         let mut raw = guard.0;
         // SAFETY: raw is a valid copy of the terminal settings.
         unsafe { libc::cfmakeraw(&mut raw) };
-        // Discard unread input before entering or restoring terminal modes.
+        // SAFETY: raw is initialized and lives through tcsetattr. Flush unread input.
         if unsafe { libc::tcsetattr(IN, libc::TCSAFLUSH, &raw) } != 0 {
             return Err(io::Error::last_os_error());
         }

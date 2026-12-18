@@ -241,8 +241,11 @@ pub(crate) fn run() -> CliResult<()> {
         }
         let vault = context::profile_vault()?;
         let independent = vault.protected_profile_exists(name)?;
-        let hardware = independent && vault.protected_unlock_info(name)?.policy.is_some();
-        request = activity::Request::begin(command, &operation, Some(name), hardware)?;
+        let prompts_for_approval = independent && {
+            let info = vault.protected_unlock_info(name)?;
+            info.policy.is_some() || info.desktop_pin
+        };
+        request = activity::Request::begin(command, &operation, Some(name), prompts_for_approval)?;
         let profile = if independent {
             protected::unlock(&vault, name, &matches, &operation, true)
         } else if matches.get_flag("profile-stdin")

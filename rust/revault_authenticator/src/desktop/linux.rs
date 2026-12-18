@@ -85,6 +85,7 @@ unsafe extern "C" fn clicked(_: Widget, data: Widget) {
 }
 
 struct Request {
+    profile_pin: bool,
     deadline: Instant,
     title: CString,
     action: CString,
@@ -102,7 +103,7 @@ pub(super) fn approval(
     target: Option<&str>,
     mode: &str,
     chain: &str,
-    policy: Option<bool>,
+    policy: super::ApprovalMode,
     deadline: Instant,
 ) -> Option<Decision> {
     // Show intermediate launchers too. An immediate parent may just be a shell.
@@ -114,17 +115,21 @@ pub(super) fn approval(
         })
         .collect::<Vec<_>>()
         .join(" ← ");
-    let verified = policy == Some(true);
-    let next = if verified {
-        Some("Use the PIN already set on the key.")
-    } else if policy == Some(false) {
-        Some("Touch the key when it flashes.")
-    } else {
-        None
+    let profile_pin = matches!(policy, super::ApprovalMode::ProfilePin);
+    let (verified, next) = match policy {
+        super::ApprovalMode::ProfilePin => (true, None),
+        super::ApprovalMode::Existing(Some(true)) => {
+            (true, Some("Use the PIN already set on the key."))
+        }
+        super::ApprovalMode::Existing(Some(false)) => {
+            (false, Some("Touch the key when it flashes."))
+        }
+        super::ApprovalMode::Existing(None) => (false, None),
     };
     let prompt = super::prompt(operation);
     let (heading, details) = super::operation_details(operation, profile, mode);
     let request = Request {
+        profile_pin,
         deadline,
         title: CString::new(format!("reVault — {}", prompt.title)).ok()?,
         action: CString::new(prompt.action).ok()?,
@@ -369,14 +374,14 @@ fn render(
                 ) -> libc::c_ulong
             );
             let win = create();
-            title(win, c"reVault — Security key setup".as_ptr());
+            title(win, c"reVault — Profile recovery".as_ptr());
             size(win, 480, -1);
             let area = content(win);
             border(area, 22);
             spacing(area, 12);
             heading(area, c"Save your recovery code");
             line(area, &message);
-            line(area,c"If you lose your key, use this code with your unlocked Vault to register a replacement.");
+            line(area,c"Use this code with your unlocked Vault to replace a lost device or forgotten Profile PIN.");
             let panel = frame(std::ptr::null());
             add(area, panel);
             // Explicit length on the clipboard preserves a single unbroken code.
@@ -418,7 +423,7 @@ fn render(
                 c"Files are plain text. Clipboard history may keep a copy.",
             );
             class(style(status), c"dim-label".as_ptr());
-            line(area, c"This code alone can’t open your Vault. Anyone who can open your Vault and has this code can replace your key. Store it offline, away from your Vault backup.");
+            line(area, c"This code alone can’t open your Vault. Anyone who can open your Vault and has this code can change your Profile protection. Store it offline, away from your Vault backup.");
             button(win, c"Cancel".as_ptr(), 0);
             let confirm = button(win, c"I’ve saved the code".as_ptr(), 1);
             class(style(confirm), c"suggested-action".as_ptr());
@@ -574,7 +579,12 @@ fn render(
                 if verified {
                     markup(
                         line(input, c""),
-                        c"<b>PIN for your physical security key</b>".as_ptr(),
+                        if info.profile_pin {
+                            c"<b>Profile PIN</b>"
+                        } else {
+                            c"<b>PIN for your physical security key</b>"
+                        }
+                        .as_ptr(),
                     );
                     add(input, field);
                 }

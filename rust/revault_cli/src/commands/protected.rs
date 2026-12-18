@@ -226,8 +226,8 @@ pub(super) fn commands() -> [Command; 6] {
         .arg(
             Arg::new("protection")
                 .value_name("METHOD")
-                .value_parser(["vault", "passphrase", "device"])
-                .help("Choose Vault-only access, a separate passphrase or a security device."),
+                .value_parser(["vault", "passphrase", "device", "pin"])
+                .help("Choose Vault-only access, a separate passphrase, a security device or a Linux desktop PIN."),
         )
         .args(factor_args())
         .arg(
@@ -342,6 +342,32 @@ fn recovery_code(name: &str) -> CliResult<SecretString> {
 }
 
 fn enrollment(name: &str, args: &ArgMatches) -> CliResult<ProfileEnrollment> {
+    if args
+        .try_get_one::<String>("protection")
+        .ok()
+        .flatten()
+        .is_some_and(|m| m == "pin")
+    {
+        #[cfg(not(target_os = "linux"))]
+        return Err(cli_error(
+            "Profile PIN setup requires Linux with GTK 3 and Secret Service.",
+        ));
+        #[cfg(target_os = "linux")]
+        {
+            if args.get_flag("profile-stdin")
+                || !io::stdin().is_terminal()
+                || !io::stderr().is_terminal()
+            {
+                return Err(cli_error("Set a Profile PIN from a private terminal using the desktop dialog. PIN entry via stdin is disabled."));
+            }
+            use revault_authenticator::desktop::profile_pin;
+            let pin = profile_pin(name, "Choose a new Profile PIN", None)?;
+            if pin != profile_pin(name, "Confirm your new Profile PIN", None)? {
+                return Err(cli_error("Profile PINs do not match."));
+            }
+            return Ok(ProfileEnrollment::desktop_pin(&pin, recovery_code(name)?)?);
+        }
+    }
     if args.try_get_one::<bool>("fido2").ok().flatten().is_some() && method(args) == "device" {
         require_enrolment_terminal()?;
         let policy = if args.get_flag("touch-only") {
@@ -426,6 +452,22 @@ pub(super) fn unlock(
     }
     if selected.is_some() || (recover && !info.recovery) {
         return Err(cli_error("that unlock method is not enrolled"));
+    }
+    if info.desktop_pin && !recover {
+        #[cfg(not(target_os="linux"))]
+        return Err(cli_error("Profile PIN requires Linux. Use protect passphrase --recover with your offline recovery code."));
+        #[cfg(target_os = "linux")]
+        {
+            if args.get_flag("profile-stdin") {
+                return Err(cli_error("Enter your Profile PIN in the desktop dialog. PIN entry via stdin is disabled."));
+            }
+            let target = lockbox
+                .then(|| approval_target(operation == "create"))
+                .transpose()?;
+            let pin =
+                revault_authenticator::desktop::profile_pin(name, operation, target.as_deref())?;
+            return Ok(vault.unlock_desktop_pin(name, &pin)?);
+        }
     }
     let prompt = if recover {
         "Offline recovery code: "
@@ -581,9 +623,12 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
             if action == "protect" {
                 validate_method(args)?;
             }
-            if action == "passphrase" && vault.protected_unlock_info(name)?.policy.is_some() {
+            if action == "passphrase" && {
+                let info = vault.protected_unlock_info(name)?;
+                info.policy.is_some() || info.desktop_pin
+            } {
                 return Err(cli_error(
-                    "this Profile uses hardware. Use protect passphrase to switch methods",
+                    "Use protect passphrase to switch this Profile to passphrase protection.",
                 ));
             }
             if action == "protect" && !vault.protected_profile_exists(name)? {
@@ -709,6 +754,25 @@ mod tests {
             "vault profiles prod verify --spare --fido-key travel",
         ] {
             assert!(parse(args).is_err(), "{args}");
+        }
+    }
+    #[test]
+    fn pin_is_a_profile_method_only() {
+        for args in [
+            "vault profiles prod create --protect pin",
+            "vault profiles prod create --type password --protect pin",
+            "vault profiles prod protect pin --recover",
+        ] {
+            let matches = parse(args).unwrap();
+            let (_, sub) = matches
+                .subcommand_matches("vault")
+                .unwrap()
+                .subcommand_matches("profiles")
+                .unwrap()
+                .subcommand()
+                .unwrap();
+            assert_eq!(method(sub), "pin");
+            validate_method(sub).unwrap();
         }
     }
     #[test]
