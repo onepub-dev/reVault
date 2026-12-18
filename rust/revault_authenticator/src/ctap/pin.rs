@@ -182,6 +182,23 @@ impl PinSession {
     /// [`Error::Pin`] if the encrypted token length is not a valid AES
     /// block multiple up to 48 bytes.
     pub fn get_pin_token(&self, transport: &mut Transport, pin: &str) -> Result<PinToken> {
+        let payload = self.pin_token_request(pin)?;
+        let response = transport.transact(&payload, None)?;
+        let map = cbor::decode(&response)?;
+        let encrypted = cbor::get_int_field(&map, 2)
+            .and_then(Value::as_bytes)
+            .ok_or(Error::Pin("getPinToken response missing token"))?;
+        if encrypted.is_empty() || !encrypted.len().is_multiple_of(16) || encrypted.len() > 48 {
+            return Err(Error::Pin(
+                "encrypted pinUvAuthToken length must be 16, 32, or 48 bytes",
+            ));
+        }
+        Ok(PinToken {
+            bytes: aes256_cbc_decrypt(&self.shared_secret, encrypted),
+        })
+    }
+
+    fn pin_token_request(&self, pin: &str) -> Result<Vec<u8>> {
         // pinHash = LEFT(SHA-256(pin), 16). Full digest holds the unencrypted
         // PIN hash so zeroize it explicitly once the prefix is copied out.
         let mut digest = Hash::hash(pin.as_bytes());
@@ -206,22 +223,7 @@ impl PinSession {
             (Value::Integer(6.into()), Value::Bytes(pin_hash_enc.clone())),
         ]))?);
         pin_hash_enc.zeroize();
-        let response = transport.transact(&payload, None)?;
-        let map = cbor::decode(&response)?;
-
-        // Per CTAP2.1 the encrypted pinUvAuthToken is any AES-block multiple
-        // up to 48 bytes. YubiKey ships 32.
-        let encrypted = cbor::get_int_field(&map, 2)
-            .and_then(Value::as_bytes)
-            .ok_or(Error::Pin("getPinToken response missing token"))?;
-        if encrypted.is_empty() || !encrypted.len().is_multiple_of(16) || encrypted.len() > 48 {
-            return Err(Error::Pin(
-                "encrypted pinUvAuthToken length must be 16, 32, or 48 bytes",
-            ));
-        }
-
-        let bytes = aes256_cbc_decrypt(&self.shared_secret, encrypted);
-        Ok(PinToken { bytes })
+        Ok(payload)
     }
 
     /// 32-byte shared secret. Accessor for the `get_assertion` salt
@@ -376,4 +378,40 @@ pub fn hmac_truncated(shared_secret: &[u8; 32], data: &[u8]) -> [u8; 16] {
     let mut out = [0_u8; 16];
     out.copy_from_slice(&tag[..16]);
     out
+}
+
+#[test]
+fn pin_token_request_matches_independent_openssl_vector() -> Result<()> {
+    let session = PinSession {
+        shared_secret: std::array::from_fn(|i| i as u8),
+        platform_pubkey: SecretKey::generate_from_rng(&mut rand::rng()).public_key(),
+    };
+    let payload = session.pin_token_request("123456")?;
+    assert_eq!(payload[0], 0x06);
+    let map = cbor::decode(&payload[1..])?;
+    assert_eq!(
+        cbor::get_int_field(&map, 1),
+        Some(&Value::Integer(1.into()))
+    );
+    assert_eq!(
+        cbor::get_int_field(&map, 2),
+        Some(&Value::Integer(5.into()))
+    );
+    assert_eq!(
+        parse_cose_p256_pubkey(cbor::get_int_field(&map, 3).unwrap())?,
+        session.platform_pubkey
+    );
+    // OpenSSL AES-256-CBC, zero IV, no padding, first 16 bytes of SHA-256("123456").
+    assert_eq!(
+        cbor::get_int_field(&map, 6)
+            .unwrap()
+            .as_bytes()
+            .unwrap()
+            .as_slice(),
+        &[
+            0x52, 0x83, 0x13, 0x8a, 0x5a, 0x87, 0x5e, 0x2b, 0xc7, 0x60, 0x4e, 0x97, 0x21, 0x89,
+            0x10, 0xbc
+        ]
+    );
+    Ok(())
 }

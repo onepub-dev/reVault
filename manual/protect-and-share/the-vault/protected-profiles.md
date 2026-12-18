@@ -71,13 +71,23 @@ On Linux and macOS the key must support CTAP PIN protocol 1. Use the default ver
 
 ## Create a Profile and register a backup key
 
-Start with an [initialised Vault](README.md). Give the first key a name that helps you identify it later. The default name is `primary`.
+To see which FIDO security keys the system can detect, run this optional command. You can use it before you initialise a Vault.
+
+```bash
+lbx vault profiles devices ls
+```
+
+Choose your own label for each key when you enrol it in a Profile. For example, `everyday` might be the key on your keyring and `backup` the one you keep at home. You don’t need a device name or serial number from the list. The same physical key can have a separate enrolment in another Profile.
+
+Start with an [initialised Vault](README.md). If you omit the first label, it defaults to `primary`.
 
 ```bash
 lbx vault profiles production create --protect device --label everyday
 ```
 
-Follow the prompts to register and test the key. Keep the recovery code offline, separate from your Vault backup. The recovery code alone cannot open the Vault. Anyone who has the code and can open the Vault, including through a saved Vault password, can replace all the enrolled keys.
+Follow the prompts to register and test the key. When prompted for the FIDO2 PIN, enter the existing PIN for the physical security key. Wait for the key to flash before touching it. If you see `CTAP 0x31`, the key rejected PIN verification. Check that you selected the intended key and know its FIDO2 PIN before trying again. Repeated failures can block the PIN.
+
+Keep the recovery code offline, separate from your Vault backup. The recovery code alone cannot open the Vault. Anyone who has the code and can open the Vault, including through a saved Vault password, can replace all the enrolled keys.
 
 On Linux, the recovery dialog offers **Save to file** and **Copy with Profile name**. The clipboard includes the Profile name and the code on one line. At the recovery prompt, paste the entire line or just the code. Saving creates a new private plaintext file. Choose a protected location and check your copy before selecting **I’ve saved the code**. Clipboard history can retain copies. On macOS and Windows, confirm in the private terminal. Cancelling leaves the Profile unchanged.
 
@@ -102,9 +112,21 @@ Any enrolled key can unlock the Profile. Use `--use-label NAME` to restrict a co
 * On Linux and macOS, select a USB device by number during registration. When several keys are connected at unlock, touch the intended key to select it, then touch it again when prompted. For keys without [CTAP 2.1 device selection](https://fidoalliance.org/specs/fido-v2.1-ps-20210615/fido-client-to-authenticator-protocol-v2.1-ps-20210615.html#authenticatorSelection), choose by number in a terminal, or connect only the intended key for background use. Enter the PIN for that device. The CLI never tries your PIN on every connected key.
 * On Windows, use the Windows security prompt to choose an external security key. The CLI checks the returned credential against the requested set.
 
-`devices list` displays enrolment labels. On Linux and macOS it also lists USB devices separately. A connected device's advertised name cannot prove which credentials it holds. Use `devices verify NAME` to confirm a physical key.
+Use `lbx vault profiles list` to find the Profile name. Put it before `devices`, as in `lbx vault profiles production devices ls`. This shows the Profile’s enrolment labels and recovery status alongside connected devices. A key stays enrolled when you unplug it, and two keys can have the same model name. Use `lbx vault profiles production devices verify backup` to check which physical key holds the enrolment.
 
-Existing registrations keep the names `primary` and `spare`. The shortcuts `add-spare` and `--spare` mean `devices add spare` and `--use-label spare`. To start with two devices and no offline recovery code, use `lbx vault profiles signing create --protect device --with-spare`.
+### Set up two devices without a recovery code
+
+Give each device a different label by passing `--label` twice. Choose one of these commands depending on whether the Profile already exists.
+
+```bash
+# Create a new Profile
+lbx vault profiles signing create --protect device --label everyday --label backup
+
+# Replace all unlock methods on an existing Profile
+lbx vault profiles production protect device --label everyday --label backup
+```
+
+Connect each device when prompted. Verify both enrolments and keep the devices in separate locations. Losing both devices leaves no offline recovery route. To keep a recovery code, enrol one device during setup and add the other later with `devices add backup`. Existing enrolment labels still work with `--use-label`.
 
 ### Remove a lost key
 

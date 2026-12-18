@@ -559,6 +559,88 @@ fn dynamic_completion_reads_vault_names_without_exposing_signing_material() {
 
     let log_len_before_completion = fs::metadata(&agent_log).map(|m| m.len()).unwrap_or(0);
 
+    let complete = |words: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_lbx"))
+            .env("LOCKBOX_VAULT_DIR", &vault_dir)
+            .env("LOCKBOX_VAULT_PASSWORD", password)
+            .env("LOCKBOX_SESSION_AGENT_DIR", &agent_dir)
+            .env("LOCKBOX_SESSION_AGENT_LOG", &agent_log)
+            .env("COMPLETE", "bash")
+            .env("_CLAP_COMPLETE_INDEX", words.len().to_string())
+            .env("_CLAP_COMPLETE_COMP_TYPE", "9")
+            .env("_CLAP_COMPLETE_SPACE", "true")
+            .args(["--", "lbx"])
+            .args(words)
+            .test_output()
+            .unwrap();
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{output:?}"
+        );
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(!text.contains(password) && !text.contains("LBX1SPRV"));
+        text
+    };
+    let names = complete(&["vault", "profiles", ""]);
+    assert!(
+        names.contains("alice") && names.contains("devices") && names.contains("list"),
+        "{names}"
+    );
+    let prefix = complete(&["vault", "profiles", "al"]);
+    assert!(
+        prefix.contains("alice") && !prefix.contains("devices"),
+        "{prefix}"
+    );
+    let actions = complete(&["vault", "profiles", "alice", ""]);
+    assert!(
+        actions.contains("protect") && !actions.contains("alice"),
+        "{actions}"
+    );
+    assert!(complete(&["vault", "profiles", "alice", "devices", ""]).contains("verify"));
+    let mut gaps = Vec::new();
+    for (words, expected) in [
+        (
+            &["vault", "profiles", "alice", "protect", "d"][..],
+            "device",
+        ),
+        (&["vault", "profiles", "list", "--format", "j"], "json"),
+        (
+            &[
+                "vault", "profiles", "alice", "keys", "export", "--format", "jw",
+            ],
+            "jwk",
+        ),
+        (
+            &[
+                "vault",
+                "contacts",
+                "receive",
+                "--fingerprint-channel",
+                "in",
+            ],
+            "in-person",
+        ),
+        (
+            &["example.lbox", "variables", "export", "--format", "po"],
+            "posix",
+        ),
+        (&["example.lbox", "cat", "--profile", "al"], "alice"),
+        (&["example.lbox", "access", "grant", "al"], "alice"),
+        (
+            &["example.lbox", "access", "grant", "profile:al"],
+            "profile:alice",
+        ),
+        (&["example.lbox", "access", "refresh", "al"], "alice"),
+        (&["example.lbox", "open-key", "al"], "alice"),
+        (&["completion", "generate", "--shell", "fi"], "fish"),
+    ] {
+        let values = complete(words);
+        if !values.contains(expected) {
+            gaps.push(format!("{words:?}: {values:?}"));
+        }
+    }
+    assert!(gaps.is_empty(), "{gaps:?}");
+
     let output = Command::new(bin)
         .env("LOCKBOX_VAULT_DIR", &vault_dir)
         .env("LOCKBOX_VAULT_PASSWORD", password)

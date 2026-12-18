@@ -115,8 +115,31 @@ impl From<CtapStatus> for u8 {
 
 impl fmt::Display for CtapStatus {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "CTAP status 0x{:02X}", self.as_byte())
+        let message = match self {
+            Self::PinInvalid => "The security key rejected its FIDO2 PIN. Check the selected key and its PIN before trying again. Repeated failures can block the PIN.",
+            Self::PinBlocked => "The security key’s FIDO2 PIN is blocked. Stop retrying and use another enrolled device or offline recovery.",
+            Self::PinAuthBlocked => "The key temporarily blocked PIN verification. Disconnect and reconnect the key before using a known PIN.",
+            Self::PinAuthInvalid => "The security key could not verify the PIN authorisation.",
+            Self::PinNotSet => "Set a FIDO2 PIN on the security key before using it for verified access.",
+            Self::PinRequired => "The security key requires its FIDO2 PIN.",
+            Self::PinPolicyViolation => "The PIN does not meet the security key’s requirements.",
+            Self::NoCredentials => "The selected security key has no matching credential.",
+            Self::UserActionTimeout => "Timed out waiting for the security key.",
+            Self::OperationDenied => "The security key denied the request.",
+            _ => return write!(f, "CTAP status 0x{:02X}", self.as_byte()),
+        };
+        write!(f, "{message} (CTAP 0x{:02X})", self.as_byte())
     }
+}
+
+#[test]
+fn rejected_pin_explains_the_risk_and_keeps_the_status_code() {
+    let message = Error::Ctap(CtapStatus::from_byte(0x31)).to_string();
+    assert!(message.contains("FIDO2 PIN") && message.contains("block") && message.contains("0x31"));
+    assert!(CtapStatus::from_byte(0x32)
+        .to_string()
+        .contains("is blocked"));
+    assert_eq!(CtapStatus::from_byte(0xfe).to_string(), "CTAP status 0xFE");
 }
 
 /// Top-level error type.

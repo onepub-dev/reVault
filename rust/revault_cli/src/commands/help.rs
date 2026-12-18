@@ -14,6 +14,49 @@ const VERBOSE_HELP_TEMPLATE: &str = "\
 {all-args}{after-help}\
 ";
 
+// Completion runs before target_first moves the Profile name behind the verb.
+// Advertise the target here without changing the execution parser.
+pub(super) fn completion_tree() -> Command {
+    let tree = command(false).mut_subcommand("vault", |vault| {
+        vault.mut_subcommand("profiles", |profiles| {
+            let words = completion::completion_words();
+            let targeted = words.windows(3).any(|w| {
+                w[0] == "vault"
+                    && (w[1] == "profile" || w[1] == "profiles")
+                    && w[2].to_str().is_some_and(|name| {
+                        !name.is_empty()
+                            && !name.starts_with('-')
+                            && profiles.find_subcommand(name).is_none()
+                    })
+            });
+            profiles
+                .mut_subcommands(|verb| {
+                    // The target has already been consumed. Keep it out of the
+                    // positional slot needed by e.g. "protect <METHOD>".
+                    if targeted {
+                        verb.mut_args(|arg| {
+                            if matches!(arg.get_id().as_str(), "name" | "old")
+                                && arg.is_positional()
+                            {
+                                arg.long("name").required(false).hide(true)
+                            } else {
+                                arg
+                            }
+                        })
+                    } else {
+                        verb
+                    }
+                })
+                .arg(
+                    Arg::new("profile-target")
+                        .value_name("NAME")
+                        .add(ArgValueCompleter::new(completion::profile_candidates)),
+                )
+        })
+    });
+    completion::with_completers(tree, &[])
+}
+
 pub(crate) fn command(verbose: bool) -> Command {
     let command = Command::new("lockbox")
         .about(ABOUT)
@@ -47,12 +90,8 @@ pub(crate) fn command(verbose: bool) -> Command {
                 .help("Read protected Profile passphrases from a dedicated input pipe."),
         )
         .arg(
-            Arg::new("fido-key").long("use-label").alias("fido-key").global(true).value_name("LABEL").conflicts_with("spare")
+            Arg::new("fido-key").long("use-label").alias("fido-key").global(true).value_name("LABEL")
                 .help("Use only the specified enrolment to unlock this Profile."),
-        )
-        .arg(
-            Arg::new("spare").long("spare").hide(true).global(true).action(ArgAction::SetTrue)
-                .help("Use the key named spare (equivalent to --fido-key spare)."),
         )
         .arg(
             Arg::new("key")
@@ -2099,6 +2138,7 @@ Commands by task
 
 Examples
   lbx vault profiles list
+  lbx vault profiles devices ls
   lbx vault profiles laptop create --protect device
   lbx vault profiles laptop devices verify primary
   lbx vault profiles laptop keys --help
@@ -2387,9 +2427,7 @@ fn vault_profile_command(verbose: bool) -> Command {
         .collect::<Vec<_>>();
     profiles
         .mut_subcommands(|cmd| {
-            if cmd.get_name() == "add-spare"
-                || super::protected::PROFILE_KEY_ACTIONS.contains(&cmd.get_name())
-            {
+            if super::protected::PROFILE_KEY_ACTIONS.contains(&cmd.get_name()) {
                 cmd.hide(true)
             } else {
                 cmd
@@ -2718,10 +2756,8 @@ mod migration_inventory_tests {
         for path in paths {
             let mut args = vec!["lockbox".to_string()];
             args.extend(path[..path.len() - 1].iter().cloned());
-            // Both the device commands and legacy spellings require a Profile name.
-            if path == ["vault", "profiles", "keys", "list"]
-                || path == ["vault", "profiles", "devices", "list"]
-            {
+            // The legacy spelling requires a Profile name.
+            if path == ["vault", "profiles", "keys", "list"] {
                 args.push("production".to_string());
             }
             args.push("ls".to_string());

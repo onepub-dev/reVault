@@ -320,6 +320,18 @@ fn help_is_grouped_and_commands_have_specific_help() {
         vault_profile_create_help.contains("lbx vault profiles production create --protect device")
     );
     assert!(vault_profile_create_help.contains("--label"));
+    assert!(!vault_profile_create_help.contains("--with-spare"));
+    for verb in ["ls", "list"] {
+        let output = run_output(bin, &["vault", "profiles", "devices", verb]);
+        assert_success(&output);
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(text.contains("FIDO devices"), "{text}");
+        assert!(!text.contains("Enrolment label"));
+    }
+    let missing = run_output(bin, &["vault", "profiles", "devices", "add", "backup"]);
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr)
+        .contains("lbx vault profiles production devices add backup"));
     assert!(!vault_profile_create_help.contains("--fido2"));
     assert!(vault_profile_create_help.contains("lbx vault profiles production devices add backup"));
     let keys = run_output(bin, &["vault", "profiles", "production", "keys", "--help"]);

@@ -142,7 +142,6 @@ impl ProfileEnrollment {
     pub fn add_device(&mut self, device: FidoCredential, response: SecretString) -> Result<()> {
         let label = match self.devices.len() {
             0 => "primary".into(),
-            1 => "spare".into(),
             n => format!("key{}", n + 1),
         };
         self.add_named_device(&label, device, response)
@@ -433,6 +432,16 @@ fn signer_path(id: LockboxId) -> Result<LockboxPath> {
 }
 
 impl ReadOnlyVaultDirectory {
+    /// Read enrolment labels without unlocking the Profile or contacting a device.
+    pub fn profile_device_labels(&self, name: &str) -> Result<Vec<String>> {
+        let path = path(name)?;
+        let vault = self.lockbox.borrow();
+        if vault.stat(&path).is_none() {
+            return Ok(Vec::new());
+        }
+        Ok(Record::parse(vault.get_file(&path)?)?.info.names)
+    }
+
     /// Select a unique local recipient matching a previously verified signer.
     /// This hint never substitutes for checking the signature on writable open.
     pub fn known_owner_recipient(&self, id: LockboxId, names: &[String]) -> Result<Option<String>> {
@@ -611,7 +620,7 @@ impl VaultDirectory {
         }
         if factors.policy.is_some() && factors.devices.len() < 2 && factors.recovery.is_none() {
             return Err(Error::InvalidInput(
-                "enrol a spare device or offline recovery".into(),
+                "enrol a second device or set up offline recovery".into(),
             ));
         }
         let primary = factors
@@ -630,8 +639,8 @@ impl VaultDirectory {
         if factors.policy.is_some() {
             slots.push(inner.list_key_slots().first().ok_or_else(corrupt)?.id);
         }
-        for (_, spare) in factors.devices.iter().skip(1) {
-            slots.push(inner.add_password(&credential(spare, factors.policy)?)?);
+        for (_, response) in factors.devices.iter().skip(1) {
+            slots.push(inner.add_password(&credential(response, factors.policy)?)?);
             inner.commit()?;
         }
         if let Some(recovery) = &factors.recovery {
@@ -880,18 +889,6 @@ impl VaultDirectory {
             return Err(Error::InvalidKey);
         }
         self.decode_profile(name, record, &credential(passphrase, None)?)
-    }
-
-    /// Add an independent spare without needing the offline recovery secret.
-    /// Verify both the current identity and the new route before committing.
-    pub fn add_profile_spare(
-        &self,
-        name: &str,
-        primary: &SecretString,
-        spare: FidoCredential,
-        response: &SecretString,
-    ) -> Result<()> {
-        self.add_profile_key(name, primary, "spare", spare, response)
     }
 
     /// Add a credential without requiring the other devices or recovery secret.
@@ -1250,7 +1247,11 @@ mod tests {
             )?;
         }
         vault.create_protected_profile("dev", factors)?;
-        assert!(vault.remove_profile_key("dev", &primary, "spare").is_err());
+        assert_eq!(
+            vault.protected_profile_info("dev")?.names,
+            ["primary", "key2"]
+        );
+        assert!(vault.remove_profile_key("dev", &primary, "key2").is_err());
         vault.unlock_fido_profile("dev", &primary)?.lock();
         vault.unlock_fido_profile("dev", &spare)?.lock();
         assert!(vault.unlock_protected_profile("dev", &primary).is_err());
@@ -1279,7 +1280,7 @@ mod tests {
         factors.add_device(device("a"), a.try_clone()?)?;
         factors.set_recovery(recovery.try_clone()?)?;
         vault.create_protected_profile("prod", factors)?;
-        vault.add_profile_spare("prod", &a, device("b"), &b)?;
+        vault.add_profile_key("prod", &a, "travel", device("b"), &b)?;
         // Recreate the pre-naming header and authenticated binding. Its
         // password slots are primary, recovery, spare, in that order.
         let record = vault.protected_record("prod")?;
@@ -1357,7 +1358,7 @@ mod tests {
         factors.set_recovery(recovery.try_clone()?)?;
         vault.create_protected_profile("prod", factors)?;
         assert!(!vault.list_private_keys()?.iter().any(|n| n == "prod"));
-        vault.add_profile_spare("prod", &primary, device("spare"), &spare)?;
+        vault.add_profile_key("prod", &primary, "office", device("office"), &spare)?;
         assert!(vault.load_owner_signing_key("prod").is_err());
         assert!(vault.create_password_profile("prod").is_err());
         assert!(vault.rotate_private_key("prod").is_err());

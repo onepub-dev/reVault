@@ -78,7 +78,7 @@ pub(crate) fn run() -> CliResult<()> {
         return helpers::run(&binary_name);
     }
     completion::capture_completion_shell();
-    clap_complete::CompleteEnv::with_factory(|| help::command(false))
+    clap_complete::CompleteEnv::with_factory(help::completion_tree)
         .bin(binary_name)
         .complete();
     run_args(std::env::args().skip(1).collect())
@@ -110,6 +110,19 @@ fn run_args(args: Vec<String>) -> CliResult<()> {
         .subcommand()
         .ok_or_else(|| Error::InvalidInput("missing command".to_string()))?;
     if command == "vault" {
+        // Discovery needs neither a Vault credential nor a session agent.
+        if let Some(devices) = command_matches
+            .subcommand_matches("profiles")
+            .and_then(|profiles| profiles.subcommand_matches("devices"))
+            .filter(|devices| !devices.contains_id("name"))
+        {
+            if devices.subcommand_name() != Some("list") {
+                return Err(cli_error("Specify the Profile before devices. For example, run `lbx vault profiles production devices add backup`. Find Profile names with `lbx vault profiles list`."));
+            }
+            let result = protected::list_connected_devices();
+            record_e2e_invocation(command, command_matches, result.is_ok());
+            return result;
+        }
         machine::select_system_vault(command_matches)?;
     }
     let explicit = command_matches
@@ -203,8 +216,7 @@ fn run_args(args: Vec<String>) -> CliResult<()> {
                     .subcommand_name()
                     .is_some_and(|action| protected::PROFILE_KEY_ACTIONS.contains(&action)),
                 Some((
-                    "devices" | "add-spare" | "verify" | "protect" | "passphrase" | "rename"
-                    | "remove",
+                    "devices" | "verify" | "protect" | "passphrase" | "rename" | "remove",
                     _,
                 )) => true,
                 _ => false,
@@ -229,9 +241,7 @@ fn run_args(args: Vec<String>) -> CliResult<()> {
     if !managing
         && !recipient_operation
         && selected.is_none()
-        && (matches.get_flag("profile-stdin")
-            || matches.get_flag("spare")
-            || matches.contains_id("fido-key"))
+        && (matches.get_flag("profile-stdin") || matches.contains_id("fido-key"))
     {
         return Err(cli_error("select a protected Profile with --profile NAME"));
     }
@@ -257,10 +267,7 @@ fn run_args(args: Vec<String>) -> CliResult<()> {
         request = activity::Request::begin(command, &operation, Some(name), prompts_for_approval)?;
         let profile = if independent {
             protected::unlock(&vault, name, &matches, &operation, true)
-        } else if matches.get_flag("profile-stdin")
-            || matches.get_flag("spare")
-            || matches.contains_id("fido-key")
-        {
+        } else if matches.get_flag("profile-stdin") || matches.contains_id("fido-key") {
             Err(cli_error("this Profile has no independent unlock"))
         } else {
             vault.select_key_pair(name).map_err(Into::into)

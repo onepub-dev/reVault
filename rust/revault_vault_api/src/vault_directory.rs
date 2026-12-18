@@ -311,6 +311,16 @@ impl ReadOnlyVaultDirectory {
         Ok(aliases)
     }
 
+    /// Resolve a reusable form for read-only field discovery.
+    pub fn resolve_form_definition(&self, reference: &str) -> Result<FormDefinition> {
+        self.lockbox.borrow().resolve_form_definition(reference)
+    }
+
+    /// List local labels for an already selected Lockbox without opening it for writing.
+    pub fn list_access_slot_labels(&self, lockbox_id: LockboxId) -> Result<Vec<AccessSlotLabel>> {
+        read_slot_labels(&self.lockbox, lockbox_id)
+    }
+
     /// Lists remembered lockbox paths without opening any lockbox or key.
     pub fn list_known_lockboxes(&self) -> Result<Vec<KnownLockbox>> {
         let mut out = Vec::new();
@@ -1248,22 +1258,7 @@ impl VaultDirectory {
 
     /// Lists local access-slot labels remembered for one lockbox.
     pub fn list_access_slot_labels(&self, lockbox_id: LockboxId) -> Result<Vec<AccessSlotLabel>> {
-        let root = access_slot_label_root(lockbox_id);
-        let mut out = Vec::new();
-        for slot_id in self.list_record_names(&root, ".lbas")? {
-            let slot_id = slot_id.parse::<u64>().map_err(|_| {
-                Error::CorruptVaultRecord(format!("access slot label id {slot_id} is not numeric"))
-            })?;
-            out.push(decode_access_slot_label(&self.get_record(
-                &access_slot_label_record_path(lockbox_id, slot_id)?,
-            )?)?);
-        }
-        out.sort_by(|left, right| {
-            left.name
-                .cmp(&right.name)
-                .then_with(|| left.slot_id.cmp(&right.slot_id))
-        });
-        Ok(out)
+        read_slot_labels(&self.lockbox, lockbox_id)
     }
 
     /// Finds local slot labels for `name` in one lockbox.
@@ -1993,8 +1988,30 @@ fn recursive_list(path: &str) -> Result<ListOptions> {
     Ok(options)
 }
 
-fn list_read_only_record_names(
-    lockbox: &RefCell<Lockbox<ReadOnly>>,
+fn read_slot_labels<State>(
+    lockbox: &RefCell<Lockbox<State>>,
+    lockbox_id: LockboxId,
+) -> Result<Vec<AccessSlotLabel>> {
+    let root = access_slot_label_root(lockbox_id);
+    let mut out = Vec::new();
+    for slot_id in list_read_only_record_names(lockbox, &root, ".lbas")? {
+        let slot_id = slot_id.parse::<u64>().map_err(|_| {
+            Error::CorruptVaultRecord(format!("access slot label id {slot_id} is not numeric"))
+        })?;
+        out.push(decode_access_slot_label(&lockbox.borrow().get_file(
+            &access_slot_label_record_path(lockbox_id, slot_id)?,
+        )?)?);
+    }
+    out.sort_by(|left, right| {
+        left.name
+            .cmp(&right.name)
+            .then_with(|| left.slot_id.cmp(&right.slot_id))
+    });
+    Ok(out)
+}
+
+fn list_read_only_record_names<State>(
+    lockbox: &RefCell<Lockbox<State>>,
     root: &str,
     extension: &str,
 ) -> Result<Vec<String>> {

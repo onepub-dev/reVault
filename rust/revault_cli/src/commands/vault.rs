@@ -150,7 +150,7 @@ fn vault_profile_matches(matches: &ArgMatches) -> CliResult<()> {
         "create" if super::protected::method(sub) != "vault" => {
             super::protected::manage(command, sub)
         }
-        "devices" | "keys" | "verify" | "add-spare" | "protect" | "passphrase" => super::protected::manage(command, sub),
+        "devices" | "keys" | "verify" | "protect" | "passphrase" => super::protected::manage(command, sub),
         "list" | "ls" => list_profiles_with_format(output_format_from_matches(sub)?),
         "create" if super::protected::password_type(sub) => {
             let name = optional_value(sub, "name")
@@ -170,7 +170,7 @@ fn vault_profile_matches(matches: &ArgMatches) -> CliResult<()> {
                 super::protected::unlock(&vault, &name, sub, "Reveal Profile password", false)?
                     .password()?.ok_or_else(|| cli_error("Missing Profile password."))?
             } else {
-                if sub.get_flag("profile-stdin") || sub.get_flag("spare") || sub.contains_id("fido-key") {
+                if sub.get_flag("profile-stdin") || sub.contains_id("fido-key") {
                     return Err(cli_error("This password Profile has no independent protection."));
                 }
                 vault.load_profile_password(&name)?

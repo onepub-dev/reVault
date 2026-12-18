@@ -33,7 +33,11 @@ mod platform;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use cose::CredentialPublicKey;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub use platform::connected_devices;
+use discovery::{describe, devices};
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+mod discovery;
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+pub use discovery::connected_devices;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 

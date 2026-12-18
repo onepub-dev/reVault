@@ -1,29 +1,13 @@
 use crate::error::{Error, Result};
 pub use async_hid::Device as DeviceInfo;
-use async_hid::{AsyncHidRead, AsyncHidWrite, DeviceReaderWriter, HidBackend};
+use async_hid::{AsyncHidRead, AsyncHidWrite, DeviceReaderWriter};
 use async_io::{block_on, Timer};
-use futures_lite::{future, StreamExt};
+use futures_lite::future;
 use std::{
     cell::RefCell,
     future::Future,
     time::{Duration, Instant},
 };
-
-pub fn devices() -> Result<Vec<DeviceInfo>> {
-    block_on(async {
-        let backend = HidBackend::default();
-        let mut devices = backend
-            .enumerate()
-            .await
-            .map_err(hid)?
-            .filter(|d| d.usage_page == 0xf1d0 && d.usage_id == 1);
-        let mut found = Vec::new();
-        while let Some(device) = devices.next().await {
-            found.push(device);
-        }
-        Ok(found)
-    })
-}
 
 fn hid(err: async_hid::HidError) -> Error {
     Error::Hid(err.to_string())

@@ -110,10 +110,13 @@ fn hardware_cli_lifecycle() {
         invoke(false, &args, ok)
     };
     profile(
-        "work create --device --label home --touch-only --with-spare",
+        "work create --device --label home --touch-only --label office",
         true,
     );
-    assert!(profile("work devices list", true).contains("home"));
+    let devices = profile("work devices ls", true);
+    assert!(devices.contains("home") && devices.contains("office"));
+    assert!(devices.contains("Offline recovery: no"));
+    profile("work devices verify office", true);
     profile("work devices remove home", false);
     profile("work devices add travel", true);
     profile("work devices add travel", false);
@@ -125,15 +128,19 @@ fn hardware_cli_lifecycle() {
     profile("work keys remove legacy", true);
     assert!(!profile("work devices list", true).contains("legacy"));
     profile("travel create --protect device", true);
-    profile("travel add-spare", true);
-    profile("travel devices verify spare", true);
+    profile("travel devices add backup", true);
+    profile("travel devices verify backup", true);
     profile("travel verify --recover --profile-stdin", true);
     profile("travel protect vault --recover --profile-stdin", true);
     profile(
-        "travel protect --device --label replacement --with-spare --touch-only",
+        "travel protect --device --label replacement --label safe --touch-only",
         true,
     );
     profile("travel devices verify replacement", true);
+    profile("travel devices verify safe", true);
+    profile("travel protect device --label desk --label desk", false);
+    profile("travel protect device --label a --label b --label c", false);
+    profile("travel verify --use-label safe", true);
     profile("travel verify --recover --profile-stdin", false);
     invoke(false, &["session", "stop"], true);
 }

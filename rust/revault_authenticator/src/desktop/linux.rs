@@ -330,9 +330,12 @@ fn render(
             let progress = spinner();
             add(header, progress);
             start(progress);
-            heading(header, c"Touch your security key");
+            heading(header, c"Checking your security key");
             line(area, &message);
-            line(area, c"Touch the key each time it flashes.");
+            line(
+                area,
+                c"Wait for the key to flash, then touch it each time it flashes.",
+            );
             show(window);
             sync(display(window));
             while !done() {
@@ -585,7 +588,7 @@ fn render(
                         if info.profile_pin {
                             c"<b>Profile PIN</b>"
                         } else {
-                            c"<b>PIN for your physical security key</b>"
+                            c"<b>Existing FIDO2 PIN for your security key</b>"
                         }
                         .as_ptr(),
                     );

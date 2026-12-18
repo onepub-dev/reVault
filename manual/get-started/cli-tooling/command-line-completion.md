@@ -49,12 +49,25 @@ lbx completion generate --shell bash --output ./lbx-completion.bash
 
 As well as commands and options, completion can suggest:
 
-* Profile and Contact names;
+* Profile and Contact names
+* Device labels enrolled in the selected Profile
+* Output formats and supported shell names
 * reusable Form names;
 * local `.lbox` files and paths remembered in the unlocked Vault, including for `lbx session default <Tab>`; and
 * paths, variables and Forms inside an open Lockbox.
 
-For example, after opening `secrets.lbox`:
+Press Tab after `lbx vault profiles ` to see available Profiles alongside commands. Type a Profile name first to keep it in place while choosing an action.
+
+```bash
+lbx vault profiles <Tab>
+lbx vault profiles production <Tab>
+lbx vault profiles production devices verify <Tab>
+lbx secrets.lbox cat --profile <Tab>
+```
+
+Device completion reads saved labels, including labels for keys that are unplugged. It never asks you to touch a key. To check which keys are connected, run `lbx vault profiles devices ls`.
+
+After opening `secrets.lbox`, try completing a stored path.
 
 ```bash
 lbx secrets.lbox open

@@ -26,6 +26,9 @@ use std::path::{Path, PathBuf};
 
 use super::context::CliResult;
 
+mod arguments;
+pub(super) use arguments::with_completers;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CompletionShell {
     Bash,
@@ -612,6 +615,17 @@ pub(crate) fn contact_candidates(current: &OsStr) -> Vec<CompletionCandidate> {
 }
 
 pub(crate) fn named_candidates(current: &OsStr) -> Vec<CompletionCandidate> {
+    if let Some((kind, prefix)) = current.to_str().and_then(|s| s.split_once(':')) {
+        let source = match kind {
+            "profile" => profile_candidates,
+            "contact" => contact_candidates,
+            _ => return Vec::new(),
+        };
+        return source(OsStr::new(prefix))
+            .into_iter()
+            .map(|candidate| candidate.add_prefix(format!("{kind}:")))
+            .collect();
+    }
     let mut values = profile_candidates(current);
     values.extend(contact_candidates(current));
     values.sort();
@@ -754,6 +768,8 @@ fn is_command_name(value: &OsStr) -> bool {
         value.to_str(),
         Some(
             "create"
+                | "description"
+                | "desc"
                 | "open"
                 | "close"
                 | "add"
@@ -982,7 +998,7 @@ fn is_mirror_action(value: &OsStr) -> bool {
     )
 }
 
-fn completion_words() -> Vec<std::ffi::OsString> {
+pub(super) fn completion_words() -> Vec<std::ffi::OsString> {
     let mut words = env::args_os().skip(1).collect::<Vec<_>>();
     while words.first().is_some_and(|word| word == "--") {
         words.remove(0);

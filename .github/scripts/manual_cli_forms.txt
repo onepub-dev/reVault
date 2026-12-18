@@ -24,28 +24,29 @@ vault backup
 vault restore
 vault profiles create
 vault profiles rotate
-vault profiles production create --fido2
-vault profiles production add-spare
-vault profiles production create --fido2 --key-name everyday
-vault profiles production keys add backup
-vault profiles production keys list
-vault profiles production keys remove office --fido-key everyday
-vault profiles production verify --fido-key backup
-release.lbox cat manifest.txt --fido-key backup
-vault profiles production verify --spare
+vault profiles production create --protect device
+vault profiles production create --protect device --label everyday
+vault profiles production devices add backup
+vault profiles production devices list
+vault profiles production devices ls
+vault profiles devices ls
+vault profiles production devices remove office --use-label everyday
+vault profiles production devices verify backup
+vault profiles production verify --use-label backup
 vault profiles production verify --recover
-vault profiles signing create --fido2 --with-spare
-vault profiles development create --fido2 --touch-only
+vault profiles signing create --protect device --label everyday --label backup
+vault profiles production protect device --label everyday --label backup
+vault profiles development create --protect device --touch-only
 vault profiles personal create --passphrase
 vault profiles personal passphrase
-vault profiles personal protect --fido2
-vault profiles production protect --recover --fido2
+vault profiles personal protect device
+vault profiles production protect device --recover
 vault profiles production export production.pub
 release.lbox create --profile production
 release.lbox add manifest.txt --profile production
 release.lbox cat manifest.txt --profile production
 release.lbox access list --profile production
-release.lbox cat manifest.txt --profile production --spare
+release.lbox cat manifest.txt --profile production --use-label backup
 shared.lbox access grant production
 vault contacts receive
 vault lockboxes move
@@ -92,4 +93,4 @@ session access silent
 session access approve
 session access notify
 session access history
-release.lbox cat manifest.txt --spare
+release.lbox cat manifest.txt --use-label backup

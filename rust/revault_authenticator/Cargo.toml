@@ -31,4 +31,6 @@ security-framework = {version="3.7",features=["OSX_10_15"]}
 objc2-core-foundation = { version = "0.3.2", features = ["CFUserNotification"] }
 
 [target.'cfg(windows)'.dependencies]
+async-hid = { version = "0.5.3", default-features = false, features = ["win32"] }
+futures-lite = "2"
 windows-sys = { version = "0.61", features = ["Win32_Networking_WindowsWebServices","Win32_UI_WindowsAndMessaging","Win32_System_Diagnostics_ToolHelp","Win32_Security_Cryptography","Win32_System_Threading","Win32_UI_Input_KeyboardAndMouse"] }

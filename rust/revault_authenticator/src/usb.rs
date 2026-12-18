@@ -15,22 +15,8 @@ fn open(device: &device::DeviceInfo) -> Result<Authenticator> {
     Ok(auth)
 }
 
-fn describe(device: &device::DeviceInfo) -> String {
-    format!(
-        "{:?} {:?} ({:04x}:{:04x})",
-        device.manufacturer.as_deref().unwrap_or("USB"),
-        device.name,
-        device.vendor_id,
-        device.product_id
-    )
-}
-
-pub fn connected_devices() -> Result<Vec<String>> {
-    Ok(device::devices()?.iter().map(describe).collect())
-}
-
 pub fn capabilities() -> Result<bool> {
-    for device in device::devices()? {
+    for device in devices()? {
         if let Ok(mut auth) = open(&device) {
             return Ok(auth.info()?.client_pin_set());
         }
@@ -40,7 +26,7 @@ pub fn capabilities() -> Result<bool> {
 
 fn choose(register: bool) -> Result<Authenticator> {
     use std::io::{IsTerminal, Write};
-    let devices = device::devices()?;
+    let devices = devices()?;
     match &devices[..] {
         [] => {
             return Err(Error::Parse(
@@ -164,7 +150,7 @@ fn assert_with(
         .is_some_and(|max| allowed.len() > max as usize)
     {
         return Err(Error::Parse(
-            "key credential list limit exceeded. Select one with --fido-key NAME",
+            "key credential list limit exceeded. Select one with --use-label NAME",
         ));
     }
     // WebAuthn PRF domain separation. Windows applies this internally.

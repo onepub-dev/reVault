@@ -143,7 +143,6 @@ fido2	Native Profile enrolment builder. The ABI has no hardware challenge, deskt
 set_recovery	Native Profile enrolment builder. The ABI has no hardware challenge, desktop PIN or recovery secret transport.
 desktop_pin	Native Profile enrolment builder. The ABI has no hardware challenge, desktop PIN or recovery secret transport.
 add_profile_key	Native factor management uses the command-scoped unlock handle and locally verified credentials.
-add_profile_spare	Native factor management uses the command-scoped unlock handle and locally verified credentials.
 remove_profile_key	Native factor management uses the command-scoped unlock handle and locally verified credentials.
 unlock_desktop_pin	Native factor management uses the command-scoped unlock handle and locally verified credentials.
 unlock_fido_profile	Native factor management uses the command-scoped unlock handle and locally verified credentials.
@@ -156,6 +155,7 @@ protect_password_profile	CLI mixed Profile lifecycle with independent protection
 protect_with_vault	CLI mixed Profile lifecycle with independent protection. Foreign Profile operations do not accept independent unlock handles.
 delete_unlocked_profile	CLI mixed Profile lifecycle with independent protection. Foreign Profile operations do not accept independent unlock handles.
 rename_unlocked_profile	CLI mixed Profile lifecycle with independent protection. Foreign Profile operations do not accept independent unlock handles.
+profile_device_labels	Read-only CLI completion of local device labels without an independent Profile unlock.
 list_protected_profiles	Native Profile discovery and device selection metadata for interactive unlock.
 protected_profile_exists	Native Profile discovery and device selection metadata for interactive unlock.
 protected_profile_info	Native Profile discovery and device selection metadata for interactive unlock.
