@@ -227,12 +227,9 @@ fn open_existing_inner(path: &str, access: &Access) -> CliResult<Lockbox> {
         }
         if options.signing == revault_lockbox_api::SigningMode::None {
             if let Access::Protected(profile) = access {
-                if let Some(password) = profile.password()? {
-                    return Ok(Lockbox::open_for_write(
-                        Path::new(path),
-                        LockboxOpen::Password(&password),
-                        revault_lockbox_api::Signing::None,
-                    )?);
+                if profile.is_password()? {
+                    return Ok(profile
+                        .open_password_for_write(path, revault_lockbox_api::Signing::None)?);
                 }
             }
             if let Access::ContentKey(key) = access {
@@ -246,13 +243,12 @@ fn open_existing_inner(path: &str, access: &Access) -> CliResult<Lockbox> {
     }
     let mut lockbox = match access {
         Access::Protected(profile) => {
-            if let Some(password) = profile.password()? {
+            if profile.is_password()? {
                 let signer =
                     default_vault()?.load_owner_signing_key(VaultDirectory::DEFAULT_KEY_NAME)?;
-                return Ok(Lockbox::open_for_write(
-                    Path::new(path),
-                    LockboxOpen::Password(&password),
-                    &signer,
+                return Ok(profile.open_password_for_write(
+                    path,
+                    revault_lockbox_api::Signing::Owner(&signer),
                 )?);
             }
             return Ok(profile.open_for_write(path)?);

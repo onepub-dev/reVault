@@ -29,6 +29,15 @@ retains portable Lockbox and key operations, but browser execution does not
 provide the complete API because browsers cannot provide Vault directories, a
 platform credential store, or a Session Agent process.
 
+The native CLI's independently protected Profiles are currently a Rust Vault
+API feature, not a foreign-language binding feature. The shared C ABI has no
+independently unlocked Profile handle, factor-enrolment transport, or FIDO2
+assertion flow; the exclusions are recorded in
+[`api/rust-only-exclusions.tsv`](api/rust-only-exclusions.tsv). A binding must
+add those Rust and ABI operations and a host-appropriate approval and hardware
+ceremony before offering protected Profile commands. Ordinary Vault Profiles
+and Lockbox operations remain available through the existing facades.
+
 The optional `revault_lockbox_api` `external-source` feature is a Rust embedding
 API, including custom WASM wrappers. It does not add C ABI operations or change
 the generated language facades. See [external byte sources](../manual/develop-with-revault/external-sources.md)

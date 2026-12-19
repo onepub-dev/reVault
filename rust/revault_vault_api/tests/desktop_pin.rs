@@ -1,5 +1,5 @@
 //! Opt-in check for the real OS credential store, run on disposable CI hosts.
-#![cfg(any(target_os = "macos", windows))]
+#![cfg(target_os = "linux")]
 
 use revault_vault_api::{encode_hex, ProfileEnrollment, SecretString, VaultDirectory};
 

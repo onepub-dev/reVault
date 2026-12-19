@@ -162,6 +162,9 @@ protected_profile_info	Native Profile discovery and device selection metadata fo
 protected_unlock_info	Native Profile discovery and device selection metadata for interactive unlock.
 lock	Scoped native Profile access. No unlocked Profile handle or borrowed secret crosses the ABI.
 password	Scoped native Profile access. No unlocked Profile handle or borrowed secret crosses the ABI.
+is_password	Scoped native Profile access. No unlocked Profile handle crosses the ABI.
+create_password_lockbox	Scoped native Profile access. The ABI has no independently unlocked Profile handle.
+open_password_for_write	Scoped native Profile access. The ABI has no independently unlocked Profile handle.
 select_key_pair	Scoped native Profile access. No unlocked Profile handle or borrowed secret crosses the ABI.
 recipient_label	Scoped native Profile access. No unlocked Profile handle or borrowed secret crosses the ABI.
 known_owner_recipient	CLI local recipient selection and verified owner hints for authorising signed writes.

@@ -229,6 +229,12 @@ impl ProtectedProfile {
         }
     }
 
+    /// Whether this unlocked Profile holds a generated password.
+    pub fn is_password(&self) -> Result<bool> {
+        self.check_live()?;
+        Ok(matches!(&self.material, ProfileMaterial::Password(_)))
+    }
+
     fn key_pair(&self) -> Result<&ContactKeyPair> {
         match &self.material {
             ProfileMaterial::KeyPair(pair) => Ok(pair),
@@ -268,6 +274,21 @@ impl ProtectedProfile {
             },
             &self.signer,
         )
+    }
+
+    /// Create a signed password Lockbox without returning the Profile password.
+    pub fn create_password_lockbox(
+        &self,
+        path: impl AsRef<Path>,
+        signer: &OwnerSigningKeyPair,
+    ) -> Result<Lockbox> {
+        self.check_live()?;
+        let ProfileMaterial::Password(password) = &self.material else {
+            return Err(Error::InvalidOperation(
+                "this operation requires a password Profile".into(),
+            ));
+        };
+        Lockbox::create_file(path.as_ref(), LockboxProtection::Password(password), signer)
     }
 
     fn access(&self) -> Result<LockboxOpen<'_>> {
@@ -310,6 +331,7 @@ impl ProtectedProfile {
 
     /// Open for signed updates using this Profile's owner identity.
     pub fn open_for_write(&self, path: impl AsRef<Path>) -> Result<Lockbox> {
+        self.key_pair()?;
         let mut lockbox = self.with_generation(|access| {
             Lockbox::open_for_write(path.as_ref(), access, &self.signer)
         })?;
@@ -326,6 +348,23 @@ impl ProtectedProfile {
             }
         }
         Ok(lockbox)
+    }
+
+    /// Open a password Lockbox for updates without returning the Profile password.
+    /// Supply its owner signing key, or [`revault_lockbox_api::Signing::None`]
+    /// for an unsigned Lockbox.
+    pub fn open_password_for_write(
+        &self,
+        path: impl AsRef<Path>,
+        signing: revault_lockbox_api::Signing<'_>,
+    ) -> Result<Lockbox> {
+        self.check_live()?;
+        let ProfileMaterial::Password(password) = &self.material else {
+            return Err(Error::InvalidOperation(
+                "this operation requires a password Profile".into(),
+            ));
+        };
+        Lockbox::open_for_write(path.as_ref(), LockboxOpen::Password(password), signing)
     }
 }
 

@@ -417,14 +417,13 @@ fn create_with_description(
     println!("Creating lockbox: {}", lockbox_path.display());
     match access {
         Access::Protected(profile) => {
-            let mut lb = if let Some(password) = profile.password()? {
+            let mut lb = if profile.is_password()? {
+                let password = profile
+                    .password()?
+                    .ok_or_else(|| cli_error("Missing Profile password."))?;
                 super::context::validate_new_password(&password, "Lockbox password")?;
                 let signer = vault.load_owner_signing_key(VaultDirectory::DEFAULT_KEY_NAME)?;
-                Lockbox::create_file(
-                    &lockbox_path,
-                    LockboxProtection::Password(&password),
-                    &signer,
-                )?
+                profile.create_password_lockbox(&lockbox_path, &signer)?
             } else {
                 profile.create(&lockbox_path)?
             };

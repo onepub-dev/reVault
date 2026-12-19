@@ -12,6 +12,25 @@ key lifecycle management, rather than only direct access to a `.lbox` archive.
 See the [reVault repository README](https://github.com/onepub-dev/reVault#readme)
 for the complete project overview.
 
+## Protected Profiles
+
+`VaultDirectory` exposes the protected Profile operations used by the native
+CLI: create a key-pair or generated-password Profile, protect an existing
+Profile, unlock it with an independent passphrase, recovery code, desktop PIN
+(Linux), or FIDO2 secret, replace its factors, manage FIDO2 keys, rename it,
+delete it, or return it to Vault-only protection. `ProtectedProfile` holds one
+explicit unlock for up to five minutes and does not place keys in the Session
+Agent. Use `create` and `open_for_write` for a key-pair Profile. For a password
+Profile, use `create_password_lockbox` and `open_password_for_write` with the
+Lockbox owner's signing key. Those methods keep the password inside the handle;
+`password` is available when an application explicitly needs to reveal it.
+
+The host application must perform the FIDO2 ceremony and verify the assertion
+before passing its secret to `unlock_fido_profile` or the device-management
+methods. The Vault API does not show the CLI's desktop approval dialog on an
+application's behalf. A program running as the same OS user can call the API
+directly, so the dialog is an accidental-use guard, not an access boundary.
+
 ## Lockbox aliases
 
 `VaultDirectory` exposes `set_lockbox_alias`, `list_lockbox_aliases`,
