@@ -21,7 +21,7 @@ Run `lbx session access` to check the local setting. Choose a mode for this Vaul
 | `lbx session access approve` | Ask before continuing, including for an open session. Refuse if no desktop is available. |
 | `lbx session access history` | Print recorded requests and outcomes as JSON lines. |
 
-Switching away from `approve` also requires desktop confirmation. Physical security keys and Linux Profile PINs still require approval in every mode. History in `desktop-access.jsonl` can reveal filenames, item names, process paths and timestamps. Limit access to the Vault directory and manage retention locally. Parent command lines and secret value arguments are omitted.
+Switching away from `approve` also requires desktop confirmation. Physical security keys and Profile PINs still require approval in every mode. History in `desktop-access.jsonl` can reveal filenames, item names, process paths and timestamps. Limit access to the Vault directory and manage retention locally. Parent command lines and secret value arguments are omitted.
 
 These controls provide visibility into this CLI. Code running as your account can change the setting, modify the history or call another client. For production, require an independent hardware key and keep access to the service account away from the assistant.
 

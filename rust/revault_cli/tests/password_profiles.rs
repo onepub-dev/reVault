@@ -1,3 +1,5 @@
+mod common;
+use common::CommandTestExt;
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 
@@ -61,7 +63,9 @@ impl Fixture {
         command
     }
     fn run(&self, server: bool, args: &[&str]) -> Output {
-        self.command(server, args).output().unwrap()
+        // A session agent can outlive the CLI and retain inherited pipe handles.
+        // Capture to files and wait for the CLI itself with a bounded timeout.
+        self.command(server, args).test_output().unwrap()
     }
     fn ok(&self, server: bool, args: &[&str]) -> Vec<u8> {
         let out = self.run(server, args);
@@ -98,7 +102,6 @@ impl Drop for Fixture {
     }
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn profile_pin_rejects_unattended_setup_without_changing_access() {
     let f = Fixture::new();

@@ -268,7 +268,7 @@ pub(super) fn commands() -> [Command; 5] {
             Arg::new("protection")
                 .value_name("METHOD")
                 .value_parser(["vault", "passphrase", "device", "pin"])
-                .help("Choose Vault-only access, a separate passphrase, a security device or a Linux desktop PIN."),
+                .help("Choose Vault-only access, a separate passphrase, a security device or a desktop Profile PIN."),
         )
         .args(factor_args())
         .arg(
@@ -383,7 +383,7 @@ fn recovery_code(name: &str) -> CliResult<SecretString> {
     revault_authenticator::desktop::confirm_recovery(name, &code)?;
     #[cfg(not(target_os = "linux"))]
     {
-        eprintln!("Recovery code for {name}\n{}\nKeep it offline, separate from your Vault backup. It can replace your security key.", code.as_str());
+        eprintln!("Recovery code for {name}\n{}\nKeep it offline, separate from your Vault backup. It can replace your Profile’s unlock method.", code.as_str());
         eprint!("Have you stored the code safely? Type yes to continue: ");
         io::stderr().flush()?;
         let mut answer = String::new();
@@ -404,25 +404,18 @@ fn enrollment(name: &str, args: &ArgMatches) -> CliResult<ProfileEnrollment> {
         .flatten()
         .is_some_and(|m| m == "pin")
     {
-        #[cfg(not(target_os = "linux"))]
-        return Err(cli_error(
-            "Profile PIN setup requires Linux with GTK 3 and Secret Service.",
-        ));
-        #[cfg(target_os = "linux")]
+        if args.get_flag("profile-stdin")
+            || !io::stdin().is_terminal()
+            || !io::stderr().is_terminal()
         {
-            if args.get_flag("profile-stdin")
-                || !io::stdin().is_terminal()
-                || !io::stderr().is_terminal()
-            {
-                return Err(cli_error("Set a Profile PIN from a private terminal using the desktop dialog. PIN entry via stdin is disabled."));
-            }
-            use revault_authenticator::desktop::profile_pin;
-            let pin = profile_pin(name, "Choose a new Profile PIN", None)?;
-            if pin != profile_pin(name, "Confirm your new Profile PIN", None)? {
-                return Err(cli_error("Profile PINs do not match."));
-            }
-            return Ok(ProfileEnrollment::desktop_pin(&pin, recovery_code(name)?)?);
+            return Err(cli_error("Set a Profile PIN from a private terminal using the desktop dialog. PIN entry via stdin is disabled."));
         }
+        use revault_authenticator::desktop::profile_pin;
+        let pin = profile_pin(name, "Choose a new Profile PIN", None)?;
+        if pin != profile_pin(name, "Confirm your new Profile PIN", None)? {
+            return Err(cli_error("Profile PINs do not match."));
+        }
+        return Ok(ProfileEnrollment::desktop_pin(&pin, recovery_code(name)?)?);
     }
     if args.try_get_one::<bool>("fido2").ok().flatten().is_some() && method(args) == "device" {
         require_enrolment_terminal()?;
@@ -503,20 +496,16 @@ pub(super) fn unlock(
         return Err(cli_error("that unlock method is not enrolled"));
     }
     if info.desktop_pin && !recover {
-        #[cfg(not(target_os="linux"))]
-        return Err(cli_error("Profile PIN requires Linux. Use protect passphrase --recover with your offline recovery code."));
-        #[cfg(target_os = "linux")]
-        {
-            if args.get_flag("profile-stdin") {
-                return Err(cli_error("Enter your Profile PIN in the desktop dialog. PIN entry via stdin is disabled."));
-            }
-            let target = lockbox
-                .then(|| approval_target(operation == "create"))
-                .transpose()?;
-            let pin =
-                revault_authenticator::desktop::profile_pin(name, operation, target.as_deref())?;
-            return Ok(vault.unlock_desktop_pin(name, &pin)?);
+        if args.get_flag("profile-stdin") {
+            return Err(cli_error(
+                "Enter your Profile PIN in the desktop dialog. PIN entry via stdin is disabled.",
+            ));
         }
+        let target = lockbox
+            .then(|| approval_target(operation == "create"))
+            .transpose()?;
+        let pin = revault_authenticator::desktop::profile_pin(name, operation, target.as_deref())?;
+        return Ok(vault.unlock_desktop_pin(name, &pin)?);
     }
     let prompt = if recover {
         "Offline recovery code: "

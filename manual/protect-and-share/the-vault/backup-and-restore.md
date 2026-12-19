@@ -16,7 +16,7 @@ The backup remains encrypted with the Vault passphrase. Store them separately. T
 
 For a [protected Profile](protected-profiles.md), keep a full Vault backup and store its independent unlock or recovery credentials separately. Restoring the Vault leaves the Profile locked. The individual Profile backup commands below cover ordinary Profiles only.
 
-A Linux Profile PIN also depends on a secret in the local desktop keyring. The Vault backup does not contain that secret. Keep the offline recovery code so you can [set a new PIN or switch to a passphrase](protected-profiles.md#recover-a-profile-after-losing-pin-access) on a replacement computer.
+A Profile PIN also depends on a secret in the local desktop keyring. The Vault backup does not contain that secret. Keep the offline recovery code so you can [set a new PIN or switch to a passphrase](protected-profiles.md#recover-a-profile-after-losing-pin-access) on a replacement computer.
 
 Profile recovery files provide an additional route to the keys belonging to one ordinary Profile:
 

@@ -304,13 +304,13 @@ pub(super) enum ApprovalMode {
 }
 
 /// Request a software Profile PIN in a masked desktop window only.
-#[cfg(target_os = "linux")]
 pub fn profile_pin(
     profile: &str,
     operation: &str,
     target: Option<&str>,
 ) -> Result<Zeroizing<String>> {
     let deadline = std::time::Instant::now() + APPROVAL_TIMEOUT;
+    #[cfg(target_os = "linux")]
     let response = ui::approval(
         &label(operation)?,
         &label(profile)?,
@@ -320,6 +320,26 @@ pub fn profile_pin(
         ApprovalMode::ProfilePin,
         deadline,
     );
+    #[cfg(not(target_os = "linux"))]
+    let response = {
+        let operation = label(operation)?;
+        let profile = label(profile)?;
+        let Prompt {
+            title,
+            action,
+            consequence,
+        } = prompt(&operation);
+        let target = target.map(label).transpose()?;
+        let mut message = format!("{operation}\nProfile: {profile}");
+        if let Some(target) = target {
+            message.push_str(&format!("\nLockbox: {target}"));
+        }
+        message.push_str(&format!(
+            "\n\n{consequence}\nDeny unexpected requests.\n\nCalling processes (nearest first)\n{}",
+            ancestry()?
+        ));
+        ui::profile_dialog(title, action, &message)
+    };
     if std::time::Instant::now() >= deadline {
         return Err(Error::Desktop("Profile PIN request timed out."));
     }

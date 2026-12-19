@@ -2,10 +2,6 @@
 //! random factor and retry count, never the PIN or a standalone PIN verifier.
 use super::*;
 use crate::platform_secret_store::pin_item;
-use std::os::{
-    linux::net::SocketAddrExt,
-    unix::net::{SocketAddr, UnixDatagram},
-};
 use zeroize::Zeroizing;
 const LIMIT: u8 = 5;
 
@@ -22,6 +18,74 @@ fn item(salt: &[u8; 32]) -> String {
 }
 fn missing() -> Error {
     Error::VaultUnavailable("Profile PIN secret missing or damaged. Use protect pin --recover with your offline recovery code.".into())
+}
+
+// Each enrolment has one retry counter, even across restored or renamed Vaults.
+// Hold a process-scoped reservation from before the read until after the last write.
+#[cfg(target_os = "linux")]
+fn reserve(id: &str) -> std::io::Result<std::os::unix::net::UnixDatagram> {
+    use std::os::{
+        linux::net::SocketAddrExt,
+        unix::net::{SocketAddr, UnixDatagram},
+    };
+    UnixDatagram::bind_addr(&SocketAddr::from_abstract_name(id.as_bytes())?)
+}
+
+#[cfg(target_os = "macos")]
+fn reserve(id: &str) -> std::io::Result<std::fs::File> {
+    use std::os::unix::{ffi::OsStrExt, fs::OpenOptionsExt};
+    // Use Darwin's per-user location, independent of TMPDIR and the Vault path.
+    let mut dir = [0u8; libc::PATH_MAX as usize];
+    // SAFETY: dir is writable for the supplied byte count. confstr includes the NUL.
+    let len = unsafe {
+        libc::confstr(
+            libc::_CS_DARWIN_USER_TEMP_DIR,
+            dir.as_mut_ptr().cast(),
+            dir.len(),
+        )
+    };
+    if len <= 1 || len > dir.len() {
+        return Err(std::io::Error::other("No private temporary directory"));
+    }
+    let path = std::path::Path::new(std::ffi::OsStr::from_bytes(&dir[..len - 1]))
+        .join(format!("revault-{id}.lock"));
+    // Keep the empty file so concurrent opens always lock the same inode.
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)?;
+    file.try_lock()?;
+    Ok(file)
+}
+
+#[cfg(windows)]
+fn reserve(id: &str) -> std::io::Result<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::{
+        Foundation::{GetLastError, ERROR_ALREADY_EXISTS},
+        System::Threading::CreateMutexW,
+    };
+    let name: Vec<u16> = format!("Global\\reVault-{id}")
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    // SAFETY: name is NUL terminated. The non-inheritable kernel object exists
+    // until the last handle closes, including on process termination.
+    unsafe {
+        let raw = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+        if raw.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        let exists = GetLastError() == ERROR_ALREADY_EXISTS;
+        let handle = OwnedHandle::from_raw_handle(raw);
+        if exists {
+            return Err(std::io::ErrorKind::WouldBlock.into());
+        }
+        Ok(handle)
+    }
 }
 
 struct State {
@@ -89,10 +153,7 @@ impl VaultDirectory {
             return Err(Error::InvalidOperation("No Profile PIN enrolled.".into()));
         }
         let id = item(&record.info.salt);
-        // Serialize local clients, even across renamed or restored copies.
-        let addr =
-            SocketAddr::from_abstract_name(id.as_bytes()).map_err(|e| Error::Io(e.to_string()))?;
-        let _guard = UnixDatagram::bind_addr(&addr).map_err(|_| {
+        let _guard = reserve(&id).map_err(|_| {
             Error::InvalidOperation(
                 "Cannot reserve the Profile PIN check. Retry when other requests finish.".into(),
             )
@@ -178,6 +239,10 @@ mod tests {
         assert!(vault
             .unlock_protected_profile("work", &SecretString::try_from_slice(b"012345")?)
             .is_err());
+        let guard = reserve(&id).unwrap();
+        assert!(vault.unlock_desktop_pin("work", "012345").is_err());
+        assert_eq!(State::load(&id)?.attempts, 0);
+        drop(guard);
         let err = vault
             .unlock_desktop_pin("work", "654321")
             .err()

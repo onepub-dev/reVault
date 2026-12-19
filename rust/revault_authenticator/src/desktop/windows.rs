@@ -1,4 +1,7 @@
 use super::{Decision, Pin};
+#[path = "windows/profile.rs"]
+mod profile;
+pub(super) use profile::profile_dialog;
 use windows_sys::Win32::{
     Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
     System::Diagnostics::ToolHelp::*,

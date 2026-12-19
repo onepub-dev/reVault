@@ -484,6 +484,10 @@ jobs:
           key: variable-editor
       - name: Test the shipped CLI entry point
         run: cargo test --locked -p revault_cli --test variable_editor_cli
+      - name: Check Profile PIN storage and recovery with the native credential store
+        run: cargo test --locked -p revault_vault_api --test desktop_pin -- --ignored
+      - name: Check unattended Profile PIN setup
+        run: cargo test --locked -p revault_cli --test password_profiles profile_pin_rejects_unattended_setup_without_changing_access -- --exact --nocapture
       - name: Test Windows console input conversion
         if: runner.os == 'Windows'
         run: cargo test --locked -p revault_cli --bin lockbox variable_editor::terminal::tests

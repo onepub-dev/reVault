@@ -34,15 +34,37 @@ pub(super) fn parent(child: u32) -> Option<(u32, String)> {
 }
 
 pub(super) fn dialog(message: &str, verified: bool, notice: bool) -> Option<Decision> {
+    show(
+        message,
+        verified.then_some("Security key PIN"),
+        notice,
+        "Access request",
+        "Allow once",
+    )
+}
+
+pub(super) fn profile_dialog(title: &str, action: &str, message: &str) -> Option<Decision> {
+    show(message, Some("Profile PIN"), false, title, action)
+}
+
+fn show(
+    message: &str,
+    field: Option<&str>,
+    notice: bool,
+    title: &str,
+    action: &str,
+) -> Option<Decision> {
+    let heading = format!("reVault — {title}");
     let title = CFString::from_str(if notice {
         "reVault — Access notification"
     } else {
-        "reVault — Access request"
+        &heading
     });
     let body = CFString::from_str(message);
     let deny = CFString::from_str(if notice { "Dismiss" } else { "Deny" });
-    let allow = CFString::from_str("Allow once");
-    let prompt = CFString::from_str("Security key PIN");
+    let allow = CFString::from_str(action);
+    let verified = field.is_some();
+    let prompt = CFString::from_str(field.unwrap_or_default());
     let fields = CFArray::from_objects(&[&*prompt]);
     // SAFETY: keys are system constants. All values are retained CF objects
     // of the required types. Bit 16 marks text field zero as secure.

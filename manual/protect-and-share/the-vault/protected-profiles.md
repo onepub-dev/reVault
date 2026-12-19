@@ -31,27 +31,33 @@ Back up the entire Vault for independently protected Profiles. The per-Profile p
 | Method | What you supply after the Vault opens | When to choose it |
 | --- | --- | --- |
 | `--protect vault` (default) | Nothing extra | Everyday use with Vault access alone |
-| `--protect pin` | A 6 to 12 digit Profile PIN in a Linux desktop dialog | Review each request from a local tool without a hardware key |
+| `--protect pin` | A 6 to 12 digit Profile PIN in a desktop dialog | Review each request from a local tool without a hardware key |
 | `--protect device` | Device verification and touch | Production signing, especially if you leave the key plugged in |
 | `--protect device --touch-only` | A touch on the key | Frequent local use where you want to prevent unattended access |
 | `--protect passphrase` | A separate Profile passphrase | You do not have a compatible hardware key |
 
 Neither hardware mode needs a Profile passphrase. The device can still require a PIN during enrolment. Touch alone confirms that someone is present. Anyone with access to your unlocked computer and the key could approve a request. Only touch the key when you have just requested an operation.
 
-## Ask for a Profile PIN on Linux
+## Ask for a Profile PIN
 
-A **Profile PIN** is a number you choose in reVault. It works only on a Linux desktop. A **security key PIN** belongs to a physical device. You can use a compatible device with `--protect device` on Linux, macOS and Windows.
+A **Profile PIN** is a number you choose in reVault. It works on Linux, macOS and Windows without a hardware key. Choose a separate PIN for reVault and keep your computer sign-in PIN private. A **security key PIN** belongs to a physical device. You can use a compatible device with `--protect device` on Linux, macOS and Windows.
 
 If you use the same Profile on multiple operating systems without a hardware key, choose `--protect passphrase`.
 
-Use a Profile PIN when a tool such as an AI assistant can run `lbx` and you want to review each command that needs the Profile secret. You need GTK 3 and an unlocked Linux Secret Service keyring. Run setup in a private terminal.
+Use a Profile PIN when a tool such as an AI assistant can run `lbx` and you want to review each command that needs the Profile secret. Run setup in a private terminal while signed in to your desktop. Each enrolment depends on a random secret stored in your local account.
+
+| Platform | What you need |
+| --- | --- |
+| Linux | GTK 3 and an unlocked Secret Service keyring |
+| macOS | A graphical session with access to Keychain |
+| Windows | An interactive desktop with access to Credential Manager |
 
 ```bash
 lbx vault profiles work create --protect pin
 lbx vault profiles work verify
 ```
 
-For an existing Profile, run `lbx vault profiles work protect pin` instead of creating it. Choose and confirm a new PIN for this Profile in the desktop window. Save the recovery code offline, separate from your Vault backup. Check it with `lbx vault profiles work verify --recover`.
+For an existing Profile, run `lbx vault profiles work protect pin` instead of creating it. Choose and confirm a new PIN for this Profile in the desktop window. Save the recovery code offline, separate from your Vault backup. Linux displays the code in a dialog. On macOS and Windows, the code appears in your private terminal. Type `yes` there after saving it. Check it with `lbx vault profiles work verify --recover`.
 
 Check the operation, requesting processes and Lockbox before entering your PIN. Deny unexpected requests. A background command needs the same desktop approval. The CLI refuses PIN entry through standard input and cancels the request after two minutes. Once approved, the requesting program can keep any data the command returns.
 
@@ -66,7 +72,7 @@ A program with full access to your desktop account could read the keyring secret
 A Vault backup does not include the keyring secret. If you forget the PIN, lose the keyring or restore on another computer, open the Vault and use the offline recovery code. Choose **one** of these commands.
 
 ```bash
-# Set a new PIN on a Linux desktop and save the new recovery code
+# Set a new PIN on this desktop and save the new recovery code
 lbx vault profiles work protect pin --recover
 
 # Switch to a passphrase on Linux, macOS or Windows
@@ -195,7 +201,7 @@ You can also protect an existing key-pair Profile. For example, run `lbx vault p
 
 To remove independent protection, run `lbx vault profiles admin protect vault` and authorise with the current credential. Anyone who can open the Vault can then use this Profile. The change preserves the key pair and retained generations. Older Vault copies, exported keys and secrets already read by a process remain usable under their original conditions.
 
-To protect an existing password Profile, run `lbx vault profiles deployment protect passphrase` or `lbx vault profiles deployment protect device`. On Linux desktops you can also use `lbx vault profiles deployment protect pin`. This keeps the same generated password. Anyone who already has a copy can still use it. To return to Vault-only protection, run `lbx vault profiles deployment protect vault`.
+To protect an existing password Profile, run `lbx vault profiles deployment protect passphrase` or `lbx vault profiles deployment protect device`. You can also use `lbx vault profiles deployment protect pin`. This keeps the same generated password. Anyone who already has a copy can still use it. To return to Vault-only protection, run `lbx vault profiles deployment protect vault`.
 
 These commands create a separate passphrase-protected Profile, change its passphrase, then switch it to FIDO2. Choose a unique passphrase of at least 15 characters and keep it outside the Vault.
 
