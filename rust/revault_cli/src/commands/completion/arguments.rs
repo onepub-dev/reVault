@@ -72,25 +72,12 @@ fn configure(path: &[&str], arg: Arg) -> Arg {
             device_labels
         }
         (["vault", "contacts", "restore" | "dismiss"], "name") => contact_candidates,
-        (["access", "grant"], "args") => {
-            return arg.add(ArgValueCompleter::new(Pair(
-                named_candidates,
-                Some(host_path),
-            )))
-        }
+        (["access", "grant"], "recipient") => named_candidates,
+        (["access", "grant"], "public-key") => host_path,
         (["access", "revoke"], "args") => revoke_targets,
-        (["extract"], "args") => {
-            return arg.add(ArgValueCompleter::new(Pair(
-                archive_entry_candidates,
-                Some(host_path),
-            )))
-        }
-        (["mirrors", "extract"], "args") => {
-            return arg.add(ArgValueCompleter::new(Pair(
-                mirror_entry_candidates,
-                Some(host_path),
-            )))
-        }
+        (["extract"], "path") => archive_entry_candidates,
+        (["mirrors", "extract"], "path") => mirror_entry_candidates,
+        (["extract"] | ["mirrors", "extract"], "destination") => host_path,
         (["variables", "set"], "args") => {
             return arg.add(ArgValueCompleter::new(Pair(variable_candidates, None)))
         }
@@ -98,9 +85,7 @@ fn configure(path: &[&str], arg: Arg) -> Arg {
         (["forms", "set"], "args") => {
             return arg.add(ArgValueCompleter::new(Pair(form_field_candidates, None)))
         }
-        (["forms", "capture"], "args") => {
-            return arg.add(ArgValueCompleter::new(Pair(definitions, None)))
-        }
+        (["forms", "capture"], "form") => definitions,
         (["forms", "add"], "type")
         | (["forms", "definition-description" | "field-description", _], "target") => definitions,
         (["forms", "description", _], "target") => lockbox_form_candidates,

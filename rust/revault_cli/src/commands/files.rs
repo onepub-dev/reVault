@@ -230,23 +230,18 @@ fn join_lockbox_leaf(directory: &LockboxPath, leaf: &str) -> CliResult<LockboxPa
 }
 
 fn extract_args_from_matches(matches: &ArgMatches) -> CliResult<Vec<String>> {
+    let values = matches
+        .get_one::<String>("path")
+        .into_iter()
+        .chain(matches.get_one::<String>("destination"))
+        .cloned()
+        .collect::<Vec<_>>();
     if let Some(destination) = matches.get_one::<String>("to") {
-        let values = positional_values(matches, "args");
-        if values.len() > 1 {
-            return Err(cli_error("extract --to accepts at most one stored path"));
-        }
-        let mut args = if let Some(path) = values.first() {
-            vec![
-                default_lockbox_for_command()?,
-                path.clone(),
-                destination.clone(),
-            ]
+        let selected = optional_lockbox_positionals(values, 0)?;
+        let mut args = if let Some(path) = selected.get(1) {
+            vec![selected[0].clone(), path.clone(), destination.clone()]
         } else {
-            vec![
-                default_lockbox_for_command()?,
-                "--to".to_string(),
-                destination.clone(),
-            ]
+            vec![selected[0].clone(), "--to".to_string(), destination.clone()]
         };
         for (name, flag) in [
             ("overwrite", "--overwrite"),
@@ -260,7 +255,7 @@ fn extract_args_from_matches(matches: &ArgMatches) -> CliResult<Vec<String>> {
         }
         return Ok(args);
     }
-    let mut args = optional_lockbox_positionals(positional_values(matches, "args"), 2)?;
+    let mut args = optional_lockbox_positionals(values, 2)?;
     for (name, flag) in [
         ("overwrite", "--overwrite"),
         ("restore-symlinks", "--restore-symlinks"),
@@ -402,6 +397,11 @@ fn extract(args: &[String], access: &Access, policy: &ExtractPolicy) -> CliResul
                 lb.extract_directory_to(&path, Path::new(dest), policy)?;
             }
             LockboxEntryKind::File => {
+                if Path::new(dest).is_dir() {
+                    return Err(cli_error(format!(
+                        "{dest} is a directory; specify an output filename for {path}"
+                    )));
+                }
                 // A full-file extraction is a stream, not an interactive read set.
                 lb.set_workload_profile(WorkloadProfile::ExtractMany);
                 lb.extract_file_to_with_policy(&path, Path::new(dest), policy)?;
