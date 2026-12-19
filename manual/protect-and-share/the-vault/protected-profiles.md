@@ -31,7 +31,7 @@ Back up the entire Vault for independently protected Profiles. The per-Profile p
 | Method | What you supply after the Vault opens | When to choose it |
 | --- | --- | --- |
 | `--protect vault` (default) | Nothing extra | Everyday use with Vault access alone |
-| `--protect pin` | A 6 to 12 digit Profile PIN in a desktop dialog | Review each request from a local tool without a hardware key |
+| `--protect pin` | A 6 to 12 digit Profile PIN in a desktop dialog | Review CLI requests from trusted local tools without a hardware key |
 | `--protect device` | Device verification and touch | Production signing, especially if you leave the key plugged in |
 | `--protect device --touch-only` | A touch on the key | Frequent local use where you want to prevent unattended access |
 | `--protect passphrase` | A separate Profile passphrase | You do not have a compatible hardware key |
@@ -44,7 +44,9 @@ A **Profile PIN** is a number you choose in reVault. It works on Linux, macOS an
 
 If you use the same Profile on multiple operating systems without a hardware key, choose `--protect passphrase`.
 
-Use a Profile PIN when a tool such as an AI assistant can run `lbx` and you want to review each command that needs the Profile secret. Run setup in a private terminal while signed in to your desktop. Each enrolment depends on a random secret stored in your local account.
+Use a Profile PIN when a trusted local tool can run `lbx` and you want to review each command that needs the Profile secret. The dialog lets you approve a CLI request. It cannot isolate the Profile from software with full access to your desktop account.
+
+Run setup in a private terminal while signed in to your desktop. Each enrolment depends on a random secret stored in your local account.
 
 | Platform | What you need |
 | --- | --- |
@@ -61,10 +63,10 @@ For an existing Profile, run `lbx vault profiles work protect pin` instead of cr
 
 Check the operation, requesting processes and Lockbox before entering your PIN. Deny unexpected requests. A background command needs the same desktop approval. The CLI refuses PIN entry through standard input and cancels the request after two minutes. Once approved, the requesting program can keep any data the command returns.
 
-The desktop keyring stores a random secret and a retry count. It never stores your PIN. reVault needs both the secret and the PIN to unlock the Profile. Five consecutive failed attempts lock PIN access. A successful PIN unlock resets the count. Checking the recovery code alone leaves the PIN locked.
+The desktop keyring stores a random secret and a retry count. It never stores your PIN. reVault needs both the secret and the PIN to unlock the Profile. Five consecutive failed attempts through the normal CLI lock PIN access. A successful PIN unlock resets the count. Checking the recovery code alone leaves the PIN locked.
 
 {% hint style="warning" %}
-A program with full access to your desktop account could read the keyring secret and try PINs offline against a copy of the unlocked Vault. If this is a concern, choose a hardware device or a long independent passphrase.
+A program with full access to your desktop account can read or change the keyring item. If it can also open the Vault, it can try PINs offline or reset the retry count and continue guessing through the CLI. The five-attempt limit does not stop that program. Give untrusted tools a separate OS account or isolated environment. Use a hardware device or a long independent passphrase when you need stronger Profile protection.
 {% endhint %}
 
 ### Recover a Profile after losing PIN access
