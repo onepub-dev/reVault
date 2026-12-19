@@ -10,9 +10,9 @@ Back up the Profile and inspect its history first:
 
 ```bash
 lbx vault profiles production backup ./production-before-rotation.profile-backup
-lbx vault profiles production history
-lbx vault profiles production rotate
-lbx vault profiles production history
+lbx vault profiles production keys history
+lbx vault profiles production keys rotate
+lbx vault profiles production keys history
 ```
 
 Rotation does not rewrite every Lockbox automatically. Preview stale access entries:
@@ -43,4 +43,4 @@ Retain old generations until every required Lockbox has been refreshed and verif
 
 ## Change how a Profile unlocks
 
-Use `lbx vault profiles personal protect --fido2` to keep the same keys and replace the unlock method. Use `lbx vault profiles personal passphrase` to change a separate Profile passphrase. Neither operation rotates the keys. For a compromised protected identity, create a new owner and new Lockboxes. See [protected Profiles](protected-profiles.md) for the recovery steps.
+Use `lbx vault profiles personal protect device` to keep the same keys and replace the unlock method. Use `lbx vault profiles personal passphrase` to change a separate Profile passphrase. Neither operation rotates the keys. For a compromised protected identity, create a new owner and new Lockboxes. See [protected Profiles](protected-profiles.md) for the recovery steps.

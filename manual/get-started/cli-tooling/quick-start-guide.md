@@ -166,7 +166,7 @@ See [Forms](forms.md) for field types and non-interactive examples.
 Ask your associate to publish their default Profile:
 
 ```bash
-lbx vault profiles publish
+lbx vault profiles default keys publish
 ```
 
 They give you the resulting publish code. Receive it under a local Contact name:

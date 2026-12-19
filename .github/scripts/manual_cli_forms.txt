@@ -22,12 +22,22 @@ doctor
 vault init
 vault backup
 vault restore
-vault profiles create
-vault profiles rotate
+vault profiles work create --protect pin
+vault profiles work protect pin
+vault profiles work protect pin --recover
+vault profiles work protect passphrase --recover
+vault profiles work verify
+vault profiles production-server create --type password
+vault profiles admin create --protect device
+vault profiles production keys rotate
+vault profiles production keys history
+vault profiles default keys fingerprint
+vault profiles default keys publish --format json
+vault profiles default keys export ./default.pub
 vault profiles production create --protect device
 vault profiles production create --protect device --label everyday
 vault profiles production devices add backup
-vault profiles production devices add backup --authorise-with primary
+vault profiles production devices add backup --authorise-with everyday
 vault profiles production devices list
 vault profiles production devices ls
 vault profiles devices ls
@@ -38,11 +48,11 @@ vault profiles production verify --recover
 vault profiles signing create --protect device --label everyday --label backup
 vault profiles production protect device --label everyday --label backup
 vault profiles development create --protect device --touch-only
-vault profiles personal create --passphrase
+vault profiles personal create --protect passphrase
 vault profiles personal passphrase
 vault profiles personal protect device
 vault profiles production protect device --recover
-vault profiles production export production.pub
+vault profiles production keys export production.pub
 release.lbox create --profile production
 release.lbox add manifest.txt --profile production
 release.lbox cat manifest.txt --profile production
@@ -62,7 +72,7 @@ completion install
 
 # Representative documented option and argument forms.
 vault profiles runner create
-vault profiles runner export runner.pub
+vault profiles runner keys export runner.pub
 vault contacts import runner ./runner.pub
 production.lbox access grant runner --profile admin
 vault lockboxes remember ./production.lbox
@@ -79,17 +89,17 @@ secrets.lbox variables set API_TOKEN --secret --interactive
 secrets.lbox variables export --format json
 secrets.lbox forms add /work/github --type login --name GitHub --interactive
 session auto-open disable
-vault profiles backup ./production.profile-backup --name production
+vault profiles production backup ./production.profile-backup
 vault profiles restore ./production.profile-backup --name production
 vault contacts import alice ./alice.pub --fingerprint example --fingerprint-channel in-person
 access refresh --all production --dry-run
 backup.lbox mirrors project create --from ./project --to /projects/project
 backup.lbox mirrors project rules add exclude *.tmp
 vault init --machine
-vault profiles runner publish
+vault profiles runner keys publish
 vault profiles runner email operator@example.com
 vault profiles personal rename admin
-vault profiles admin protect --vault
+vault profiles admin protect vault
 session access silent
 session access approve
 session access notify

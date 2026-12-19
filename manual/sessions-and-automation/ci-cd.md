@@ -13,10 +13,10 @@ Run these commands as the service account. For example, an administrator can use
 ```bash
 lbx vault init --machine
 lbx vault profiles runner create
-lbx vault profiles runner export runner.pub
+lbx vault profiles runner keys export runner.pub
 ```
 
-Transfer `runner.pub` to the administrator. Keep the `public_key_fingerprint` from the export available for an independent check, for example by calling the operator on a known number. Keep the server Vault on the server.
+Transfer `runner.pub` to the administrator. Keep the `file_sha256` and `public_key_fingerprint` from the export available for an independent check, for example by calling the operator on a known number. Keep the server Vault on the server.
 
 Machine protection applies to the entire Vault. The CLI creates a random credential and verifies hardware access before creating the Vault. It refuses setup if the provider is unavailable. There is no portable recovery password. For a password-based deployment, deliberately choose `lbx vault init` instead and supply the passphrase through your deployment platform.
 
@@ -32,24 +32,24 @@ For cloud deployments, check the actual instance and virtual TPM configuration. 
 
 ### 2. Verify the public key on the administrator's machine
 
-Import the file and follow the fingerprint prompts. Compare the fingerprint through a separate trusted channel. Stop if it differs. Receiving the file and its fingerprint in the same message provides no independent check.
+Import the file and follow the fingerprint prompts. Compare `file_sha256` for the exact file and `public_key_fingerprint` for the key through a separate trusted channel. Stop if it differs. Receiving the file and its fingerprint in the same message provides no independent check.
 
 ```bash
 lbx vault contacts import runner ./runner.pub
 ```
 
-Alternatively, skip the file transfer and import. Run `lbx vault profiles runner email operator@example.com` and `lbx vault profiles runner publish` on the server. Complete email verification and give the administrator the publish code. On the desktop, run `lbx vault contacts receive <publish-code> runner`. Verify the fingerprint independently before granting access. If the server is unavailable, export the same public key and use the file route.
+Alternatively, skip the file transfer and import. Run `lbx vault profiles runner email operator@example.com` and `lbx vault profiles runner keys publish` on the server. Complete email verification and give the administrator the publish code. On the desktop, run `lbx vault contacts receive <publish-code> runner`. Verify the fingerprint independently before granting access. If the server is unavailable, export the same public key and use the file route.
 
 ### 3. Protect the desktop copy and grant server access
 
 {% hint style="info" %}
-The FIDO2 commands below require the unreleased [protected Profiles](../protect-and-share/the-vault/protected-profiles.md) feature. Check the help for `--fido2` first.
+Check for `--protect` in `lbx vault profiles admin create --help`. The example uses a physical security key on the administrator’s desktop. See [Protected Profiles](../protect-and-share/the-vault/protected-profiles.md) for platform requirements.
 {% endhint %}
 
 For a new production Lockbox, create the owner's Profile on the administrator's desktop. Save the recovery code offline. Use a non-sensitive file named `probe.txt` to verify deployment.
 
 ```bash
-lbx vault profiles admin create --fido2
+lbx vault profiles admin create --protect device
 lbx production.lbox create --profile admin
 lbx production.lbox add probe.txt
 lbx production.lbox access grant runner

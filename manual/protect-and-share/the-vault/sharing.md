@@ -15,8 +15,8 @@ The difficult part of exchanging a public key is proving who owns it. reVault gi
 For example, Alice can publish her `default` Profile:
 
 ```bash
-lbx vault profiles email default alice@example.com
-lbx vault profiles publish default
+lbx vault profiles default email alice@example.com
+lbx vault profiles default keys publish
 ```
 
 Publication prints readable instructions, the verification expiry, a publish
@@ -25,7 +25,7 @@ follow the verification link first. Give the full fingerprint only when the
 recipient contacts you through an independently trusted channel; do not send
 it with the publish code.
 
-For scripts, use `lbx vault profiles publish default --format json`.
+For scripts, use `lbx vault profiles default keys publish --format json`.
 Existing scripts that parse `key=value` lines can request
 `--format key-value`. Neither format includes the email verification token.
 
@@ -73,8 +73,8 @@ Revocation replaces the content key in the Lockbox you control and reconstructs 
 Export your public Profile:
 
 ```bash
-lbx vault profiles export ./default.pub
-lbx vault profiles fingerprint default
+lbx vault profiles default keys export ./default.pub
+lbx vault profiles default keys fingerprint
 ```
 
 The recipient imports it after independently obtaining and checking the fingerprint:

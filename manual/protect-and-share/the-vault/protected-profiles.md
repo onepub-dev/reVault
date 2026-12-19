@@ -5,7 +5,7 @@ description: Keep production keys locked when Auto Open unlocks your Vault.
 # Protected Profiles
 
 {% hint style="info" %}
-This page describes an unreleased native CLI feature. Check for `--protect` in `lbx vault profiles create --help` before following these examples.
+This page describes an unreleased native CLI feature. Check for `--protect` in `lbx vault profiles work create --help` before following these examples.
 {% endhint %}
 
 Use a protected Profile to keep private keys or a generated password locked while Auto Open handles everyday work. You can use one Profile across several Lockboxes. Each CLI command needs its own approval.
@@ -40,6 +40,10 @@ Neither hardware mode needs a Profile passphrase. The device can still require a
 
 ## Ask for a Profile PIN on Linux
 
+A **Profile PIN** is a number you choose in reVault. It works only on a Linux desktop. A **security key PIN** belongs to a physical device. You can use a compatible device with `--protect device` on Linux, macOS and Windows.
+
+If you use the same Profile on multiple operating systems without a hardware key, choose `--protect passphrase`.
+
 Use a Profile PIN when a tool such as an AI assistant can run `lbx` and you want to review each command that needs the Profile secret. You need GTK 3 and an unlocked Linux Secret Service keyring. Run setup in a private terminal.
 
 ```bash
@@ -51,9 +55,25 @@ For an existing Profile, run `lbx vault profiles work protect pin` instead of cr
 
 Check the operation, requesting processes and Lockbox before entering your PIN. Deny unexpected requests. A background command needs the same desktop approval. The CLI refuses PIN entry through standard input and cancels the request after two minutes. Once approved, the requesting program can keep any data the command returns.
 
-The keyring stores a random secret and a retry count for this enrolment. Five consecutive failed attempts lock PIN access. A successful PIN unlock resets the count. If you forget your PIN, lose the keyring or move to another computer, unlock the Vault and run `lbx vault profiles work protect pin --recover`. Enter the offline recovery code and save the new one. Checking the recovery code alone leaves the PIN locked. Without the keyring and PIN, you need that recovery code.
+The desktop keyring stores a random secret and a retry count. It never stores your PIN. reVault needs both the secret and the PIN to unlock the Profile. Five consecutive failed attempts lock PIN access. A successful PIN unlock resets the count. Checking the recovery code alone leaves the PIN locked.
 
-A program with full access to your desktop account could read the keyring secret and try PINs offline against a copy of the unlocked Vault. Use a hardware device or a long independent passphrase if this is a concern.
+{% hint style="warning" %}
+A program with full access to your desktop account could read the keyring secret and try PINs offline against a copy of the unlocked Vault. If this is a concern, choose a hardware device or a long independent passphrase.
+{% endhint %}
+
+### Recover a Profile after losing PIN access
+
+A Vault backup does not include the keyring secret. If you forget the PIN, lose the keyring or restore on another computer, open the Vault and use the offline recovery code. Choose **one** of these commands.
+
+```bash
+# Set a new PIN on a Linux desktop and save the new recovery code
+lbx vault profiles work protect pin --recover
+
+# Switch to a passphrase on Linux, macOS or Windows
+lbx vault profiles work protect passphrase --recover
+```
+
+The change preserves the Profile’s keys or generated password and replaces the old unlock method and recovery code. Passphrase protection has no recovery code. Verify the new method with `lbx vault profiles work verify` and make a fresh Vault backup.
 
 ## Check your security key
 
@@ -67,7 +87,7 @@ The CLI talks to the key directly or through the operating system. You do not ne
 | macOS | A logged-in desktop session and a compatible USB key |
 | Windows | A desktop session and [Windows WebAuthn](https://github.com/microsoft/webauthn/blob/master/webauthn.h) API version 6 or later. Windows handles verification and requires it even if you normally use touch alone. |
 
-On Linux and macOS the key must support CTAP PIN protocol 1. Use the default verified mode if you need Windows access. Windows refuses a touch-only Profile. Before relying on a second computer, test the key there with `verify`.
+On Linux and macOS the key must support CTAP PIN protocol 1. Use the default PIN and touch mode if you need Windows access. Windows refuses a touch-only Profile. Before relying on a second computer, test the key there with `verify`.
 
 ## Create a Profile and register a backup key
 
@@ -110,10 +130,10 @@ A label identifies an enrolment within a Profile. It defaults to `primary` and m
 When adding a device, put the new label after `add`. Use `--authorise-with` to choose which enrolled device must approve the change. If you omit it, any enrolled device can approve.
 
 ```bash
-lbx vault profiles production devices add backup --authorise-with primary
+lbx vault profiles production devices add backup --authorise-with everyday
 ```
 
-First use the device labelled `primary` and enter its PIN if prompted. When reVault asks you to register `backup`, switch to the new device and use its own PIN.
+First use the device labelled `everyday` and enter its PIN if prompted. When reVault asks you to register `backup`, switch to the new device and use its own PIN.
 
 Any enrolled key can unlock the Profile. Use `--authorise-with NAME` to restrict a command to one credential, for example when testing a backup or if the device cannot process the whole list. `verify` unlocks and immediately locks the Profile without opening a Lockbox. Use `devices verify LABEL` to test one enrolment. Use `verify --recover` to check a saved recovery code. Neither check replaces a device or changes the recovery code.
 
@@ -175,7 +195,7 @@ You can also protect an existing key-pair Profile. For example, run `lbx vault p
 
 To remove independent protection, run `lbx vault profiles admin protect vault` and authorise with the current credential. Anyone who can open the Vault can then use this Profile. The change preserves the key pair and retained generations. Older Vault copies, exported keys and secrets already read by a process remain usable under their original conditions.
 
-To protect an existing password Profile, run `lbx vault profiles deployment protect passphrase` or `lbx vault profiles deployment protect device`. This keeps the same generated password. Anyone who already has a copy can still use it. To return to Vault-only protection, run `lbx vault profiles deployment protect vault`.
+To protect an existing password Profile, run `lbx vault profiles deployment protect passphrase` or `lbx vault profiles deployment protect device`. On Linux desktops you can also use `lbx vault profiles deployment protect pin`. This keeps the same generated password. Anyone who already has a copy can still use it. To return to Vault-only protection, run `lbx vault profiles deployment protect vault`.
 
 These commands create a separate passphrase-protected Profile, change its passphrase, then switch it to FIDO2. Choose a unique passphrase of at least 15 characters and keep it outside the Vault.
 
@@ -206,7 +226,7 @@ An AI assistant can run a command such as `lbx release.lbox cat manifest.txt` wi
 
 1. Check the process ancestry, PIDs, Profile, operation and Lockbox path. For an existing Lockbox, check the ID too. You may see a shell or helper as the parent.
 2. Deny unexpected requests. Approval covers the command, which can affect multiple items. The dialog shows selected arguments such as the file passed to `cat`. It omits secret values and parent command lines. Deny requests you cannot identify. An unanswered prompt expires after two minutes. On Linux, a countdown appears for the final 30 seconds.
-3. On Linux and macOS, enter the device PIN in the dialog for verified mode. On Windows, follow the system prompt. Approve once and touch the key when it flashes.
+3. On Linux and macOS, enter the device PIN in the dialog for PIN and touch. On Windows, follow the system prompt. Approve once and touch the key when it flashes.
 
 The next command asks again. If the desktop prompt cannot open, the CLI refuses the hardware request, even with a terminal. A headless server can use a separate automation Profile. Keep the offline recovery code away from automation.
 
