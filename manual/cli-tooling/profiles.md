@@ -19,22 +19,23 @@ lbx personal.lbox create --for personal
 ```bash
 lbx vault profiles create personal
 lbx vault profiles list
-lbx vault profiles history personal
-lbx vault profiles fingerprint personal
+lbx vault profiles personal keys history
+lbx vault profiles personal keys fingerprint
 ```
 
 Associate an email address before publishing a Profile through the key-sharing service:
 
 ```bash
-lbx vault profiles email personal alice@example.com
+lbx vault profiles personal keys email alice@example.com
 ```
 
 ## Back up a Profile
 
-Both Profile types support backup and restore.
+Omit the Profile name to back up all ordinary Profiles. Include a name after the destination path to back up only that Profile. The command refuses independently protected Profiles; back up their entire Vault and keep recovery credentials separately. For sharing, `profiles export` writes only a public key.
 
 ```bash
-lbx vault profiles backup ./personal.profile-backup --name personal
+lbx vault profiles backup --to ./profiles.json
+lbx vault profiles backup --to ./personal.profile-backup personal
 ```
 
 {% hint style="danger" %}
@@ -47,9 +48,9 @@ Restore a backup with:
 lbx vault profiles restore ./personal.profile-backup
 ```
 
-Use `--name` to restore it under a different name. If that name already exists, `--overwrite` replaces the Profile after reVault backs up the current Vault.
+Choose an unused name with `--map personal=recovered`. Repeat `--map` for each name clash. To free an existing name, run `lbx vault profiles rename personal previous` first.
 
-Replacement must use the same Profile type. Remove a Profile explicitly before reusing its name for a different type.
+Restore accepts older single-Profile recovery files. You can use `--name recovered` for a single Profile.
 
 ## Give a server password access
 
@@ -131,7 +132,7 @@ Removing a Profile from your Vault does not revoke the corresponding Lockbox acc
 
 ## Rotate or remove a Profile
 
-For key-pair Profiles, `lbx vault profiles rotate personal` creates a new key generation while retaining the history needed to work with earlier Lockboxes. Use `lbx access refresh` on Lockboxes whose access entry needs the newer generation. Password Profiles use the replacement workflow above; key history, fingerprints, public export, publishing and key rotation apply to key-pair Profiles.
+For key-pair Profiles, `lbx vault profiles personal keys rotate` creates a new key generation while retaining the history needed to work with earlier Lockboxes. Use `lbx access refresh` on Lockboxes whose access entry needs the newer generation. Password Profiles use the replacement workflow above; key history, fingerprints, public export, publishing and key rotation apply to key-pair Profiles.
 
 Removing a Profile can remove your ability to open its Lockboxes. Check its use and make a secure backup first:
 

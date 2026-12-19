@@ -711,8 +711,8 @@ fn archive_v1_contact_only_migration_uses_keys_from_the_current_vault() {
         "vault",
         "profile",
         "backup",
+        "--to",
         path(&backup),
-        "--name",
         "legacy",
     ]);
     fixture.success(&["session", "stop"]);

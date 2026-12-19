@@ -18,11 +18,11 @@ For a [protected Profile](protected-profiles.md), keep a full Vault backup and s
 
 A Profile PIN also depends on a secret in the local desktop keyring. The Vault backup does not contain that secret. Keep the offline recovery code so you can [set a new PIN or switch to a passphrase](protected-profiles.md#recover-a-profile-after-losing-pin-access) on a replacement computer.
 
-Profile recovery files provide an additional route to the keys belonging to one ordinary Profile:
+Profile recovery files provide an additional route to the keys belonging to ordinary Profiles. The first command saves all ordinary Profiles, including passwords and current and retired key pairs. The second saves only the production Profile:
 
 ```bash
-lbx vault profiles default backup ./default.profile-backup
-lbx vault profiles production backup ./production.profile-backup
+lbx vault profiles backup --to ./profiles.json
+lbx vault profiles backup --to ./production.profile-backup production
 ```
 
 {% hint style="danger" %}
@@ -48,7 +48,8 @@ If the machine is lost, [provision a new service](../../sessions-and-automation/
 
    ```bash
    lbx vault init
-   lbx vault profiles restore ./default.profile-backup
+   lbx vault profiles rename default fresh-default
+   lbx vault profiles restore ./profiles.json
    ```
 
 4. Copy the Lockbox files to the machine.
@@ -56,7 +57,7 @@ If the machine is lost, [provision a new service](../../sessions-and-automation/
 6. Reconfigure Auto Open only after confirming the new machine's security posture.
 7. Create a new backup set and retire obsolete copies securely.
 
-Use `--overwrite` only when you have deliberately chosen to replace an existing Vault or Profile. reVault backs up the existing Vault before a Profile overwrite, but you should still retain your independent recovery copy.
+Initialising a Vault creates a new `default` Profile. Renaming it frees the name for the original Profile. To keep existing names, restore with `lbx vault profiles restore ./profiles.json --map default=original --map production=old-production`. Only map names present in the backup. Restore warns if it recognises the same credentials under another name.
 
 ## Practise recovery
 

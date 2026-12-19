@@ -288,7 +288,7 @@ pub(super) fn commands() -> [Command; 5] {
 }
 
 // Retain the original action-first parser, including names that match a verb.
-// File-oriented commands historically take --name rather than a positional.
+// Export and restore take --name; backup takes an optional positional Profile.
 pub(super) fn target_first(args: &mut Vec<String>) {
     let start = usize::from(args.first().is_some_and(|v| v == "--verbose"));
     if args.len() < start + 4
@@ -327,7 +327,9 @@ pub(super) fn target_first(args: &mut Vec<String>) {
     if args[i].starts_with('-') || action(&args[i]) || !action(&args[i + 1]) {
         return;
     }
-    if matches!(args[i + 1].as_str(), "backup" | "restore" | "export") {
+    if args[i + 1] == "backup" {
+        args.swap(i, i + 1);
+    } else if matches!(args[i + 1].as_str(), "restore" | "export") {
         args.swap(i, i + 1);
         args.insert(i + 1, "--name".to_owned());
     } else if !matches!(args[i + 1].as_str(), "list" | "ls") {

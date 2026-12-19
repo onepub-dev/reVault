@@ -9,7 +9,7 @@ Rotation creates a new active key generation while retaining the old generation 
 Back up the Profile and inspect its history first:
 
 ```bash
-lbx vault profiles production backup ./production-before-rotation.profile-backup
+lbx vault profiles backup --to ./production-before-rotation.profile-backup production
 lbx vault profiles production keys history
 lbx vault profiles production keys rotate
 lbx vault profiles production keys history

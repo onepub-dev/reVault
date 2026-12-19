@@ -2174,8 +2174,8 @@ fn vault_profile_command(verbose: bool) -> Command {
         .disable_help_subcommand(true)
         .after_help(verbose_help(
             verbose,
-            "Examples:\n  lbx vault profiles list\n  lbx vault profiles laptop create\n  lbx vault profiles laptop keys publish\n  lbx vault profiles laptop keys fingerprint\n  lbx vault profiles backup ./default.profile-backup",
-            "Context:\n  A key-pair profile has a public key, private open key and owner signing keys. A password profile stores a generated secret; create one with --password and retrieve it with `lbx vault profiles <NAME> password`. Publish or export the public key so someone else can grant you access to a lockbox. For an independently protected Profile, back up the entire Vault and keep its unlock credentials separately.",
+            "Examples:\n  lbx vault profiles list\n  lbx vault profiles laptop create\n  lbx vault profiles laptop keys publish\n  lbx vault profiles laptop keys fingerprint\n  lbx vault profiles backup --to ./profiles.json",
+            "Context:\n  A key-pair profile has a public key, private open key and owner signing keys. A password profile stores a generated secret; create one with --password and retrieve it with `lbx vault profiles <NAME> password`. Publish or export the public key so someone else can grant you access to a lockbox. Profiles backup and restore cover ordinary Profiles. For an independently protected Profile, back up the entire Vault and keep its unlock credentials separately.",
         ))
         .subcommand_required(true)
         .arg_required_else_help(true)
@@ -2311,12 +2311,12 @@ fn vault_profile_command(verbose: bool) -> Command {
         )
         .subcommand(
             Command::new("backup")
-                .override_usage("lbx vault profiles [NAME] backup <OUTPUT> [OPTIONS]")
-                .about("Save private Profile credentials to a recovery file. Keep it secret.")
+                .override_usage("lbx vault profiles backup --to <PATH> [PROFILE] [OPTIONS]")
+                .about("Back up all ordinary Profiles or one named Profile, including private keys and passwords. Keep this unencrypted file private.")
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lbx vault profiles backup ./default.profile-backup\n  lbx vault profiles laptop backup ./laptop.profile-backup",
-                    "Context:\n  Key-pair backups contain private keys. Password Profile backups contain the plaintext password. Keep these files offline. Machine Vaults and independently protected Profiles do not support individual Profile backups.",
+                    "Examples:\n  lbx vault profiles backup --to ./profiles.json\n  lbx vault profiles backup --to ./laptop.json laptop",
+                    "Context:\n  The backup contains key generations, signing keys and password Profiles in plaintext. Keep it offline. Machine Vaults and independently protected Profiles require a whole-Vault backup. Use export to share only a public key.",
                 ))
                 .arg(
                     Arg::new("overwrite")
@@ -2326,27 +2326,26 @@ fn vault_profile_command(verbose: bool) -> Command {
                 )
                 .arg(
                     Arg::new("name")
-                        .long("name")
                         .value_name("PROFILE")
-                        .help("Profile name. Defaults to default.")
+                        .help("Back up only this profile. Omit to include all profiles.")
                         .add(ArgValueCompleter::new(completion::profile_candidates)),
                 )
-                .arg(required("output", "Profile backup output path.")),
+                .arg(required("output", "Destination file for the unencrypted profile backup.").long("to").value_name("PATH").value_hint(ValueHint::FilePath)),
         )
         .subcommand(
             Command::new("restore")
-                .override_usage("lbx vault profiles [NAME] restore <INPUT> [OPTIONS]")
-                .about("Restore one profile from a text recovery file.")
+                .override_usage("lbx vault profiles restore <INPUT> [--map OLD=NEW]... [OPTIONS]")
+                .about("Restore profiles from a backup or legacy recovery file. Rename existing profiles first or use --map OLD=NEW.")
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lbx vault profiles restore ./default.profile-backup\n  lbx vault profiles laptop restore ./default.profile-backup --overwrite",
-                    "Context:\n  Profiles restore reads a key-pair or password profile backup. Key-pair restores derive the public key and restore the owner signing key. Password restores preserve the stored secret but do not change existing lockbox slots. If the profile already exists, use --overwrite; reVault backs up the current vault before replacing it.",
+                    "Examples:\n  lbx vault profiles restore ./default.profile-backup\n  lbx vault profiles restore ./profiles.json --map laptop=old-laptop",
+                    "Context:\n  Repeat --map for multiple names. Existing Profiles are preserved. Legacy single-profile recovery files also accept --name and --overwrite; reVault backs up the existing Vault before replacement.",
                 ))
                 .arg(
                     Arg::new("overwrite")
                         .long("overwrite")
                         .action(ArgAction::SetTrue)
-                        .help("Replace an existing profile after backing up the current vault."),
+                        .help("Replace an existing profile from a legacy recovery file only, after backing up the vault."),
                 )
                 .arg(
                     Arg::new("name")
@@ -2354,12 +2353,15 @@ fn vault_profile_command(verbose: bool) -> Command {
                         .value_name("PROFILE")
                         .help("Restore to this profile name instead of the name in the backup."),
                 )
-                .arg(required("input", "Profile backup input path.")),
+                .arg(Arg::new("map").long("map").value_name("OLD=NEW").action(ArgAction::Append)
+                    .conflicts_with_all(["name", "overwrite"])
+                    .help("Restore a profile under an unused name. Repeat for each mapping."))
+                .arg(required("input", "Profile backup input path.").value_hint(ValueHint::FilePath)),
         )
         .subcommand(
             Command::new("export")
                 .override_usage("lbx vault profiles [NAME] export <OUTPUT> [OPTIONS]")
-                .about("Export the Profile’s public key and print its fingerprint and file SHA-256.")
+                .about("Export only the Profile’s public key and print its fingerprint and file SHA-256.")
                 .arg(Arg::new("system").long("system").action(ArgAction::SetTrue)
                     .help("Read the Linux system machine Vault in /etc/revault/vault (override with LOCKBOX_VAULT_DIR)"))
                 .after_help(verbose_help(
@@ -2375,7 +2377,7 @@ fn vault_profile_command(verbose: bool) -> Command {
                         .help("Profile name. Defaults to default.")
                         .add(ArgValueCompleter::new(completion::profile_candidates)),
                 )
-                .arg(required("output", "Public key output path.")),
+                .arg(required("output", "Public key output path.").value_hint(ValueHint::FilePath)),
         )
         .subcommand(
             Command::new("remove")
