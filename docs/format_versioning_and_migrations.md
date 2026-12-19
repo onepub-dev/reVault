@@ -48,8 +48,19 @@ grant before committing, so a retry can verify the exact persisted grant.
 Keep one frozen reader package per native container. Each package contains
 both archive and Vault commands. Select it by the source container even
 when the Vault structure version differs. Change a historical package only
-for a demonstrated defect or a required fact that the reader cannot report.
-Record the reason and publish a separate patch version.
+for a demonstrated defect, including an applicable security defect, or
+a required fact that the reader cannot report. A routine dependency version
+update is not by itself a reason to change the package. Triage security
+advisories against the actual exporter dependency graph, affected versions,
+build and execution paths, and supported platforms. Record the finding, including why
+an advisory does or does not affect migration.
+
+For an affected exporter, make the smallest effective source or dependency
+change, preserve its historical format behavior and provenance, and publish a
+new patch version. Never replace an already-published package. Update the
+CLI's exact exporter registration only after validating the packaged migration
+and the new version's availability from crates.io. Retain old package versions
+and immutable fixtures for reproducibility.
 
 The reader authenticates the source, reports matching credentials and
 exports encrypted records. The current CLI decides whether to authorize

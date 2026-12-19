@@ -35,7 +35,18 @@ Do not publish separate test-fixture or historical reader packages. Mark test
 packages `publish = false`, use path-only development dependencies where
 appropriate, and inspect normalized package manifests for unpublished runtime
 dependencies. Historical exporter versions and dependency graphs remain frozen
-unless their code or packaging actually changes.
+through routine dependency updates. Continue reviewing security advisories for
+these packages. If an advisory affects a build or execution path, make a
+targeted fix and publish a new exporter patch version; an automated version
+bump alone does not establish that a security fix is needed or sufficient.
+
+For a security change, record the affected dependency, versions, reachable
+path, and platform, or the reason an advisory is inapplicable. Review the
+resulting dependency graph and preserve historical reader behavior. Run the
+supported packaged migration lifecycles and platform checks, then install the
+exact new exporter version from crates.io in isolation before selecting it in
+the CLI. Keep previously published exporter versions available; never replace
+their artifacts or regenerate retained fixtures.
 
 ## Check ownership
 
