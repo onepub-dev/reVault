@@ -16,8 +16,8 @@ for the complete project overview.
 
 `VaultDirectory` exposes the protected Profile operations used by the native
 CLI: create a key-pair or generated-password Profile, protect an existing
-Profile, unlock it with an independent passphrase, recovery code, desktop PIN
-(Linux), or FIDO2 secret, replace its factors, manage FIDO2 keys, rename it,
+Profile, unlock it with an independent passphrase, recovery code, desktop PIN,
+or FIDO2 secret, replace its factors, manage FIDO2 keys, rename it,
 delete it, or return it to Vault-only protection. `ProtectedProfile` holds one
 explicit unlock for up to five minutes and does not place keys in the Session
 Agent. Use `create` and `open_for_write` for a key-pair Profile. For a password
