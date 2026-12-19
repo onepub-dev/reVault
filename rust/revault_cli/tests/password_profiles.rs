@@ -98,7 +98,6 @@ impl Drop for Fixture {
     }
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn profile_pin_rejects_unattended_setup_without_changing_access() {
     let f = Fixture::new();

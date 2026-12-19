@@ -2179,7 +2179,7 @@ fn vault_profile_command(verbose: bool) -> Command {
                 .override_usage("lbx vault profiles [NAME] create [OPTIONS]")
                 .about("Create an ordinary Profile or a generated password Profile. Choose how to unlock it.")
                 .arg(Arg::new("type").long("type").value_parser(["key-pair","password"]).default_value("key-pair").help("Create a key pair or a generated 256-bit password."))
-                .arg(Arg::new("protection").long("protect").value_parser(["vault","passphrase","device","pin"]).help("Use Vault protection alone (default), an additional passphrase, a FIDO2 device or a Linux desktop PIN."))
+                .arg(Arg::new("protection").long("protect").value_parser(["vault","passphrase","device","pin"]).help("Use Vault protection alone (default), an additional passphrase, a FIDO2 device or a desktop Profile PIN."))
                 .group(clap::ArgGroup::new("method").args(["protection","fido2","passphrase"]))
                 .args(super::protected::factor_args())
                 .after_help(verbose_help(

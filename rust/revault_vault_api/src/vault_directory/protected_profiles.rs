@@ -2,7 +2,7 @@
 //! private-key variables, owner cache or automatic credential enumeration.
 use super::*;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod pin;
 
 const ROOT: &str = "/protected-profiles";

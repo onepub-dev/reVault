@@ -14,7 +14,7 @@ Additional Profiles are useful when you want distinct keys for work, personal ma
 lbx personal.lbox create --for personal
 ```
 
-Both key-pair and password Profiles can require a separate unlock after the Vault opens. Choose a passphrase or physical security key on Linux, macOS or Windows. Linux desktops also support a software Profile PIN. See [Protected Profiles](protected-profiles.md) for setup and recovery.
+Both key-pair and password Profiles can require a separate unlock after the Vault opens. On Linux, macOS and Windows, choose a passphrase, a physical security key or a software Profile PIN. See [Protected Profiles](protected-profiles.md) for setup and recovery.
 
 ## Create and inspect Profiles
 

@@ -18,7 +18,7 @@ const SERVICE: &str = "dev.onepub.lockbox.vault";
 mod linux;
 
 // Explicit desktop PIN protection is independent of automatic Vault opening.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub(crate) fn pin_item(item: &str, update: Option<&[u8]>) -> Result<Option<SecretString>> {
     #[cfg(not(test))]
     if env::var(MODE_ENV)
@@ -27,11 +27,16 @@ pub(crate) fn pin_item(item: &str, update: Option<&[u8]>) -> Result<Option<Secre
         .transpose()?
         .unwrap_or(false)
     {
-        return Err(Error::Configuration("Desktop PIN protection requires Linux Secret Service. Remove the LOCKBOX_PLATFORM_SECRET_STORE override or use offline recovery.".into()));
+        return Err(Error::Configuration("Desktop PIN protection requires the platform credential store. Remove the LOCKBOX_PLATFORM_SECRET_STORE override or use offline recovery.".into()));
     }
     if let Some(bytes) = update {
-        #[cfg(not(test))]
+        #[cfg(all(not(test), target_os = "linux"))]
         linux::put(item, bytes)?;
+        #[cfg(all(not(test), any(target_os = "macos", windows)))]
+        keyring::Entry::new(SERVICE, item)
+            .map_err(platform_error)?
+            .set_secret(bytes)
+            .map_err(platform_error)?;
         #[cfg(test)]
         test_platform_store()
             .lock()
