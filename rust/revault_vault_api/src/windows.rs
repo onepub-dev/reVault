@@ -701,6 +701,7 @@ fn handle_client(
         }
         AgentFrame::Control(request) => {
             let mut peer_pid = 0u32;
+            // SAFETY: the connected pipe remains open and peer_pid is writable.
             if unsafe {
                 windows_sys::Win32::System::Pipes::GetNamedPipeClientProcessId(pipe, &mut peer_pid)
             } == 0
@@ -1147,10 +1148,12 @@ impl PipeDeadline {
         use windows_sys::Win32::System::Threading::{
             GetCurrentThreadId, OpenThread, THREAD_TERMINATE,
         };
+        // SAFETY: the current thread ID is valid throughout this call.
         let raw = unsafe { OpenThread(THREAD_TERMINATE, 0, GetCurrentThreadId()) };
         if raw.is_null() {
             return Err(io::Error::last_os_error());
         }
+        // SAFETY: OpenThread returned a new non-null handle owned by this scope.
         let thread_handle = unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(raw) };
         let previous = PIPE_DEADLINE.with(|slot| slot.get());
         let requested = Instant::now() + Duration::from_secs(10);
@@ -1167,6 +1170,7 @@ impl PipeDeadline {
                     if now >= deadline {
                         // A cancellation may race just before a syscall starts.
                         // Repeat until the owning scope has actually completed.
+                        // SAFETY: this watcher owns the handle for the entire call.
                         unsafe {
                             windows_sys::Win32::System::IO::CancelSynchronousIo(
                                 thread_handle.as_raw_handle(),

@@ -682,6 +682,7 @@ mod platform {
             }
             // SAFETY: successful creation transfers this unique handle to us.
             let request = unsafe { OwnedHandle::from_raw_handle(raw) };
+            // SAFETY: request owns the live power request for the duration of the call.
             if unsafe { PowerSetRequest(request.as_raw_handle(), PowerRequestSystemRequired) } == 0
             {
                 return Err(io::Error::last_os_error());
