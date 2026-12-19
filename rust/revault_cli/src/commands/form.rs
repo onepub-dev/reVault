@@ -40,7 +40,14 @@ pub(crate) fn run_matches(matches: &ArgMatches, access: &Access) -> CliResult<()
             access,
         ),
         "capture" => capture_definition(
-            &optional_lockbox_positionals(positional_values(sub, "args"), 1)?,
+            &optional_lockbox_positionals(
+                sub.get_one::<String>("form")
+                    .into_iter()
+                    .chain(sub.get_one::<String>("new-name"))
+                    .cloned()
+                    .collect(),
+                1,
+            )?,
             access,
         ),
         "add" => add_matches(sub, access),

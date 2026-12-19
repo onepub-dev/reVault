@@ -234,6 +234,8 @@ pub(crate) fn command(verbose: bool) -> Command {
                 ),
             mirror_command(verbose),
             file_command("extract", "Extract a file, directory, or complete lockbox.")
+                .override_usage("lockbox [LOCKBOX] extract [OPTIONS] <PATH> <DESTINATION>\n       lockbox [LOCKBOX] extract [OPTIONS] [PATH] --to <DESTINATION>")
+                .group(clap::ArgGroup::new("extract-destination").args(["destination", "to"]).required(true))
                 .args(super::extraction_limits::args())
                 .after_help(verbose_help(
                     verbose,
@@ -245,7 +247,8 @@ pub(crate) fn command(verbose: bool) -> Command {
                         .long("to")
                         .value_name("DESTINATION")
                         .value_hint(ValueHint::AnyPath)
-                        .help("Exact host destination for a selected path, or directory for the full lockbox."),
+                        .conflicts_with("destination")
+                        .help("Exact host destination for PATH, or directory for the full lockbox when PATH is omitted."),
                 )
                 .arg(
                     Arg::new("overwrite")
@@ -273,12 +276,16 @@ pub(crate) fn command(verbose: bool) -> Command {
                         .help("Use host-created permissions instead of stored permissions."),
                 )
                 .arg(
-                    Arg::new("args")
-                        .value_name("PATH DESTINATION")
-                        .num_args(0..=2)
-                        .action(ArgAction::Append)
-                        .help("Stored file/directory and exact host destination; omit both to extract the full lockbox with --to.")
+                    Arg::new("path")
+                        .value_name("PATH")
+                        .help("Stored file or directory to extract; omit only when restoring the full lockbox with --to.")
                         .add(ArgValueCompleter::new(completion::archive_value_candidates)),
+                )
+                .arg(
+                    Arg::new("destination")
+                        .value_name("DESTINATION")
+                        .requires("path")
+                        .help("Exact host filename or directory for PATH; a file needs a filename, not just '.'."),
                 ),
             file_command("cat", "Write stored files to stdout.")
                 .after_help(verbose_help(
@@ -875,6 +882,8 @@ fn mirror_add_command(verbose: bool) -> Command {
 
 fn mirror_extract_command() -> Command {
     Command::new("extract")
+        .override_usage("lockbox [LOCKBOX] mirrors [NAME] extract [OPTIONS] <PATH> <DESTINATION>\n       lockbox [LOCKBOX] mirrors [NAME] extract [OPTIONS] [PATH] --to <DESTINATION>")
+        .group(clap::ArgGroup::new("extract-destination").args(["destination", "to"]).required(true))
         .args(super::extraction_limits::args())
         .about("Extract a project file, directory, or the complete project.")
         .after_help(
@@ -885,7 +894,8 @@ fn mirror_extract_command() -> Command {
                 .long("to")
                 .value_name("DESTINATION")
                 .value_hint(ValueHint::AnyPath)
-                .help("Exact host destination for a selected path, or directory for the complete project."),
+                .conflicts_with("destination")
+                .help("Exact host destination for PATH, or directory for the complete project when PATH is omitted."),
         )
         .arg(
             Arg::new("overwrite")
@@ -913,11 +923,15 @@ fn mirror_extract_command() -> Command {
                 .help("Use host-created permissions instead of stored permissions."),
         )
         .arg(
-            Arg::new("args")
-                .value_name("PATH DESTINATION")
-                .num_args(0..=2)
-                .action(ArgAction::Append)
-                .help("Project-relative file/directory and exact host destination; omit both to extract the complete project with --to."),
+            Arg::new("path")
+                .value_name("PATH")
+                .help("Project-relative file or directory to extract; omit only when restoring the complete project with --to."),
+        )
+        .arg(
+            Arg::new("destination")
+                .value_name("DESTINATION")
+                .requires("path")
+                .help("Exact host filename or directory for PATH; a file needs a filename, not just '.'."),
         )
 }
 
@@ -1328,12 +1342,15 @@ fn form_command(verbose: bool) -> Command {
                     "Context:\n  Capture stores a lockbox definition in the vault so it can be reused. Pass a new form name when the vault already uses the same alias for a different definition.",
                 ))
                 .arg(
-                    Arg::new("args")
-                        .value_name("FORM NEW_NAME")
-                        .num_args(1..=2)
-                        .action(ArgAction::Append)
+                    Arg::new("form")
+                        .value_name("FORM")
                         .required(true)
-                        .help("Form name and optional vault name."),
+                        .help("Lockbox form name or definition ID to copy."),
+                )
+                .arg(
+                    Arg::new("new-name")
+                        .value_name("NEW_NAME")
+                        .help("Optional new name for the Vault copy."),
                 ),
         )
         .subcommand(
@@ -1694,15 +1711,15 @@ fn access_command(verbose: bool) -> Command {
                     "Context:\n  Access grant allows a profile or contact to open the lockbox. Password profiles add password access slots using their vault-managed secrets. A bare name can refer to one of your saved profiles or saved contacts. If both use the same name, use profile:name or contact:name. For a public key file, provide the contact name first so the lockbox can record who the access entry belongs to.",
                 ))
                 .arg(
-                    Arg::new("args")
-                        .value_name("PROFILE PUBLIC_KEY")
-                        .num_args(1..=2)
-                        .action(ArgAction::Append)
+                    Arg::new("recipient")
+                        .value_name("RECIPIENT")
                         .required(true)
-                        .help(
-                            "Profile name, contact name, profile:name, or contact:name. \
-                             Public key path may follow a new contact name.",
-                        ),
+                        .help("Profile name, contact name, profile:name, or contact:name."),
+                )
+                .arg(
+                    Arg::new("public-key")
+                        .value_name("PUBLIC_KEY")
+                        .help("Public key path when granting access to a new contact name."),
                 ),
         )
         .subcommand(

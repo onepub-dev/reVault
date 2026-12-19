@@ -95,14 +95,36 @@ fn help_is_grouped_and_commands_have_specific_help() {
     let extract_help = String::from_utf8_lossy(&extract_help.stdout);
     assert!(extract_help.contains("extract /notes.txt ./notes.txt"));
     assert!(extract_help.contains("extract /docs ./docs"));
-    assert!(extract_help.contains("Stored file/directory"));
+    assert!(extract_help.contains("extract [OPTIONS] <PATH> <DESTINATION>"));
+    assert!(extract_help.contains("extract [OPTIONS] [PATH] --to <DESTINATION>"));
+    assert!(extract_help.contains("<PATH>"));
+    assert!(extract_help.contains("<DESTINATION>"));
+    assert!(extract_help.contains("a file needs a filename"));
+    assert!(!extract_help.contains("[PATH DESTINATION]"));
 
     let mirror_extract_help = run_output(bin, &["mirror", "extract", "--help"]);
     assert_success(&mirror_extract_help);
     let mirror_extract_help = String::from_utf8_lossy(&mirror_extract_help.stdout);
     assert!(mirror_extract_help.contains("mirrors home extract notes.txt ./notes.txt"));
     assert!(mirror_extract_help.contains("mirrors home extract docs ./docs"));
-    assert!(mirror_extract_help.contains("Project-relative file/directory"));
+    assert!(mirror_extract_help.contains("extract [OPTIONS] <PATH> <DESTINATION>"));
+    assert!(mirror_extract_help.contains("extract [OPTIONS] [PATH] --to <DESTINATION>"));
+    assert!(mirror_extract_help.contains("Project-relative file or directory"));
+    assert!(!mirror_extract_help.contains("[PATH DESTINATION]"));
+
+    let capture_help = run_output(bin, &["forms", "capture", "--help"]);
+    assert_success(&capture_help);
+    let capture_help = String::from_utf8_lossy(&capture_help.stdout);
+    assert!(capture_help.contains("<FORM>"));
+    assert!(capture_help.contains("[NEW_NAME]"));
+    assert!(!capture_help.contains("FORM NEW_NAME"));
+
+    let grant_help = run_output(bin, &["access", "grant", "--help"]);
+    assert_success(&grant_help);
+    let grant_help = String::from_utf8_lossy(&grant_help.stdout);
+    assert!(grant_help.contains("<RECIPIENT>"));
+    assert!(grant_help.contains("[PUBLIC_KEY]"));
+    assert!(!grant_help.contains("PROFILE PUBLIC_KEY"));
 
     assert!(add_verbose_help.contains("--key <RAW_CONTENT_KEY>"));
     assert!(add_verbose_help.contains("Context:"));
@@ -6305,6 +6327,21 @@ fn session_default_lockbox_applies_to_lockbox_argument_variants() {
     assert_success(&extracted_output);
     assert!(String::from_utf8_lossy(&extracted_output.stdout).contains("Extracted /docs/a.txt to"));
     assert_eq!(fs::read_to_string(&extracted).unwrap(), "alpha");
+
+    let missing_destination =
+        run_output_in(bin, &["extract", "/docs/a.txt"], &vault_root, &agent_root);
+    assert!(!missing_destination.status.success());
+    assert!(String::from_utf8_lossy(&missing_destination.stderr).contains("DESTINATION"));
+
+    let directory_destination = run_output_in(
+        bin,
+        &["extract", "/docs/a.txt", dir.to_str().unwrap()],
+        &vault_root,
+        &agent_root,
+    );
+    assert!(!directory_destination.status.success());
+    assert!(String::from_utf8_lossy(&directory_destination.stderr)
+        .contains("specify an output filename"));
 
     let restored = dir.join("restore");
     run_in(

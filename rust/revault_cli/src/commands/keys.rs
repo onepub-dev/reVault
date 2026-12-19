@@ -701,7 +701,14 @@ pub(crate) fn access_matches(matches: &ArgMatches, access: &Access) -> CliResult
     match command {
         "grant" => grant_access(
             sub,
-            &optional_lockbox_positionals(positional_values(sub, "args"), 1)?,
+            &optional_lockbox_positionals(
+                sub.get_one::<String>("recipient")
+                    .into_iter()
+                    .chain(sub.get_one::<String>("public-key"))
+                    .cloned()
+                    .collect(),
+                1,
+            )?,
             access,
         ),
         "list" | "ls" => list_access_with_format(

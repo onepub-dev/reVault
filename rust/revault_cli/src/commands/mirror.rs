@@ -720,19 +720,11 @@ fn project_extract(
     access: &Access,
 ) -> CliResult<()> {
     let lb = open_existing(lockbox_path, access)?;
-    let args = matches
-        .get_many::<String>("args")
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>();
+    let source = matches.get_one::<String>("path");
+    let positional_destination = matches.get_one::<String>("destination");
     let policy = super::extraction_limits::policy(matches);
     if let Some(destination) = matches.get_one::<String>("to") {
-        if args.len() > 1 {
-            return Err(cli_error(
-                "mirrors extract --to accepts at most one project path",
-            ));
-        }
-        if let Some(source) = args.first() {
+        if let Some(source) = source {
             extract_project_entry(&lb, project, source, Path::new(destination), &policy)?;
             println!("Extracted {source} to {destination}.");
             return Ok(());
@@ -741,13 +733,11 @@ fn project_extract(
         println!("Extracted mirror '{}' to {}.", project.name, destination);
         return Ok(());
     }
-    if args.len() != 2 {
-        return Err(cli_error(
-            "mirrors extract requires PATH DESTINATION or --to DESTINATION",
-        ));
-    }
-    extract_project_entry(&lb, project, args[0], Path::new(args[1]), &policy)?;
-    println!("Extracted {} to {}.", args[0], args[1]);
+    let source = source.ok_or_else(|| cli_error("mirrors extract requires PATH"))?;
+    let destination = positional_destination
+        .ok_or_else(|| cli_error("mirrors extract requires DESTINATION or --to DESTINATION"))?;
+    extract_project_entry(&lb, project, source, Path::new(destination), &policy)?;
+    println!("Extracted {source} to {destination}.");
     Ok(())
 }
 
@@ -767,6 +757,12 @@ fn extract_project_entry(
             lb.extract_directory_to(&source, destination, policy)?;
         }
         LockboxEntryKind::File => {
+            if destination.is_dir() {
+                return Err(cli_error(format!(
+                    "{} is a directory; specify an output filename for {source}",
+                    destination.display()
+                )));
+            }
             if entry.len > policy.max_file_bytes {
                 return Err(cli_error(format!(
                     "{} is {}, exceeding the per-file extraction limit of {}",
