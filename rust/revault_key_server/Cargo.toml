@@ -1,6 +1,6 @@
 [package]
 name = "revault_key_server"
-version = "0.0.64"
+version = "0.0.65"
 edition = "2021"
 rust-version = "1.95"
 license-file = "LICENSE"
@@ -18,8 +18,8 @@ name = "revault_key_server"
 path = "src/main.rs"
 
 [dependencies]
-revault_vault_api = { version = "0.0.78", path = "../revault_vault_api", features = ["revault_authenticator"] }
-revault_lockbox_api = { version = "0.0.77", path = "../revault_lockbox_api" }
+revault_vault_api = { version = "0.0.79", path = "../revault_vault_api", features = ["revault_authenticator"] }
+revault_lockbox_api = { version = "0.0.78", path = "../revault_lockbox_api" }
 axum = { version = "0.8.9", default-features = false, features = [
     "http1",
     "query",
@@ -64,7 +64,7 @@ lettre = { version = "0.11", default-features = false, features = [
     "rustls-no-provider",
     "webpki-roots",
 ] }
-revault_publish_protocol = { version = "0.0.71", path = "../revault_publish_protocol" }
+revault_publish_protocol = { version = "0.0.72", path = "../revault_publish_protocol" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"

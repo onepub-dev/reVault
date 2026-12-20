@@ -2,6 +2,8 @@ Release cli
 CLI: 0.7.4
 Bindings: 
 
+- Exercise the retired vault init command in the parser error regression
+- [release candidate] Prepare cli release: CLI 0.7.4, bindings
 - Record CLI-only protected recipient discovery and validate current Profile backup syntax
 - [release candidate] Prepare cli release: CLI 0.7.4, bindings
 - Add interactive lbx setup, replace vault init with create and verify, and explain protected sessions
