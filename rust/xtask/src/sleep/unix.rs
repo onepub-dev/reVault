@@ -53,7 +53,7 @@ pub fn run(args: &[String]) -> TaskResult {
         command::output_lossy(&mut process)
     };
 
-    run_lockbox(&["vault", "init"])?;
+    run_lockbox(&["vault", "create"])?;
     let lockbox_path = options.work_dir.join("test.lbox");
     run_lockbox(&["create", &lockbox_path.to_string_lossy()])?;
     run_lockbox(&["open", &lockbox_path.to_string_lossy()])?;

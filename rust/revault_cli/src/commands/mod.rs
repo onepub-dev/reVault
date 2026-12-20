@@ -27,6 +27,7 @@ mod recovery_directory;
 mod recovery_telemetry;
 mod session;
 mod session_protection;
+mod setup;
 #[cfg(any(unix, windows))]
 mod variable_editor;
 mod variables;
@@ -166,7 +167,8 @@ fn run_args(args: Vec<String>) -> CliResult<()> {
         aliases::TargetPolicy::Existing
     };
     let resolved = command_lockbox
-        .map(|path| aliases::resolve_with_policy(&path, policy))
+        .as_deref()
+        .map(|path| aliases::resolve_with_policy(path, policy))
         .transpose()?;
     COMMAND_LOCKBOX_ID.with(|id| *id.borrow_mut() = resolved.as_ref().and_then(|(_, id)| *id));
     if resolved.as_ref().is_some_and(|(_, id)| id.is_some()) {
@@ -176,7 +178,7 @@ fn run_args(args: Vec<String>) -> CliResult<()> {
     // Closing a session and inspecting its capability must remain available
     // when the configured protection service cannot start. These operations
     // neither obtain content keys nor need the generic access material.
-    let control_only = command == "close"
+    let control_only = matches!(command, "close" | "setup")
         || command == "session"
             && matches!(
                 command_matches.subcommand_name(),
@@ -202,7 +204,7 @@ fn run_args(args: Vec<String>) -> CliResult<()> {
         .map(|kind| {
             session_protection::begin(
                 kind,
-                command == "vault" && command_matches.subcommand_name() == Some("init"),
+                command == "vault" && command_matches.subcommand_name() == Some("create"),
             )
         })
         .transpose()?;
@@ -304,12 +306,12 @@ fn run_args(args: Vec<String>) -> CliResult<()> {
         "create" => keys::create_matches(command_matches, &access),
         "doctor" if inspection.is_some() => doctor::inspect(command_matches, &access),
         "doctor" => doctor::run_matches(command_matches, &access),
-        "open" => keys::open_matches(command_matches),
+        "open" => keys::open_matches(command_matches, command_lockbox.as_deref()),
         "close" => keys::close_matches(command_matches),
         "keygen" => keys::keygen_matches(command_matches),
         "open-key" => keys::open_key_matches(command_matches),
         "session" => session::run_matches(command_matches),
-        "completion" => completion::run_matches(command_matches),
+        "setup" => setup::run_matches(command_matches),
         "access" => keys::access_matches(command_matches, &access),
         "vault" => vault::run_matches(command_matches, &access),
         "add" => files::add_matches(

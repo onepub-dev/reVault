@@ -50,7 +50,7 @@ fn noise(len: usize) -> Vec<u8> {
 fn compaction_lifecycle_preserves_bytes_and_reclaims_space_in_every_format_mode() {
     let temp = TestTempDir::new("compact-modes");
     let dir = temp.path();
-    ok(run(dir, false, &["vault", "init"], &[]));
+    ok(run(dir, false, &["vault", "create"], &[]));
     let large = noise(3 * 1024 * 1024);
     fs::write(dir.join("large.bin"), &large).unwrap();
     for encrypted in [false, true] {
@@ -145,7 +145,7 @@ fn compaction_lifecycle_preserves_bytes_and_reclaims_space_in_every_format_mode(
 fn compaction_preserves_secret_records_and_mirror_lifecycle() {
     let temp = TestTempDir::new("compact-records");
     let dir = temp.path();
-    ok(run(dir, false, &["vault", "init"], &[]));
+    ok(run(dir, false, &["vault", "create"], &[]));
     let call = |args: &[&str]| ok(run(dir, true, args, &[]));
     call(&["box.lbox", "create"]);
     call(&["box.lbox", "description", "set", "compaction fixture"]);

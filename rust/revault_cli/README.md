@@ -35,11 +35,16 @@ and exclusively managed lockbox subtrees.
 
 ```bash
 cargo install revault_cli
-lbx vault init
+lbx setup
 ```
 
+Run setup in a private terminal and store the printed recovery material securely.
+Setup offers Vault creation, shell completion and offline skill installation for Codex and Claude Code.
+Use `lbx setup --status` to inspect your configuration or `lbx setup --vault` to create just the Vault if missing.
+Run `lbx setup --skills` after upgrades to refresh unmodified skills.
+
 To provision a server offline, initialise a separate Vault under its service
-account. The unreleased native CLI supports `lbx vault init --machine` for a
+account. Use `lbx vault create --machine` for a
 new hardware-bound service Vault. Keep an independent administrator recipient
 for recovery. Create the service Profile on the server and export its public key.
 
@@ -61,7 +66,7 @@ then follow its CLI quick start and command guide.
 
 This example creates a vault-backed lockbox for a small application. It imports
 files, stores ordinary configuration and a secret as variables, and stores a
-website login as a typed form record. Run `lbx vault init` once before this
+website login as a typed form record. Run `lbx setup --vault` before this
 example; it creates your local vault and default profile.
 
 ```bash
@@ -155,7 +160,7 @@ Simple names such as `dev` resolve a local Lockbox or Vault alias. If both exist
 and identify different Lockboxes, use `a@dev` for the alias, or `./dev` or
 `dev.lbox` for the local file. Paths and names with extensions select files.
 Use `./a@dev` for a host file literally named `a@dev`; `a@dev` always
-selects a Vault alias. A single `lbx completion install` registers completion
+selects a Vault alias. A single `lbx setup --completion` registers completion
 for `lockbox`, `lbx`, `lbxv` and `lbxx` together.
 
 Update or remove the encrypted Lockbox description explicitly:

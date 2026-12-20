@@ -48,7 +48,7 @@ fn independent_creation_choices_persist_through_cli_lifecycle() {
                             let temp = TestTempDir::new("creation-options");
                             let dir = temp.path();
                             if signed {
-                                success(run(dir, false, &["vault", "init"]));
+                                success(run(dir, false, &["vault", "create"]));
                             }
                             let archive = format!("{encrypted}-{signed}-{compressed}.lbox");
                             let encryption = if encrypted {

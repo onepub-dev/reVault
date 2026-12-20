@@ -47,7 +47,7 @@ fn canonical_collections_and_hidden_aliases_share_persisted_state() {
         &common::agent_socket_dir(&fixture.0.path().join("agent")),
         Some(&fixture.0.path().join("vault")),
     );
-    fixture.run(&["vault", "init"]);
+    fixture.run(&["vault", "create"]);
     fixture.run(&["vault", "profiles", "create", "collection-owner"]);
     assert!(fixture
         .text(&["vault", "profile", "list"])

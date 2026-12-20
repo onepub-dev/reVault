@@ -9,7 +9,7 @@ A practical layout is one Lockbox and one Profile per environment. Give the CI r
 On the runner, initialise its own Vault and Profile:
 
 ```bash
-lbx vault init
+lbx vault create
 lbx vault profiles create ci
 lbx vault profiles export ./ci.pub --name ci
 lbx vault profiles fingerprint ci

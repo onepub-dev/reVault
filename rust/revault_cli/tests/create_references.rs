@@ -10,7 +10,7 @@ struct Fixture(tempfile::TempDir);
 impl Fixture {
     fn new() -> Self {
         let fixture = Self(tempfile::tempdir().unwrap());
-        fixture.ok(&["vault", "init"]);
+        fixture.ok(&["vault", "create"]);
         fixture.ok(&["original.lbox", "create"]);
         fixture.ok(&["original.lbox", "open"]);
         fixture.ok(&[

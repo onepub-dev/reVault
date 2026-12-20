@@ -92,7 +92,7 @@ fn success(output: Output) -> Vec<u8> {
 fn explicit_credentials_work_without_desktop_or_bus_and_missing_credentials_fail() {
     let temp = TestTempDir::new("headless");
     let dir = temp.path();
-    success(run(dir, true, &["vault", "init"]));
+    success(run(dir, true, &["vault", "create"]));
     success(run(dir, true, &["headless.lbox", "create"]));
     success(run(dir, true, &["headless.lbox", "open"]));
     let original = b"headless persisted content\0\xff";
@@ -174,7 +174,7 @@ fn requested_suspend_protection_is_not_silently_disabled_without_bus() {
         let dir = temp.path();
         // Public setup uses explicitly disabled OS protection; this test
         // verifies admission and persisted bytes, not actual machine suspend.
-        success(run(dir, true, &["vault", "init"]));
+        success(run(dir, true, &["vault", "create"]));
         success(run(dir, true, &["protected.lbox", "create"]));
         success(run(dir, true, &["protected.lbox", "open"]));
         let content = b"headless capability persisted bytes";

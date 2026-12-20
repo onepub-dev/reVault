@@ -76,19 +76,42 @@ pub(crate) fn capture_completion_shell() {
     let _ = ACTIVE_COMPLETION_SHELL.set(shell);
 }
 
-pub(crate) fn run_matches(matches: &ArgMatches) -> CliResult<()> {
-    let Some((subcommand, submatches)) = matches.subcommand() else {
-        return Err(super::context::cli_error(
-            "completion requires generate, install, or uninstall",
-        ));
-    };
-    match subcommand {
-        "generate" => generate_matches(submatches),
-        "install" => install_matches(submatches),
-        "uninstall" => uninstall_matches(submatches),
-        other => Err(super::context::cli_error(format!(
-            "unknown completion command: {other}"
-        ))),
+pub(super) fn run_matches(matches: &ArgMatches) -> CliResult<()> {
+    if matches.get_flag("status") {
+        if !matches.contains_id("shell") && detect_shell().is_none() {
+            println!("Completion: shell unknown. Specify --completion --shell SHELL.");
+            return Ok(());
+        }
+        let shell = shell_from_matches(matches)?;
+        let installed = if let Some(path) = matches.get_one::<String>("path") {
+            Path::new(path).is_file()
+        } else if shell == CompletionShell::PowerShell {
+            let path = standard_install_path(shell, "lockbox")?;
+            path.try_exists()? && fs::read_to_string(path)?.contains(POWERSHELL_BLOCK_START)
+        } else {
+            COMPLETION_BINARIES
+                .iter()
+                .map(|name| standard_install_path(shell, name))
+                .collect::<CliResult<Vec<_>>>()?
+                .iter()
+                .all(|path| path.is_file())
+        };
+        println!(
+            "Completion ({}): {}",
+            shell.name(),
+            if installed {
+                "installed"
+            } else {
+                "not installed"
+            }
+        );
+        Ok(())
+    } else if matches.get_flag("generate") {
+        generate_matches(matches)
+    } else if matches.get_flag("remove") {
+        uninstall_matches(matches)
+    } else {
+        install_matches(matches)
     }
 }
 
@@ -816,7 +839,7 @@ fn is_command_name(value: &OsStr) -> bool {
                 | "form"
                 | "forms"
                 | "session"
-                | "completion"
+                | "setup"
                 | "doctor"
                 | "vault"
                 | "access"

@@ -691,7 +691,7 @@ pub(crate) fn read_vault_password(prompt: &str) -> CliResult<SecretString> {
 }
 
 pub(crate) fn read_new_vault_password() -> CliResult<SecretString> {
-    read_new_vault_password_with_cancel("vault init")
+    read_new_vault_password_with_cancel("vault create")
 }
 
 fn read_new_vault_password_with_cancel(cancel_action: &str) -> CliResult<SecretString> {
@@ -989,7 +989,7 @@ pub(crate) fn ensure_default_vault_initialized() -> Result<(), Error> {
         return Ok(());
     }
     Err(Error::VaultUnavailable(
-        "local vault is not initialized; run `lockbox vault init` first".to_string(),
+        "local vault is not initialized; run `lockbox vault create` first".to_string(),
     ))
 }
 

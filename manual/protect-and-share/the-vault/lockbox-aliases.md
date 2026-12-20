@@ -36,7 +36,7 @@ registers an alias when an unlocked Vault is available. Otherwise, creation
 succeeds with a warning and leaves Vault initialization to you. Register an
 alias later with `lbx vault lockboxes aliases set NAME PATH`. An explicit
 `--alias` requests Vault access before creating the archive.
-Modes that already require `lbx vault init`, such as password creation, continue
+Modes that already require `lbx vault create`, such as password creation, continue
 to require it. Invalid aliases fail before creation.
 If either an explicit or derived alias already exists, the new Lockbox is still
 created: a warning explains that no alias was created, and the existing mapping
@@ -187,7 +187,7 @@ Both helpers deliberately disclose secret values to their consumer. `lbxx` avoid
 Install completion for all four commands in one step. For Bash:
 
 ```bash
-lbx completion install --shell bash
+lbx setup --completion --shell bash
 ```
 
 Restart the shell. Completion suggests aliases, variable names and `/form/path@field`, including selectors after `NAME=` in `lbxx`. It suggests names only, never stored values, and does not prompt to unlock a Vault or Lockbox.

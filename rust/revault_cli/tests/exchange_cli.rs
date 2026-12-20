@@ -18,7 +18,7 @@ impl User {
             vault: root.join(format!("{name}v")),
             agent: root.join(format!("{name}a")),
         };
-        user.ok(&["vault", "init"]);
+        user.ok(&["vault", "create"]);
         user.ok(&["vault", "profile", "email", "default", email]);
         user
     }

@@ -12,14 +12,14 @@ Production operation requires a separate commercial licence.
 
 An administrator manages the configuration from a workstation using a FIDO2 Profile. The Linux service opens the same Lockbox automatically after a restart. Each has its own access slot. Neither needs the other machine's private key.
 
-Use a build of both tools that includes `variables generate` and `vault init --machine --system`. Check `lbx vault init --help` on the server before starting. The example assumes an existing workstation Vault and an Ubuntu 24.04 system service with TPM 2.0 or a vTPM. The key server terminates HTTPS directly on its own IPv6 address. Another web server can keep using ports 80 and 443 on a different address.
+Use a build of both tools that includes `variables generate` and `vault create --machine --system`. Check `lbx vault create --help` on the server before starting. The example assumes an existing workstation Vault and an Ubuntu 24.04 system service with TPM 2.0 or a vTPM. The key server terminates HTTPS directly on its own IPv6 address. Another web server can keep using ports 80 and 443 on a different address.
 
 ### Provision the server
 
 Use a trusted, system-installed `lbx` on the server. Check that `lbx vault profiles default keys export --help` lists `--system`. Run the first command only when provisioning a fresh Vault. If the system Vault already exists, export its existing key.
 
 ```bash
-sudo lbx vault init --machine --system
+sudo lbx vault create --machine --system
 sudo lbx vault profiles default keys export /etc/revault/server.pub --system
 ```
 

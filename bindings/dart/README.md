@@ -142,7 +142,7 @@ Lockbox for that profile:
 
 ```console
 cargo install revault_cli
-lbx vault init
+lbx vault create
 lbx team-secrets.lbox create \
   --description 'Team deployment credentials'
 ```

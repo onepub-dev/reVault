@@ -60,7 +60,7 @@ pub(crate) fn run_matches(matches: &ArgMatches, access: &Access) -> CliResult<()
         .subcommand()
         .ok_or_else(|| Error::InvalidInput("missing vault command".to_string()))?;
     match command {
-        "init" if sub.get_flag("machine") => {
+        "create" if sub.get_flag("machine") => {
             let vault = super::machine::create(sub.get_flag("system"))?;
             ensure_default_private_key(&vault)?;
             vault.seed_default_form_definitions()?;
@@ -71,22 +71,29 @@ pub(crate) fn run_matches(matches: &ArgMatches, access: &Access) -> CliResult<()
             );
             Ok(())
         }
-        "init" if super::machine::configured()? => {
-            if sub.get_flag("overwrite") {
-                return Err(cli_error(
-                    "cannot overwrite a machine Vault. Provision a fresh service directory",
-                ));
-            }
-            if sub.get_flag("verify") {
-                drop(default_vault()?);
-            }
+        "create" if super::machine::configured()? => Err(cli_error(
+            "cannot overwrite a machine Vault. Provision a fresh service directory",
+        )),
+        "verify" if super::machine::configured()? => {
+            drop(default_vault()?);
             println!("Machine Vault: {}", default_vault_path()?.display());
             Ok(())
         }
         "passphrase" | "restore" if super::machine::configured()? => Err(cli_error(
             "this Vault is machine-bound. Provision a replacement in a new Vault directory",
         )),
-        "init" => init_options(sub.get_flag("overwrite"), sub.get_flag("verify")),
+        "create" => create_vault(sub.get_flag("overwrite")),
+        "verify" => {
+            super::context::ensure_default_vault_initialized()?;
+            let password = read_vault_password("Vault passphrase: ")?;
+            open_default_vault_with_password(&password)?;
+            remember_default_vault_password_with_warning(
+                &password,
+                "the vault opened successfully",
+            );
+            println!("Vault opened successfully.");
+            Ok(())
+        }
         "backup" => backup_options(required_value(sub, "output"), sub.get_flag("overwrite")),
         "restore" => restore_options(required_value(sub, "backup"), sub.get_flag("overwrite")),
         "passphrase" => change_passphrase(&[]),
@@ -404,7 +411,7 @@ fn change_passphrase(args: &[String]) -> CliResult<()> {
     let path = default_vault_path()?;
     if !path.exists() {
         return Err(Error::VaultUnavailable(
-            "local vault is not initialized; run `lockbox vault init` first".to_string(),
+            "local vault is not initialized; run `lockbox vault create` first".to_string(),
         )
         .into());
     }
@@ -521,61 +528,43 @@ fn form_definitions_with_format(format: OutputFormat) -> CliResult<()> {
     Ok(())
 }
 
-fn init_options(overwrite: bool, verify: bool) -> CliResult<()> {
-    if overwrite && verify {
-        return Err(Error::InvalidInput(
-            "--overwrite and --verify cannot be used together".to_string(),
-        )
-        .into());
-    }
-
+pub(super) fn create_vault(overwrite: bool) -> CliResult<()> {
     let path = default_vault_path()?;
-    let existed = path.exists();
-    if existed {
-        let _ = forget_platform_vault_password();
+    if path.try_exists()? {
+        if !overwrite {
+            return Err(cli_error(format!(
+                "Local vault already exists at {}. Use `lockbox vault verify` to check access.",
+                path.display()
+            )));
+        }
         println!("Local vault already exists.");
         println!("Path: {}", path.display());
-        if overwrite {
-            println!(
-                "WARNING: replacing it will remove profiles, contacts and \
+        println!(
+            "WARNING: replacing it will remove profiles, contacts and \
 key-directory backups stored in this vault."
+        );
+        let password = read_new_vault_password()?;
+        let vault = VaultDirectory::replace_default(&password)?;
+        let generated = ensure_default_private_key(&vault)?;
+        let default_forms = vault.seed_default_form_definitions()?;
+        set_auto_open_scope(AutoOpenScope::Lockboxes)?;
+        remember_default_vault_password_with_warning(
+            &password,
+            "the vault was replaced successfully",
+        );
+        println!("Vault replaced successfully.");
+        if generated {
+            println!(
+                "Created default profile: {}",
+                VaultDirectory::DEFAULT_KEY_NAME
             );
-            let password = read_new_vault_password()?;
-            let vault = VaultDirectory::replace_default(&password)?;
-            let generated = ensure_default_private_key(&vault)?;
-            let default_forms = vault.seed_default_form_definitions()?;
-            set_auto_open_scope(AutoOpenScope::Lockboxes)?;
-            remember_default_vault_password_with_warning(
-                &password,
-                "the vault was replaced successfully",
-            );
-            println!("Vault replaced successfully.");
-            if generated {
-                println!(
-                    "Created default profile: {}",
-                    VaultDirectory::DEFAULT_KEY_NAME
-                );
-            }
-            if default_forms > 0 {
-                println!("Default forms: {default_forms}");
-            }
-            if generated {
-                print_default_profile_backup(&vault)?;
-            }
-            return Ok(());
         }
-        if verify {
-            let password = read_vault_password("Vault passphrase: ")?;
-            open_default_vault_with_password(&password)?;
-            remember_default_vault_password_with_warning(
-                &password,
-                "the vault opened successfully",
-            );
-            println!("Vault opened successfully.");
-            return Ok(());
+        if default_forms > 0 {
+            println!("Default forms: {default_forms}");
         }
-        println!("No changes made. Use `lockbox vault init --verify` to validate it.");
-        println!("Use `lockbox vault init --overwrite` only when replacing the vault.");
+        if generated {
+            print_default_profile_backup(&vault)?;
+        }
         return Ok(());
     } else {
         println!("Create the local reVault vault.");
@@ -586,7 +575,7 @@ key-directory backups stored in this vault."
         println!();
     }
     let password = read_new_vault_password()?;
-    let vault = VaultDirectory::open_or_create_default(&password)?;
+    let vault = VaultDirectory::create_file(&path, &password)?;
     let generated = ensure_default_private_key(&vault)?;
     let default_forms = vault.seed_default_form_definitions()?;
     set_auto_open_scope(AutoOpenScope::Lockboxes)?;

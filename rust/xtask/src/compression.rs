@@ -356,7 +356,7 @@ fn lockbox_environment(out: &Path) -> Vec<(String, String)> {
 
 fn initialize_benchmark_vault(lockbox: &Path, environment: &[(String, String)]) -> TaskResult {
     let mut command = Command::new(lockbox);
-    command.args(["vault", "init"]);
+    command.args(["vault", "create"]);
     apply_environment(&mut command, environment);
     command::run(&mut command)
 }

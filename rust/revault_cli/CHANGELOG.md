@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.4
+
+- Run `lbx setup` for initial Vault creation, shell completion and offline agent skills.
+- Replace `vault init` with `vault create` and `vault init --verify` with `vault verify`.
+  Use `setup --vault` in scripts that may run more than once.
+- Replace `completion install`, `completion generate` and `completion uninstall`
+  with `setup --completion` and its `--generate` and `--remove` options.
+- Explain per-command approval when a protected Profile cannot open a reusable session.
+
 ## 0.6.1
 
 - Use `revaultkeyshare0.onepub.dev` for the default primary key-sharing server.

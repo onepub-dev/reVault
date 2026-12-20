@@ -171,9 +171,9 @@ The user-facing session controls live under `lbx session` and each Lockbox:
 
 ## Shell completion
 
-`lockbox completion generate --shell <bash|zsh|fish|powershell|elvish>` writes
-the clap dynamic-completion registration script to stdout. `completion install`
-and `completion uninstall` use per-user standard completion directories; pass
+`lockbox setup --completion --generate --shell <bash|zsh|fish|powershell|elvish>` writes
+the clap dynamic-completion registration script to stdout. `setup --completion`
+and `setup --completion --remove` use per-user standard completion directories; pass
 `--path` for an explicit location. PowerShell has no equivalent auto-loaded
 completion directory, so install adds a marked, idempotent block to the user's
 PowerShell profile and uninstall removes only that managed block.

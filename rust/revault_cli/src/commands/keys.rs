@@ -480,11 +480,11 @@ fn set_initial_description(lockbox: &mut Lockbox, description: Option<&str>) -> 
     Ok(())
 }
 
-pub(crate) fn open_matches(matches: &ArgMatches) -> CliResult<()> {
-    open_options(OpenOptions::from_matches(matches)?)
+pub(crate) fn open_matches(matches: &ArgMatches, target: Option<&str>) -> CliResult<()> {
+    open_options(OpenOptions::from_matches(matches)?, target)
 }
 
-fn open_options(options: OpenOptions) -> CliResult<()> {
+fn open_options(options: OpenOptions, target: Option<&str>) -> CliResult<()> {
     ensure_lockbox_path_accessible(&options.lockbox_path)?;
     // Probe for credential-free opening, but defer inspection failures until
     // after credential selection so the vault-init diagnostic retains priority.
@@ -534,6 +534,39 @@ fn open_options(options: OpenOptions) -> CliResult<()> {
             return Ok(());
         }
         if !has_password_slot {
+            let slots: Vec<_> = inspection
+                .key_slots
+                .iter()
+                .filter(|slot| slot.protection == LockboxKeySlotProtection::Contact)
+                .map(|slot| slot.id)
+                .collect();
+            let profiles = vault.protected_recipients(inspection.lockbox_id, &slots)?;
+            if let Some(profile) = profiles.first() {
+                let target = match target {
+                    None => String::new(),
+                    Some(s)
+                        if s.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"./_@-".contains(&b)) =>
+                    {
+                        format!(" {s}")
+                    }
+                    Some(_) => " LOCKBOX".to_string(),
+                };
+                let select = if slots.len() > 1 {
+                    format!(" --profile {profile}")
+                } else {
+                    String::new()
+                };
+                return Err(super::context::cli_diagnostic(
+                    super::error_output::ExitCode::General,
+                    format!(
+                        "The protected Profile '{profile}' cannot open a reusable session. \
+                         Protected Profiles require authentication for each command."
+                    ),
+                    Vec::new(),
+                    format!("Run the command directly, for example `lbx{target} list{select}`."),
+                ));
+            }
             return Err(cli_error(format!(
                 "none of the local vault profiles can open {}; the lockbox has no password access",
                 options.lockbox_path

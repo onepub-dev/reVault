@@ -375,7 +375,7 @@ Recovery scans fixed-size encrypted pages and encrypted metadata. It should iden
 Initialize the local vault lockbox:
 
 ```bash
-lockbox vault init
+lockbox vault create
 ```
 
 This creates `local-vault.lbox` in the platform-specific Vault directory and prompts for the Vault passphrase. For automation, `LOCKBOX_VAULT_PASSWORD` can supply that passphrase.
@@ -446,7 +446,7 @@ lockbox vault remove-trusted bob
 The default vault location is platform-specific and can be overridden:
 
 ```bash
-LOCKBOX_VAULT_DIR=/secure/local/vault lockbox vault init
+LOCKBOX_VAULT_DIR=/secure/local/vault lockbox vault create
 ```
 
 Create a lockbox for one of your vault keys:

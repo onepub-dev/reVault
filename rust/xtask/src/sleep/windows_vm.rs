@@ -84,7 +84,7 @@ pub fn run(args: &[String]) -> TaskResult {
             .env("LOCKBOX_VAULT_DIR", &vault_dir);
         command::output_lossy(&mut process)
     };
-    invoke(&["vault", "init"])?;
+    invoke(&["vault", "create"])?;
     let lockbox_path = work_dir.join("test.lbox");
     invoke(&["create", &lockbox_path.to_string_lossy()])?;
     invoke(&["open", &lockbox_path.to_string_lossy()])?;

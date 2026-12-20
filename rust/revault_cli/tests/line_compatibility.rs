@@ -107,7 +107,10 @@ fn published_baseline_matches_the_declared_compatibility_role() {
                 );
             }
         }
-        success(origin, &["vault", "init"]);
+        success(
+            origin,
+            &["vault", if origin == baseline { "init" } else { "create" }],
+        );
         success(origin, &["vault", "profile", "create", "origin-profile"]);
         success(
             origin,

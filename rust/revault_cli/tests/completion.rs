@@ -63,11 +63,14 @@ fn default_completion_paths(shell: &str, home: &Path) -> Vec<PathBuf> {
 
 fn completion_command(subcommand: &str, shell: &str, path: Option<&Path>) -> Vec<String> {
     let mut args = vec![
-        "completion".to_string(),
-        subcommand.to_string(),
+        "setup".to_string(),
+        "--completion".to_string(),
         "--shell".to_string(),
         shell.to_string(),
     ];
+    if subcommand == "uninstall" {
+        args.push("--remove".into());
+    }
     if let Some(path) = path {
         args.push("--path".to_string());
         args.push(path.to_string_lossy().into_owned());
@@ -228,8 +231,9 @@ fn completion_generate_and_explicit_path_cover_all_commands_for_every_shell() {
             .join("generated")
             .join(format!("{shell}.script"));
         let generate_args = vec![
-            "completion".to_string(),
-            "generate".to_string(),
+            "setup".to_string(),
+            "--completion".to_string(),
+            "--generate".to_string(),
             "--shell".to_string(),
             shell.to_string(),
             "--output".to_string(),
@@ -331,8 +335,9 @@ fn completion_generation_supports_shell_override_and_install_uninstall() {
     let generated = run(
         bin,
         &[
-            "completion",
-            "generate",
+            "setup",
+            "--completion",
+            "--generate",
             "--shell",
             "bash",
             "--output",
@@ -349,8 +354,8 @@ fn completion_generation_supports_shell_override_and_install_uninstall() {
     let output = run(
         bin,
         &[
-            "completion",
-            "install",
+            "setup",
+            "--completion",
             "--shell",
             "fish",
             "--path",
@@ -364,8 +369,9 @@ fn completion_generation_supports_shell_override_and_install_uninstall() {
     let output = run(
         bin,
         &[
-            "completion",
-            "uninstall",
+            "setup",
+            "--completion",
+            "--remove",
             "--shell",
             "fish",
             "--path",
@@ -538,7 +544,7 @@ fn dynamic_completion_reads_vault_names_without_exposing_signing_material() {
     let password = "completion-test-vault-password";
 
     let init = Command::new(bin)
-        .args(["vault", "init"])
+        .args(["vault", "create"])
         .env("LOCKBOX_VAULT_DIR", &vault_dir)
         .env("LOCKBOX_VAULT_PASSWORD", password)
         .env("LOCKBOX_SESSION_AGENT_DIR", &agent_dir)
@@ -637,7 +643,10 @@ fn dynamic_completion_reads_vault_names_without_exposing_signing_material() {
         ),
         (&["example.lbox", "access", "refresh", "al"], "alice"),
         (&["example.lbox", "open-key", "al"], "alice"),
-        (&["completion", "generate", "--shell", "fi"], "fish"),
+        (
+            &["setup", "--completion", "--generate", "--shell", "fi"],
+            "fish",
+        ),
     ] {
         let values = complete(words);
         if !values.contains(expected) {
@@ -693,4 +702,52 @@ fn dynamic_completion_reads_vault_names_without_exposing_signing_material() {
         !String::from_utf8_lossy(completion_log).contains("owner-signing:"),
         "completion must not request an owner-signing key from the agent"
     );
+}
+
+#[test]
+fn setup_installs_and_preserves_custom_skills_without_a_vault() {
+    let temp = TestTempDir::new("setup-skills");
+    let home = temp.path();
+    let vault = home.join("vault");
+    let invoke = |args: &[&str]| {
+        let args = args.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        run_in_home(env!("CARGO_BIN_EXE_lbx"), &args, &vault, home)
+    };
+    for args in [
+        &["vault", "init"][..],
+        &["completion", "install"],
+        &["setup", "--remove"],
+        &["setup", "--vault", "--remove"],
+    ] {
+        assert!(!invoke(args).status.success(), "{args:?}");
+    }
+    let install = ["setup", "--skills", "--agent", "codex"];
+    let file = home.join(".codex/skills/revault/SKILL.md");
+    let other = home.join(".claude/skills/revault/SKILL.md");
+    fs::create_dir(home.join(".claude")).unwrap();
+    assert!(invoke(&["setup", "--status"]).status.success());
+    assert!(!other.exists());
+    for _ in 0..2 {
+        assert!(invoke(&install).status.success());
+        assert_eq!(
+            fs::read(&file).unwrap(),
+            include_bytes!("../skills/revault/SKILL.md")
+        );
+        assert!(!other.exists());
+    }
+    let status = invoke(&["setup", "--skills", "--status"]);
+    assert!(String::from_utf8_lossy(&status.stdout).contains("codex skill: current"));
+    // Editing an installed skill is a user action outside the CLI.
+    fs::write(&file, "custom instructions").unwrap();
+    assert!(invoke(&["setup", "--skills"]).status.success());
+    assert_eq!(
+        fs::read(&other).unwrap(),
+        include_bytes!("../skills/revault/SKILL.md")
+    );
+    for _ in 0..2 {
+        assert!(invoke(&["setup", "--skills", "--remove"]).status.success());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "custom instructions");
+        assert!(!other.exists());
+    }
+    assert!(!vault.join("local-vault.lbox").exists());
 }

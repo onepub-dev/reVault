@@ -87,8 +87,8 @@ fn hardware_cli_lifecycle() {
         assert_eq!(out.status.success(), success, "{args:?}: {out:?}");
         String::from_utf8(out.stdout).unwrap()
     };
-    invoke(true, &["vault", "init", "--machine", "--system"], true);
-    invoke(true, &["vault", "init", "--machine", "--system"], false);
+    invoke(true, &["vault", "create", "--machine", "--system"], true);
+    invoke(true, &["vault", "create", "--machine", "--system"], false);
     invoke(true, &["session", "auto-open", "disable", "--yes"], true);
     for file in ["one.pub", "two.pub"] {
         invoke(
@@ -102,7 +102,7 @@ fn hardware_cli_lifecycle() {
     let first = std::fs::read(root.join("one.pub")).unwrap();
     assert!(!first.is_empty());
     assert_eq!(first, std::fs::read(root.join("two.pub")).unwrap());
-    invoke(false, &["vault", "init"], true);
+    invoke(false, &["vault", "create"], true);
     invoke(false, &["session", "auto-open", "disable", "--yes"], true);
     let profile = |tail: &str, ok| {
         let mut args = vec!["vault", "profiles"];

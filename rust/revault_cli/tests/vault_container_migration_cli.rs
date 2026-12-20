@@ -205,7 +205,7 @@ fn current_vault_structure_in_old_container_preserves_metadata_and_rotates_keys(
     let root = temp.path();
     let archive = root.join("personal.lbox");
     let archive_path = archive.to_str().unwrap();
-    success(root, &["vault", "init"]);
+    success(root, &["vault", "create"]);
     success(root, &[archive_path, "create"]);
     let payload = root.join("payload.txt");
     std::fs::write(&payload, b"preserved alias target bytes\0\xff").unwrap();

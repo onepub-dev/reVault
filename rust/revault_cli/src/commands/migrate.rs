@@ -608,7 +608,7 @@ fn migrate_archive(
     let vault_root = default_vault_dir()?;
     if !vault_root.join("local-vault.lbox").exists() {
         return Err(cli_error(
-            "lockbox migration requires a current vault; run `lockbox vault init` first",
+            "lockbox migration requires a current vault; run `lockbox vault create` first",
         ));
     }
     let vault_password = vault_password_without_open()?;

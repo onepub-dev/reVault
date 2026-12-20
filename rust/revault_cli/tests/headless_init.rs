@@ -80,7 +80,7 @@ fn success(output: Output) -> Output {
 }
 
 fn verify_persistence(dir: &Path) {
-    success(run(dir, &["vault", "init", "--verify"]));
+    success(run(dir, &["vault", "verify"]));
     success(run(dir, &["persisted.lbox", "create"]));
     success(run(dir, &["persisted.lbox", "open"]));
     let content = b"headless init persisted bytes\0\xff";
@@ -111,7 +111,7 @@ fn noninteractive_defaults_refuse_without_creating_a_vault_or_changing_policy() 
         status.contains("terminate-on-suspend: configured=true, next-start=true"),
         "{status}"
     );
-    let output = run(dir, &["vault", "init"]);
+    let output = run(dir, &["vault", "create"]);
     assert!(!output.status.success(), "{}", text(&output));
     assert!(
         text(&output).contains("requested sleep inhibition unavailable"),
@@ -157,7 +157,7 @@ fn persisted_controls_are_independent_and_explicit_in_automation() {
         "{status}"
     );
     // Sleep opt-out cannot silently waive the separate suspend requirement.
-    let refused = run(dir, &["vault", "init"]);
+    let refused = run(dir, &["vault", "create"]);
     assert!(!refused.status.success());
     assert!(
         text(&refused).contains("requested suspend protection is unavailable"),
@@ -175,7 +175,7 @@ fn persisted_controls_are_independent_and_explicit_in_automation() {
             "--yes",
         ],
     ));
-    success(run(dir, &["vault", "init"]));
+    success(run(dir, &["vault", "create"]));
     verify_persistence(dir);
     let config = fs::read_to_string(dir.join("config.toml")).unwrap();
     assert!(config.contains("# preserved"));
@@ -207,7 +207,7 @@ fn interactive_init_decline_and_default_no_preserve_configuration() {
         // Explicit independent choice: this host has no suspend watcher.
         let initial = "agent.terminate_on_suspend = false\n# retain me\n";
         fs::write(dir.join("config.toml"), initial).unwrap();
-        let noninteractive = run(dir, &["vault", "init"]);
+        let noninteractive = run(dir, &["vault", "create"]);
         assert!(!noninteractive.status.success());
         assert!(
             text(&noninteractive).contains("Interactive confirmation is unavailable"),
@@ -218,7 +218,7 @@ fn interactive_init_decline_and_default_no_preserve_configuration() {
             fs::read_to_string(dir.join("config.toml")).unwrap(),
             initial
         );
-        let output = command(dir, &["vault", "init"], true)
+        let output = command(dir, &["vault", "create"], true)
             .test_output_with_input(answer)
             .unwrap();
         assert!(!output.status.success(), "{}", text(&output));
@@ -245,7 +245,7 @@ fn accepting_sleep_choice_does_not_waive_enabled_termination_protection() {
         "agent.terminate_on_suspend = true\n",
     )
     .unwrap();
-    let output = command(dir, &["vault", "init"], true)
+    let output = command(dir, &["vault", "create"], true)
         .test_output_with_input(b"y\n")
         .unwrap();
     assert!(!output.status.success(), "{}", text(&output));
@@ -277,7 +277,7 @@ fn interactive_init_acceptance_remembers_only_sleep_choice_and_reopens_content()
     )
     .unwrap();
     let output = success(
-        command(dir, &["vault", "init"], true)
+        command(dir, &["vault", "create"], true)
             .test_output_with_input(b"y\n")
             .unwrap(),
     );

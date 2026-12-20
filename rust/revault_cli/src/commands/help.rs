@@ -112,8 +112,8 @@ pub(crate) fn command(verbose: bool) -> Command {
                 .override_usage("lockbox [LOCKBOX] create [OPTIONS]")
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lockbox vault init\n  lockbox secrets.lbox create\n  lockbox ./project-secrets.lbox create --alias project\n  lockbox a@project list\n  lockbox secrets.lbox create --password\n  lockbox secrets.lbox create --for alice",
-                    "Context:\n  Use create when starting a new encrypted archive. Omit LOCKBOX to use the session default path, including a previously deleted file. Existing targets are always refused. With --profile, the selected Profile owns and opens the new archive. Otherwise, without --for, encrypted creation uses the profile literally named `default`, unless --password or a raw content key is supplied. `lockbox vault init` creates this profile; there is no configurable default-profile setting. --encryption none does not use a decryption profile. Use --password when you need a password-protected lockbox. An alias is registered in an available Vault after creation, using the filename without its final extension unless --alias is supplied. Standalone unsigned creation succeeds with a warning if no unlocked Vault is available; explicit --alias requires Vault access. For filenames containing dots or other invalid alias characters, supply a valid --alias. If the alias already exists, creation succeeds with a warning and preserves the existing mapping.",
+                    "Examples:\n  lockbox vault create\n  lockbox secrets.lbox create\n  lockbox ./project-secrets.lbox create --alias project\n  lockbox a@project list\n  lockbox secrets.lbox create --password\n  lockbox secrets.lbox create --for alice",
+                    "Context:\n  Use create when starting a new encrypted archive. Omit LOCKBOX to use the session default path, including a previously deleted file. Existing targets are always refused. With --profile, the selected Profile owns and opens the new archive. Otherwise, without --for, encrypted creation uses the profile literally named `default`, unless --password or a raw content key is supplied. `lockbox vault create` creates this profile; there is no configurable default-profile setting. --encryption none does not use a decryption profile. Use --password when you need a password-protected lockbox. An alias is registered in an available Vault after creation, using the filename without its final extension unless --alias is supplied. Standalone unsigned creation succeeds with a warning if no unlocked Vault is available; explicit --alias requires Vault access. For filenames containing dots or other invalid alias characters, supply a valid --alias. If the alias already exists, creation succeeds with a warning and preserves the existing mapping.",
                 ))
                 .arg(
                     Arg::new("password")
@@ -374,7 +374,7 @@ pub(crate) fn command(verbose: bool) -> Command {
             description_command(verbose).visible_alias("desc"),
             form_command(verbose),
             session_command(verbose),
-            completion_command(),
+            setup_command(),
             access_command(verbose),
             archive_command("doctor", "Diagnose and maintain vaults and lockboxes.")
                 .after_help(verbose_help(
@@ -454,8 +454,8 @@ Data
 Session
   session         Manage the default Lockbox and keys cached by the Session Agent.
 
-Completion
-  completion      Generate or install dynamic shell completion.
+Setup
+  setup           Configure the local Vault, shell completion and AI agent skills.
 
 Sharing
   access          Grant or revoke who can open a lockbox.
@@ -1791,33 +1791,20 @@ fn vault_command(verbose: bool) -> Command {
         .subcommand_required(true)
         .arg_required_else_help(true)
         .subcommand(
-            Command::new("init")
-                .about("Create or open the local vault.")
+            Command::new("create")
+                .about("Create the local Vault and its default Profile.")
                 .arg(Arg::new("system").long("system").requires("machine").action(ArgAction::SetTrue)
-                    .help("Provision a Linux host + TPM2 service Vault as root in /etc/revault/vault (override with LOCKBOX_VAULT_DIR)"))
+                    .help("Provision a Linux host + TPM2 service Vault as root in /etc/revault/vault (override with LOCKBOX_VAULT_DIR)."))
                 .arg(Arg::new("machine").long("machine").action(ArgAction::SetTrue)
-                    .conflicts_with_all(["overwrite","verify"])
-                    .help("Create a new hardware-bound Vault for the current OS account. No portable recovery password."))
-                .after_help(verbose_help(
-                    verbose,
-                    "For an existing Vault, init reports its path. Use --verify to check access. Replacing a passphrase Vault with --overwrite discards its local records.",
-                    "Context:\n  The Vault stores Profiles, Contacts, and access-directory backups. A new Vault also gets a default Profile. Choose a passphrase of at least 15 characters or use --machine under the service account. For a machine Vault, keep an independent recovery recipient on each Lockbox.",
-                ))
-                .arg(
-                    Arg::new("verify")
-                        .long("verify")
-                        .conflicts_with("overwrite")
-                        .action(ArgAction::SetTrue)
-                        .help("Check that the existing Vault opens with its passphrase or the current account’s machine credential."),
-                )
-                .arg(
-                    Arg::new("overwrite")
-                        .long("overwrite")
-                        .conflicts_with("verify")
-                        .action(ArgAction::SetTrue)
-                        .help("Replace a passphrase Vault. Machine Vaults cannot be overwritten."),
-                ),
+                    .conflicts_with("overwrite")
+                    .help("Bind a new Vault to this OS account and machine. No portable recovery password."))
+                .arg(Arg::new("overwrite").long("overwrite").action(ArgAction::SetTrue)
+                    .help("Replace an existing passphrase Vault and discard its local records."))
+                .after_help(verbose_help(verbose,
+                    "Use lbx vault verify to check an existing Vault. Keep an independent recovery recipient for machine-bound Lockboxes.",
+                    "Context:\n  The Vault stores Profiles, Contacts, and access-directory backups. A new Vault also gets a default Profile. Choose a passphrase of at least 15 characters or use --machine under the service account.")),
         )
+        .subcommand(Command::new("verify").about("Check access to the existing Vault with its passphrase or machine credential."))
         .subcommand(
             Command::new("backup")
                 .about("Create an encrypted backup archive of the local vault.")
@@ -2495,45 +2482,20 @@ fn dynamic_completion_arg(arg: Arg, name: &str) -> Arg {
     }
 }
 
-pub(crate) fn completion_command() -> Command {
-    Command::new("completion")
-        .about("Generate, install, or remove dynamic shell completion.")
-        .disable_help_subcommand(true)
-        .subcommand_required(true)
-        .arg_required_else_help(true)
-        .subcommands([
-            Command::new("generate")
-                .about("Write completion for lockbox, lbx, lbxv and lbxx to stdout or a file.")
-                .arg(completion_shell_arg())
-                .arg(
-                    Arg::new("output")
-                        .long("output")
-                        .short('o')
-                        .value_name("FILE")
-                        .value_hint(ValueHint::AnyPath)
-                        .help("Write the script to this file."),
-                ),
-            Command::new("install")
-                .about("Install completion for lockbox, lbx, lbxv and lbxx together.")
-                .arg(completion_shell_arg())
-                .arg(
-                    Arg::new("path")
-                        .long("path")
-                        .value_name("FILE")
-                        .value_hint(ValueHint::AnyPath)
-                        .help("Write all four registrations to this file instead of standard per-user paths."),
-                ),
-            Command::new("uninstall")
-                .about("Remove installed completion for lockbox, lbx, lbxv and lbxx together.")
-                .arg(completion_shell_arg())
-                .arg(
-                    Arg::new("path")
-                        .long("path")
-                        .value_name("FILE")
-                        .value_hint(ValueHint::AnyPath)
-                        .help("Override the standard per-user installation path."),
-                ),
-        ])
+fn setup_command() -> Command {
+    Command::new("setup")
+        .about("Set up the local Vault, shell completion and AI agent skills.")
+        .after_help("Run without options for interactive setup. Select components explicitly for scripts. Existing Vaults and customised skills are preserved.")
+        .arg(Arg::new("vault").long("vault").action(ArgAction::SetTrue).help("Create the local Vault if missing."))
+        .arg(Arg::new("completion").long("completion").action(ArgAction::SetTrue).help("Install completion for lockbox, lbx, lbxv and lbxx."))
+        .arg(completion_shell_arg().requires("completion"))
+        .arg(Arg::new("path").long("path").requires("completion").value_hint(ValueHint::AnyPath).help("Use one combined completion file."))
+        .arg(Arg::new("generate").long("generate").requires("completion").conflicts_with_all(["vault","skills","path","status","remove"]).action(ArgAction::SetTrue).help("Print completion or write it to --output."))
+        .arg(Arg::new("output").long("output").short('o').requires("generate").value_name("FILE").value_hint(ValueHint::AnyPath).help("Write generated completion to this file."))
+        .arg(Arg::new("skills").long("skills").action(ArgAction::SetTrue).help("Install the bundled reVault skill for detected agents."))
+        .arg(Arg::new("agent").long("agent").requires("skills").value_parser(["codex","claude-code"]).help("Select one agent."))
+        .arg(Arg::new("remove").long("remove").conflicts_with_all(["vault","status"]).action(ArgAction::SetTrue).help("Remove the selected completion or skills."))
+        .arg(Arg::new("status").long("status").action(ArgAction::SetTrue).help("Inspect setup without making changes."))
 }
 
 fn migration_command(verbose: bool) -> Command {

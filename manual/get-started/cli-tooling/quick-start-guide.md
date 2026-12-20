@@ -33,11 +33,26 @@ before accessing secrets. Requested protection fails if the host cannot provide 
 
 ## Initialise and back up your Vault
 
-Initialise your Vault once:
+Run setup in a private terminal. Choose to create your Vault and save the recovery material it prints. You can also install shell completion and the bundled reVault skill for Codex or Claude Code.
 
 ```bash
-lbx vault init
+lbx setup
 ```
+
+Run `lbx setup --status` to inspect your configuration. Repeating setup leaves an existing Vault intact. To create only the Vault if it is missing, run `lbx setup --vault`.
+
+### AI agent skills
+
+Setup detects the current user's `.codex` and `.claude` directories. To install for one agent explicitly, use one of these commands.
+
+```bash
+lbx setup --skills --agent codex
+lbx setup --skills --agent claude-code
+```
+
+The CLI installs the bundled skill under the agent's `skills/revault` directory without downloading anything. Repeat the command after upgrading reVault. Use `lbx setup --skills --remove` to remove managed copies. Setup preserves edited and unmanaged skills.
+
+### Back up the Vault
 
 Choose a strong Vault passphrase and store it somewhere safe. Then create an encrypted backup:
 

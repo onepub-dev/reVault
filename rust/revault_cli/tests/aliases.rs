@@ -306,8 +306,8 @@ fn installed_bash_completion_completes_bare_aliases() {
     f.ok(&["vault", "lockbox", "alias", "set", "garden", "./dev.lbox"]);
     let script = f.root.path().join("completion.bash");
     f.ok(&[
-        "completion",
-        "install",
+        "setup",
+        "--completion",
         "--shell",
         "bash",
         "--path",
@@ -378,7 +378,7 @@ impl Fixture {
             root: tempfile::tempdir().unwrap(),
             raw_key,
         };
-        fixture.ok(&["vault", "init"]);
+        fixture.ok(&["vault", "create"]);
         fixture.ok(&["dev.lbox", "create"]);
         if !raw_key {
             fixture.ok(&["dev.lbox", "open"]);
@@ -1356,7 +1356,7 @@ fn format_four_reader_refuses_unicode_format_five_vault_without_mutation() {
         "lockbox 0.5.0"
     );
     for args in [
-        vec!["vault", "init"],
+        vec!["vault", "create"],
         vec!["vault", "lockbox", "alias", "list"],
     ] {
         let output = control.run(&baseline, &args);
@@ -1480,7 +1480,10 @@ fn completion_exposes_names_only_and_retains_assignment_destination() {
         assert!(!text.contains("alice"));
     }
     for binary in [LBX, env!("CARGO_BIN_EXE_lbx")] {
-        let output = f.run(binary, &["completion", "generate", "--shell", "bash"]);
+        let output = f.run(
+            binary,
+            &["setup", "--completion", "--generate", "--shell", "bash"],
+        );
         assert!(output.status.success(), "{output:?}");
         assert!(String::from_utf8_lossy(&output.stdout).contains("_clap_complete_"));
     }
@@ -1660,7 +1663,7 @@ fn create_validates_options_and_vault_before_creating_an_archive() {
         f.run(VALUE, &["plain.lbox", "VALUE"]).stdout,
         b"synthetic-plain-value"
     );
-    f.ok(&["vault", "init"]);
+    f.ok(&["vault", "create"]);
     let failed = f
         .command(
             LBX,

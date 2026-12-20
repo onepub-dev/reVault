@@ -5,17 +5,17 @@ reVault can install dynamic completion for Bash, Zsh, Fish, PowerShell and Elvis
 In most environments reVault detects the current shell:
 
 ```bash
-lbx completion install
+lbx setup --completion
 ```
 
 Specify it when detection is not possible:
 
 ```bash
-lbx completion install --shell bash
-lbx completion install --shell zsh
-lbx completion install --shell fish
-lbx completion install --shell powershell
-lbx completion install --shell elvish
+lbx setup --completion --shell bash
+lbx setup --completion --shell zsh
+lbx setup --completion --shell fish
+lbx setup --completion --shell powershell
+lbx setup --completion --shell elvish
 ```
 
 Restart the shell after installation. PowerShell uses a managed block in the current user's profile; uninstalling removes only that block.
@@ -23,14 +23,14 @@ Restart the shell after installation. PowerShell uses a managed block in the cur
 Remove the installed completion with:
 
 ```bash
-lbx completion uninstall
+lbx setup --completion --remove
 ```
 
 To manage the script yourself, generate it on standard output or into a file:
 
 ```bash
-lbx completion generate --shell bash
-lbx completion generate --shell bash --output ./lbx-completion.bash
+lbx setup --completion --generate --shell bash
+lbx setup --completion --generate --shell bash --output ./lbx-completion.bash
 ```
 
 ## Dynamic suggestions

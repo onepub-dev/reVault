@@ -20,7 +20,7 @@ impl Fixture {
             agent: root.path().join("agent"),
             root,
         };
-        fixture.ok(&["vault", "init"]);
+        fixture.ok(&["vault", "create"]);
         fixture
     }
     fn command(&self, args: &[&str]) -> Command {

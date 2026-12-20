@@ -832,7 +832,7 @@ impl Fixture {
     }
 
     fn init_current_vault(&self) {
-        self.success(&["vault", "init"]);
+        self.success(&["vault", "create"]);
     }
 
     fn init_v1_vault(&self) {

@@ -274,16 +274,16 @@ fn help_is_grouped_and_commands_have_specific_help() {
     assert!(env_export_help.contains("eval \"$(lockbox secrets.lbox variables export)\""));
     assert!(env_export_help.contains("Use shell redirection to write it to a file."));
 
-    let vault_init_help = run_output(bin, &["vault", "init", "--help"]);
+    let vault_init_help = run_output(bin, &["vault", "create", "--help"]);
     assert_success(&vault_init_help);
     let vault_init_help = String::from_utf8_lossy(&vault_init_help.stdout);
     assert!(!vault_init_help.contains("A new vault also gets a default profile."));
-    assert!(vault_init_help.contains("--verify"));
-    assert!(vault_init_help.contains("machine credential"));
+    assert!(!vault_init_help.contains("--verify"));
+    assert!(vault_init_help.contains("vault verify"));
     assert!(!vault_init_help.contains("Ask for the Vault passphrase"));
     assert!(vault_init_help.contains("--overwrite"));
 
-    let vault_init_verbose_help = run_output(bin, &["vault", "init", "--help", "--verbose"]);
+    let vault_init_verbose_help = run_output(bin, &["vault", "create", "--help", "--verbose"]);
     assert_success(&vault_init_verbose_help);
     let vault_init_verbose_help = String::from_utf8_lossy(&vault_init_verbose_help.stdout);
     assert!(vault_init_verbose_help.contains("Context:"));
@@ -682,7 +682,7 @@ fn help_is_grouped_and_commands_have_specific_help() {
 #[test]
 fn target_first_lockbox_is_rejected_for_global_commands() {
     let bin = env!("CARGO_BIN_EXE_lockbox");
-    let output = run_output(bin, &["secrets.lbox", "vault", "init"]);
+    let output = run_output(bin, &["secrets.lbox", "vault", "create"]);
 
     assert!(!output.status.success());
     assert!(
@@ -1720,7 +1720,7 @@ fn vault_commands_execute_real_flows() {
     let public_key = dir.join("alias.pub");
     let exported_public_key = dir.join("alias-export.pub");
 
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     run_without_content_key(
         bin,
         &["vault", "profile", "create", "alias"],
@@ -1877,7 +1877,7 @@ fn vault_form_definitions_can_be_used_and_captured() {
     let main_lockbox = dir.join("forms-main.lbox");
     let shared_lockbox = dir.join("forms-published.lbox");
 
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     let login_definition = run_output_without_content_key(
         bin,
         &[
@@ -2366,7 +2366,7 @@ fn removing_last_lockbox_key_has_cli_guidance() {
     let public_key = dir.join("access.pub");
     fs::write(&source, "alpha").unwrap();
 
-    run_in(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_in(bin, &["vault", "create"], &vault_root, &agent_root);
     run_in(
         bin,
         &[lockbox.to_str().unwrap(), "create"],
@@ -2524,7 +2524,7 @@ fn doctor_lockbox_reports_closed_metadata_and_open_guidance() {
     fs::create_dir_all(&dir).unwrap();
     let lockbox = dir.join("closed.lbox");
 
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     run_without_content_key(
         bin,
         &[lockbox.to_str().unwrap(), "create", "--password"],
@@ -2595,7 +2595,7 @@ fn doctor_lockbox_adds_open_checks_when_opened() {
     fs::create_dir_all(&dir).unwrap();
     let lockbox = dir.join("open.lbox");
 
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     run_without_content_key(
         bin,
         &[
@@ -3739,7 +3739,7 @@ fn create_defaults_lbox_extension_and_reports_before_prompting() {
     fs::create_dir_all(&dir).unwrap();
     let vault_root = dir.join("vault");
     let agent_root = dir.join("agent");
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
 
     let requested = dir.join("project");
     let created = dir.join("project.lbox");
@@ -4107,7 +4107,7 @@ fn access_subcommands_manage_lockbox_access() {
     let second_public_key = dir.join("access2.pub");
     fs::write(&source, "alpha").unwrap();
 
-    run_in(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_in(bin, &["vault", "create"], &vault_root, &agent_root);
     run_in(
         bin,
         &[lockbox.to_str().unwrap(), "create"],
@@ -4426,7 +4426,7 @@ fn owner_signed_password_create_requires_explicit_vault_init() {
         .contains("local vault is not initialized"));
     assert!(!lockbox.exists());
 
-    let init = run_output_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    let init = run_output_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     assert_success(&init);
     let init = String::from_utf8_lossy(&init.stdout);
     assert!(init.contains("Create the local reVault vault."));
@@ -4568,7 +4568,7 @@ fn vault_init_rejects_blank_pass_phrase() {
     let agent_root = dir.join("agent");
 
     let output = Command::new(bin)
-        .args(["vault", "init"])
+        .args(["vault", "create"])
         .env("LOCKBOX_PASSWORD", "test-lockbox-password")
         .env("LOCKBOX_VAULT_PASSWORD", "")
         .env("LOCKBOX_SESSION_AGENT_DIR", agent_socket_dir(&agent_root))
@@ -4596,7 +4596,7 @@ fn profile_keys_group_uses_named_profile_and_preserves_shortcuts() {
     let root = dir.join("vault");
     let agent = dir.join("agent");
     let run = |args: &[&str]| run_output_without_content_key(bin, args, &root, &agent);
-    assert_success(&run(&["vault", "init"]));
+    assert_success(&run(&["vault", "create"]));
     assert_success(&run(&["vault", "profiles", "laptop", "create"]));
     let publish = run(&["vault", "profiles", "laptop", "keys", "publish"]);
     assert!(!publish.status.success());
@@ -4654,7 +4654,7 @@ fn vault_publish_without_profile_email_is_actionable() {
     let vault_root = dir.join("vault");
     let agent_root = dir.join("agent");
 
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     let publish = run_output_without_content_key(
         bin,
         &["vault", "profile", "publish"],
@@ -4682,7 +4682,7 @@ fn vault_profile_fingerprint_displays_publish_fingerprint() {
     let vault_root = dir.join("vault");
     let agent_root = dir.join("agent");
 
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     run_without_content_key(
         bin,
         &["vault", "profile", "email", "default", "alice@example.test"],
@@ -4726,7 +4726,7 @@ fn vault_profile_fingerprint_without_email_is_actionable() {
     let vault_root = dir.join("vault");
     let agent_root = dir.join("agent");
 
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     let output = run_output_without_content_key(
         bin,
         &["vault", "profile", "fingerprint"],
@@ -4750,7 +4750,7 @@ fn vault_init_prompt_mentions_minimum_pass_phrase_length() {
     let agent_root = dir.join("agent");
 
     let mut child = Command::new(bin)
-        .args(["vault", "init"])
+        .args(["vault", "create"])
         .env("LOCKBOX_PASSWORD", "test-lockbox-password")
         .env_remove("LOCKBOX_VAULT_PASSWORD")
         .env("LOCKBOX_AGENT_TERMINATE_ON_SUSPEND", "false")
@@ -4772,7 +4772,7 @@ fn vault_init_prompt_mentions_minimum_pass_phrase_length() {
     assert!(stdout.contains("Vault passphrase:"));
     assert!(stdout.contains("1. Generate a strong passphrase"));
     assert!(stdout.contains("2. Enter my own passphrase"));
-    assert!(stdout.contains("3. Cancel vault init"));
+    assert!(stdout.contains("3. Cancel vault create"));
     assert!(stdout.contains("New Vault passphrase (minimum 15 characters):"));
     assert!(stderr.contains("Vault passphrase must be at least 15 characters"));
     assert!(!vault_root.join("local-vault.lbox").exists());
@@ -4788,7 +4788,7 @@ fn vault_init_generated_pass_phrase_requires_stored_confirmation() {
     let agent_root = dir.join("agent");
 
     let mut child = Command::new(bin)
-        .args(["vault", "init"])
+        .args(["vault", "create"])
         .env("LOCKBOX_PASSWORD", "test-lockbox-password")
         .env_remove("LOCKBOX_VAULT_PASSWORD")
         .env("LOCKBOX_AGENT_TERMINATE_ON_SUSPEND", "false")
@@ -4824,7 +4824,7 @@ fn vault_lockbox_list_reports_owner_size_and_path() {
     let agent_root = dir.join("agent");
     let lockbox = dir.join("listed.lbox");
 
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     run_without_content_key(
         bin,
         &[
@@ -4983,7 +4983,7 @@ fn vault_lockbox_move_flow(destination_dir: Option<PathBuf>) {
     let source = dir.join("source.lbox");
     let destination = destination_dir.join("source.lbox");
 
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     run_without_content_key(
         bin,
         &[source.to_str().unwrap(), "create", "--password"],
@@ -5133,7 +5133,7 @@ fn plain_filesystem_move_reports_stale_session_default_clearly() {
     let source = dir.join("source.lbox");
     let destination = dir.join("moved.lbox");
 
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     run_without_content_key(
         bin,
         &[source.to_str().unwrap(), "create", "--password"],
@@ -5176,7 +5176,7 @@ fn vault_init_generated_pass_phrase_accepts_stored_confirmation() {
     let agent_root = dir.join("agent");
 
     let mut child = Command::new(bin)
-        .args(["vault", "init"])
+        .args(["vault", "create"])
         .env("LOCKBOX_PASSWORD", "test-lockbox-password")
         .env_remove("LOCKBOX_VAULT_PASSWORD")
         .env("LOCKBOX_AGENT_TERMINATE_ON_SUSPEND", "false")
@@ -5222,7 +5222,7 @@ fn interactive_create_and_profile_open_reuse_the_prompted_vault() {
     let vault_password = "interactive-vault-password";
 
     let mut init = Command::new(bin)
-        .args(["vault", "init"])
+        .args(["vault", "create"])
         .env_remove("LOCKBOX_KEY")
         .env_remove("LOCKBOX_PASSWORD")
         .env_remove("LOCKBOX_VAULT_PASSWORD")
@@ -5351,7 +5351,7 @@ fn interactive_password_open_distinguishes_vault_and_lockbox_passwords() {
     let lockbox_password = "interactive-lockbox-password";
 
     let init = Command::new(bin)
-        .args(["vault", "init"])
+        .args(["vault", "create"])
         .env_remove("LOCKBOX_KEY")
         .env("LOCKBOX_VAULT_PASSWORD", vault_password)
         .env("LOCKBOX_PLATFORM_SECRET_STORE", "disabled")
@@ -5426,7 +5426,7 @@ fn profile_only_open_never_falls_back_to_a_password_prompt() {
     let replacement_password = "replacement-vault-password";
 
     let init = Command::new(bin)
-        .args(["vault", "init"])
+        .args(["vault", "create"])
         .env_remove("LOCKBOX_KEY")
         .env("LOCKBOX_VAULT_PASSWORD", original_password)
         .env("LOCKBOX_PLATFORM_SECRET_STORE", "disabled")
@@ -5457,7 +5457,7 @@ fn profile_only_open_never_falls_back_to_a_password_prompt() {
     assert_success(&create);
 
     let replace = Command::new(bin)
-        .args(["vault", "init", "--overwrite"])
+        .args(["vault", "create", "--overwrite"])
         .env_remove("LOCKBOX_KEY")
         .env("LOCKBOX_VAULT_PASSWORD", replacement_password)
         .env("LOCKBOX_PLATFORM_SECRET_STORE", "disabled")
@@ -5526,12 +5526,12 @@ fn open_requires_explicit_vault_init() {
     .unwrap();
     assert!(!open.status.success());
     assert!(String::from_utf8_lossy(&open.stderr)
-        .contains("local vault is not initialized; run `lockbox vault init` first"));
+        .contains("local vault is not initialized; run `lockbox vault create` first"));
     assert!(!vault_root.exists());
 }
 
 #[test]
-fn vault_init_existing_is_noop_unless_verify_is_requested() {
+fn vault_create_refuses_existing_and_verify_checks_access() {
     let bin = env!("CARGO_BIN_EXE_lockbox");
     let dir = unique_dir_named("vault-init-existing");
     let _ = fs::remove_dir_all(&dir);
@@ -5539,28 +5539,41 @@ fn vault_init_existing_is_noop_unless_verify_is_requested() {
     let vault_root = dir.join("vault");
     let agent_root = dir.join("agent");
 
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
-
-    let existing =
-        run_output_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
-    assert_success(&existing);
-    let existing = String::from_utf8_lossy(&existing.stdout);
-    assert!(existing.contains("Local vault already exists."));
-    assert!(existing.contains("Path:"));
-    assert!(existing.contains("No changes made."));
-    assert!(existing.contains("Use `lockbox vault init --verify`"));
-    assert!(!existing.contains("Vault open successfully."));
-    assert!(!existing.contains("Directory:"));
-
-    let verified = run_output_without_content_key(
+    assert!(
+        !run_output_without_content_key(bin, &["vault", "verify"], &vault_root, &agent_root)
+            .status
+            .success()
+    );
+    run_without_content_key(bin, &["setup", "--vault"], &vault_root, &agent_root);
+    run_without_content_key(
         bin,
-        &["vault", "init", "--verify"],
+        &["vault", "profiles", "test", "create"],
         &vault_root,
         &agent_root,
     );
+    run_without_content_key(bin, &["setup", "--vault"], &vault_root, &agent_root);
+    let profiles = run_output_without_content_key(
+        bin,
+        &["vault", "profiles", "list"],
+        &vault_root,
+        &agent_root,
+    );
+    assert_success(&profiles);
+    assert!(String::from_utf8_lossy(&profiles.stdout).contains("test"));
+
+    let existing =
+        run_output_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
+    assert!(!existing.status.success());
+    let existing = String::from_utf8_lossy(&existing.stderr);
+    assert!(existing.contains("Local vault already exists"));
+    assert!(existing.contains("Use `lockbox vault verify`"));
+    assert!(!existing.contains("Vault open successfully."));
+    assert!(!existing.contains("Directory:"));
+
+    let verified =
+        run_output_without_content_key(bin, &["vault", "verify"], &vault_root, &agent_root);
     assert_success(&verified);
     let verified = String::from_utf8_lossy(&verified.stdout);
-    assert!(verified.contains("Local vault already exists."));
     assert!(verified.contains("Vault opened successfully."));
     assert!(!verified.contains("Directory:"));
 }
@@ -5574,10 +5587,10 @@ fn vault_init_verify_wrong_password_reports_vault_specific_error() {
     let vault_root = dir.join("vault");
     let agent_root = dir.join("agent");
 
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
 
     let output = Command::new(bin)
-        .args(["vault", "init", "--verify"])
+        .args(["vault", "verify"])
         .env("LOCKBOX_PASSWORD", "test-lockbox-password")
         .env("LOCKBOX_VAULT_PASSWORD", "wrong-vault-password")
         .env("LOCKBOX_SESSION_AGENT_DIR", agent_socket_dir(&agent_root))
@@ -5618,7 +5631,7 @@ fn vault_init_overwrite_replaces_existing_vault_with_warning() {
     let vault_root = dir.join("vault");
     let agent_root = dir.join("agent");
 
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     run_without_content_key(
         bin,
         &["vault", "profile", "create", "extra"],
@@ -5637,7 +5650,7 @@ fn vault_init_overwrite_replaces_existing_vault_with_warning() {
 
     let overwritten = run_output_without_content_key(
         bin,
-        &["vault", "init", "--overwrite"],
+        &["vault", "create", "--overwrite"],
         &vault_root,
         &agent_root,
     );
@@ -5671,7 +5684,7 @@ fn vault_passphrase_changes_password_and_creates_backup() {
     let agent_root = dir.join("agent");
     let new_password = "new-test-vault-password";
 
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     run_without_content_key(
         bin,
         &["vault", "profile", "create", "extra"],
@@ -5702,7 +5715,7 @@ fn vault_passphrase_changes_password_and_creates_backup() {
     }));
 
     let old_password = Command::new(bin)
-        .args(["vault", "init", "--verify"])
+        .args(["vault", "verify"])
         .env("LOCKBOX_PASSWORD", "test-lockbox-password")
         .env("LOCKBOX_VAULT_PASSWORD", "test-vault-password")
         .env("LOCKBOX_SESSION_AGENT_DIR", agent_socket_dir(&agent_root))
@@ -5739,7 +5752,7 @@ fn vault_backup_and_restore_round_trip_encrypted_vault() {
     let agent_root = dir.join("agent");
     let backup = dir.join("vault.lockbox-backup");
 
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     run_without_content_key(
         bin,
         &["vault", "profile", "create", "extra"],
@@ -5875,7 +5888,7 @@ fn vault_profile_remove_requires_confirmation_and_force_bypasses_it() {
     let vault_root = dir.join("vault");
     let agent_root = dir.join("agent");
 
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     run_without_content_key(
         bin,
         &["vault", "profile", "create", "temp"],
@@ -5925,7 +5938,7 @@ fn vault_profile_rotate_history_and_access_refresh_flow() {
     let current_backup = dir.join("current.profile-backup");
     let current_private = dir.join("current.private");
 
-    run_in(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_in(bin, &["vault", "create"], &vault_root, &agent_root);
     run_in(
         bin,
         &[lockbox.to_str().unwrap(), "create"],
@@ -6031,7 +6044,7 @@ fn vault_profile_export_reports_missing_output() {
     let vault_root = dir.join("vault");
     let agent_root = dir.join("agent");
 
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     run_without_content_key(
         bin,
         &["vault", "profile", "create", "take-two"],
@@ -6060,7 +6073,7 @@ fn session_and_close_report_empty_cache_and_already_closed_state() {
     let agent_root = dir.join("agent");
     let lockbox = dir.join("state.lbox");
 
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     run_without_content_key(
         bin,
         &[lockbox.to_str().unwrap(), "create", "--password"],
@@ -6156,7 +6169,7 @@ fn session_default_sets_default_lockbox_for_commands() {
     let agent_root = dir.join("agent");
     let lockbox = dir.join("active.lbox");
 
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     run_without_content_key(
         bin,
         &[lockbox.to_str().unwrap(), "create", "--password"],
@@ -6291,7 +6304,7 @@ fn session_default_lockbox_applies_to_lockbox_argument_variants() {
     let agent_root = dir.join("agent");
     let lockbox = dir.join("active.lbox");
 
-    run_in(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_in(bin, &["vault", "create"], &vault_root, &agent_root);
     run_in(
         bin,
         &[lockbox.to_str().unwrap(), "create"],
@@ -6588,7 +6601,7 @@ fn auto_open_lockboxes_uses_remembered_password() {
     let agent_root = dir.join("agent");
     let lockbox = dir.join("remembered.lbox");
 
-    let init = run_output_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    let init = run_output_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     if is_platform_secret_store_unavailable(&init) {
         eprintln!("skipping Auto Open Lockbox assertions: platform credential store unavailable");
         return;
@@ -6653,7 +6666,7 @@ fn auto_open_scope_commands_persist_without_a_platform_secret_store() {
 
     let init = run_output_without_content_key_with_env(
         bin,
-        &["vault", "init"],
+        &["vault", "create"],
         &vault_root,
         &agent_root,
         "LOCKBOX_PLATFORM_SECRET_STORE",
@@ -6695,7 +6708,7 @@ fn auto_open_lockboxes_with_vault_profile_allows_first_add() {
     let source = dir.join("test.md");
     fs::write(&source, "hello issue\n").unwrap();
 
-    let init = run_output_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    let init = run_output_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     if is_platform_secret_store_unavailable(&init) {
         eprintln!("skipping Auto Open Profile assertions: platform credential store unavailable");
         return;
@@ -6758,7 +6771,7 @@ fn open_accepts_password_sources_and_session_duration() {
     let lockbox = dir.join("session.lbox");
     let lockbox_without_extension = dir.join("session");
 
-    run_without_content_key(bin, &["vault", "init"], &vault_root, &agent_root);
+    run_without_content_key(bin, &["vault", "create"], &vault_root, &agent_root);
     run_without_content_key(
         bin,
         &[lockbox.to_str().unwrap(), "create", "--password"],
@@ -7975,7 +7988,7 @@ fn vault_profile_restore_replaces_default_profile_and_signing_key() {
 
     let source_init = run_output_without_content_key(
         bin,
-        &["vault", "init"],
+        &["vault", "create"],
         &source_vault_root,
         &source_agent_root,
     );
@@ -7985,7 +7998,7 @@ fn vault_profile_restore_replaces_default_profile_and_signing_key() {
 
     run_without_content_key(
         bin,
-        &["vault", "init"],
+        &["vault", "create"],
         &target_vault_root,
         &target_agent_root,
     );
@@ -8411,7 +8424,7 @@ fn vault_profile_rename_preserves_credentials_history_and_access() {
     let vault = dir.join("vault");
     let agent = dir.join("agent");
     let command = |args: &[&str]| run_output_in(bin, args, &vault, &agent);
-    assert_success(&command(&["vault", "init"]));
+    assert_success(&command(&["vault", "create"]));
     assert_success(&command(&[
         "vault",
         "profiles",

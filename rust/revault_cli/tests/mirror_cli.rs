@@ -1313,7 +1313,7 @@ fn changed_source_after_preparation_rolls_back_appended_and_reused_payload() {
         let sync = dir.join("sync");
         fs::create_dir(&source).unwrap();
         fs::create_dir(&sync).unwrap();
-        success(&run(bin, dir, &["vault", "init"]));
+        success(&run(bin, dir, &["vault", "create"]));
         fs::write(source.join("z_keep"), b"committed neighbour").unwrap();
         if reuse {
             fs::write(source.join("a_spare"), vec![0x31; 4 * 1024 * 1024]).unwrap();

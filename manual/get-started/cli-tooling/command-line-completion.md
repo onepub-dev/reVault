@@ -5,7 +5,7 @@ reVault can install dynamic completion for Bash, Zsh, Fish, PowerShell and Elvis
 One installation registers all four commands:
 
 ```bash
-lbx completion install --shell bash
+lbx setup --completion --shell bash
 ```
 
 The same operation is available through any of the four command names. Re-running it refreshes all registrations. Completion suggests `a@alias`, variable names and `/form/path@field` selectors, including the source after `NAME=`. Suggestions contain names only, never stored values. The Vault and target Lockbox must already be available to the session; completion does not prompt to unlock them.
@@ -15,17 +15,17 @@ See [Lockbox aliases and script helpers](../../protect-and-share/the-vault/lockb
 In most environments reVault detects the current shell:
 
 ```bash
-lbx completion install
+lbx setup --completion
 ```
 
 Specify it when detection is not possible:
 
 ```bash
-lbx completion install --shell bash
-lbx completion install --shell zsh
-lbx completion install --shell fish
-lbx completion install --shell powershell
-lbx completion install --shell elvish
+lbx setup --completion --shell bash
+lbx setup --completion --shell zsh
+lbx setup --completion --shell fish
+lbx setup --completion --shell powershell
+lbx setup --completion --shell elvish
 ```
 
 Restart the shell after installation. PowerShell uses a managed block in the current user's profile; uninstalling removes only that block.
@@ -33,17 +33,17 @@ Restart the shell after installation. PowerShell uses a managed block in the cur
 Remove completion for all four commands with:
 
 ```bash
-lbx completion uninstall
+lbx setup --completion --remove
 ```
 
 To manage the script yourself, generate a combined registration script for all four commands on standard output or into a file:
 
 ```bash
-lbx completion generate --shell bash
-lbx completion generate --shell bash --output ./lbx-completion.bash
+lbx setup --completion --generate --shell bash
+lbx setup --completion --generate --shell bash --output ./lbx-completion.bash
 ```
 
-`completion install --path FILE` also writes a combined script. Source that file from your shell configuration; use `completion uninstall --path FILE` to remove it. With standard installation paths, Bash, Zsh and Fish receive a separate autoload file for each command. Elvish users can add `use lbx` to their shell configuration; that module registers all four commands.
+`setup --completion --path FILE` also writes a combined script. Source that file from your shell configuration; use `setup --completion --remove --path FILE` to remove it. With standard installation paths, Bash, Zsh and Fish receive a separate autoload file for each command. Elvish users can add `use lbx` to their shell configuration; that module registers all four commands.
 
 ## Dynamic suggestions
 

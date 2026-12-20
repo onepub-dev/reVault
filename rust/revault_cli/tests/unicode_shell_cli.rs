@@ -427,8 +427,9 @@ fn unicode_alias_roundtrips_and_completion_through_native_shells() {
             shell: shell.to_string(),
         };
         fixture.report_environment();
-        fixture.through_shell("vault init");
-        let registration = fixture.through_shell(&format!("completion generate --shell {shell}"));
+        fixture.through_shell("vault create");
+        let registration =
+            fixture.through_shell(&format!("setup --completion --generate --shell {shell}"));
         assert!(!registration.stdout.is_empty());
         // All aliases are intentionally unquoted in actual shell command text.
         // Include decomposed Latin, Indic marks, CJK, Greek, Arabic digits, and

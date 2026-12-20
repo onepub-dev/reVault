@@ -70,8 +70,8 @@ fn interrupted_restoration_verifies_the_persisted_grant_and_clears_only_its_reci
     let root = temp.path();
     let owner = User::new(root, "owner");
     let alice = User::new(root, "alice");
-    owner.ok(cli, &["vault", "init"]);
-    alice.ok(cli, &["vault", "init"]);
+    owner.ok(cli, &["vault", "create"]);
+    alice.ok(cli, &["vault", "create"]);
     owner.exchange(cli, &alice, root.join("alice.pub").to_str().unwrap());
     let archive = root.join("accounts.lbox");
     let path = archive.to_str().unwrap();
@@ -191,8 +191,8 @@ fn migrated_contact_regains_access_only_after_verified_replacement() {
     let replacement = User::new(root, "alice-new");
     let archive = root.join("accounts.lbox");
     let path = archive.to_str().unwrap();
-    owner.ok(&old_cli, &["vault", "init"]);
-    alice.ok(&old_cli, &["vault", "init"]);
+    owner.ok(&old_cli, &["vault", "create"]);
+    alice.ok(&old_cli, &["vault", "create"]);
     owner.exchange(&old_cli, &alice, root.join("old.pub").to_str().unwrap());
     owner.ok(&old_cli, &[path, "create"]);
     owner.ok(&old_cli, &[path, "open"]);
@@ -263,7 +263,7 @@ fn migrated_contact_regains_access_only_after_verified_replacement() {
             .unwrap()
             .contains("Alice")
     );
-    replacement.ok(cli, &["vault", "init"]);
+    replacement.ok(cli, &["vault", "create"]);
     assert!(!replacement.run(cli, &[path, "open"]).status.success());
     assert!(!owner
         .run(cli, &["vault", "contact", "restore", "Alice", "--yes"])

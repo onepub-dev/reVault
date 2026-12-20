@@ -120,7 +120,7 @@ The package installs two equivalent commands:
 Initialise your Vault and create a backup:
 
 ```bash
-lbx vault init
+lbx vault create
 lbx vault backup ./vault-backup.lockbox-backup
 ```
 

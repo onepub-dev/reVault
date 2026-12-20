@@ -79,18 +79,13 @@ command hub. Run `revault-tool --help` to see release preparation/publication,
 binding generation and checks, conformance tests, and the `dev` commands that
 wrap repository validation tasks.
 
-To initialise your vault run:
+Run setup in a private terminal to create your Vault and optionally install shell completion and AI agent skills.
 
 ```bash
-lbx vault init
+lbx setup
 ```
-The init command will create the keys need to create/open and close lockboxes.
-The keys are stored in your reVault vault.
 
-The init command will also dump those keys to the terminal. You need to backup those
-keys safely.
-* If you loose the keys you will not be able to access any lockbox - there is no way to recover from this!!!
-* If some else gets access to those keys then they have access to all of your lockboxes.
+Store the recovery material printed during Vault creation securely. Anyone who obtains the private key can access Lockboxes shared with that key. Run `lbx setup --status` to inspect your configuration.
 
 
 ## CLI Quick Start

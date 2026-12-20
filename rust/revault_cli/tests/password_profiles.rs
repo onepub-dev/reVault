@@ -105,7 +105,7 @@ impl Drop for Fixture {
 #[test]
 fn profile_pin_rejects_unattended_setup_without_changing_access() {
     let f = Fixture::new();
-    f.ok(false, &["vault", "init"]);
+    f.ok(false, &["vault", "create"]);
     f.ok(
         false,
         &["vault", "profiles", "work", "create", "--type", "password"],
@@ -202,7 +202,7 @@ fn new_password_policy_is_consistent_without_changing_unlock_rules() {
     let fixture = Fixture::new();
     for password in ["short", "Password123456789", "aaaaaaaaaaaaaaaaaaaa"] {
         for (args, variable) in [
-            (&["vault", "init"][..], "LOCKBOX_VAULT_PASSWORD"),
+            (&["vault", "create"][..], "LOCKBOX_VAULT_PASSWORD"),
             (
                 &["blocked.lbox", "create", "--password"][..],
                 "LOCKBOX_PASSWORD",
@@ -250,7 +250,7 @@ fn new_password_policy_is_consistent_without_changing_unlock_rules() {
 #[test]
 fn password_profile_default_allows_recipient_writes_without_owner_vault() {
     let f = Fixture::new();
-    f.ok(false, &["vault", "init"]);
+    f.ok(false, &["vault", "create"]);
     f.ok(
         false,
         &["vault", "profile", "create", "recipient", "--password"],
@@ -338,7 +338,7 @@ fn password_profile_default_allows_recipient_writes_without_owner_vault() {
 #[test]
 fn password_profile_lifecycle_and_vaultless_server_access() {
     let f = Fixture::new();
-    f.ok(false, &["vault", "init"]);
+    f.ok(false, &["vault", "create"]);
     f.ok(
         false,
         &[
@@ -568,7 +568,7 @@ fn password_profile_lifecycle_and_vaultless_server_access() {
 #[test]
 fn password_profile_independent_protection_preserves_password_and_access() {
     let f = Fixture::new();
-    f.ok(false, &["vault", "init"]);
+    f.ok(false, &["vault", "create"]);
     let run = |args: &[&str], input: &str, success: bool| {
         let mut child = f
             .command(false, args)
@@ -731,7 +731,7 @@ fn password_profile_independent_protection_preserves_password_and_access() {
 #[test]
 fn signed_writes_choose_owner_among_local_recipients() {
     let f = Fixture::new();
-    f.ok(false, &["vault", "init"]);
+    f.ok(false, &["vault", "create"]);
     let run = |args: &[&str], input: &str, success: bool| {
         let mut child = f
             .command(false, args)
@@ -827,7 +827,7 @@ fn signed_writes_choose_owner_among_local_recipients() {
 #[test]
 fn migration_discovers_protected_owner_and_accepts_named_password_recipient() {
     let f = Fixture::new();
-    f.ok(false, &["vault", "init"]);
+    f.ok(false, &["vault", "create"]);
     let root = f.root.path();
     let content = b"protected migration\0payload";
     std::fs::write(root.join("payload"), content).unwrap();
@@ -933,7 +933,7 @@ fn migration_discovers_protected_owner_and_accepts_named_password_recipient() {
 #[test]
 fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
     let f = Fixture::new();
-    f.ok(false, &["vault", "init"]);
+    f.ok(false, &["vault", "create"]);
     let root = f.root.path();
     let content = b"production\0payload\xff";
     std::fs::write(root.join("payload"), content).unwrap();
@@ -992,6 +992,15 @@ fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
     for file in ["first.lbox", "second.lbox"] {
         run(&[file, "create", "--profile", "prod"], old, true);
         run(&[file, "add", "payload"], old, true);
+        let alias = file.strip_suffix(".lbox").unwrap();
+        let open = f.run(false, &[alias, "open"]);
+        assert!(!open.status.success());
+        let error = String::from_utf8_lossy(&open.stderr);
+        assert!(error.contains("protected Profile 'prod'"), "{error}");
+        assert!(error.contains("authentication for each command"), "{error}");
+        assert!(error.contains("cannot open a reusable session"), "{error}");
+        assert!(error.contains(&format!("lbx {alias} list")), "{error}");
+        f.fail(false, &[file, "cat", "payload"]);
         let read = [file, "cat", "payload"];
         assert_eq!(run(&read, old, true), content);
         f.fail(false, &[file, "cat", "payload"]);
@@ -1169,7 +1178,7 @@ fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
         assert_eq!(out.status.success(), success, "{args:?} {out:?}");
         out.stdout
     };
-    server(&["vault", "init"], true);
+    server(&["vault", "create"], true);
     server(&["vault", "profiles", "runner", "create"], true);
     let export = server(
         &["vault", "profiles", "runner", "export", "runner.pub"],
@@ -1230,7 +1239,7 @@ fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
 #[test]
 fn desktop_policy_covers_warm_reads_without_logging_values() {
     let f = Fixture::new();
-    f.ok(false, &["vault", "init"]);
+    f.ok(false, &["vault", "create"]);
     f.ok(false, &["shared.lbox", "create"]);
     f.ok(false, &["shared.lbox", "open"]);
     assert!(f.ok(false, &["session", "access", "history"]).is_empty());
@@ -1272,9 +1281,9 @@ fn desktop_policy_covers_warm_reads_without_logging_values() {
 #[test]
 fn invalid_machine_envelope_refuses_password_fallback() {
     let f = Fixture::new();
-    f.ok(false, &["vault", "init"]);
-    f.fail(false, &["vault", "init", "--machine"]);
-    f.fail(false, &["vault", "init", "--system"]);
+    f.ok(false, &["vault", "create"]);
+    f.fail(false, &["vault", "create", "--machine"]);
+    f.fail(false, &["vault", "create", "--system"]);
     f.fail(
         false,
         &[
@@ -1282,7 +1291,7 @@ fn invalid_machine_envelope_refuses_password_fallback() {
         ],
     );
     assert!(!f.root.path().join("user.pub").exists());
-    f.fail(false, &["vault", "init", "--machine", "--system"]);
+    f.fail(false, &["vault", "create", "--machine", "--system"]);
     f.ok(false, &["vault", "profiles", "list"]);
     // No public command creates a corrupted binding.
     std::fs::write(f.root.path().join("vault/local-vault.machine"), b"invalid").unwrap();
@@ -1298,7 +1307,7 @@ fn system_export_uses_the_machine_vault_and_hashes_the_written_file() {
     // Create the Profile and its reference public key through the ordinary CLI.
     let password = "0123456789abcdef0123456789abcdef";
     for args in [
-        &["vault", "init"][..],
+        &["vault", "create"][..],
         &[
             "vault",
             "profiles",
@@ -1365,13 +1374,13 @@ fn system_export_uses_the_machine_vault_and_hashes_the_written_file() {
 #[ignore = "requires root in an isolated Linux VM with TPM2 and systemd-creds"]
 fn system_machine_vault_exports_stable_default_public_key() {
     let f = Fixture::new();
-    f.ok(true, &["vault", "init", "--machine", "--system"]);
+    f.ok(true, &["vault", "create", "--machine", "--system"]);
     f.ok(
         true,
         &["vault", "profiles", "default", "export", "before.pub"],
     );
     f.ok(true, &["session", "stop"]);
-    f.ok(true, &["vault", "init", "--verify"]);
+    f.ok(true, &["vault", "verify"]);
     f.ok(
         true,
         &["vault", "profiles", "default", "export", "after.pub"],
@@ -1389,7 +1398,7 @@ fn system_machine_vault_exports_stable_default_public_key() {
 #[ignore = "needs the systemd user credential service and a TPM"]
 fn machine_vault_reopens_after_agent_shutdown() {
     let f = Fixture::new();
-    f.ok(true, &["vault", "init", "--machine"]);
+    f.ok(true, &["vault", "create", "--machine"]);
     let status = f.ok(true, &["session", "auto-open", "status"]);
     assert!(String::from_utf8(status).unwrap().contains("TPM"));
     f.ok(true, &["vault", "profiles", "runner", "create"]);
@@ -1406,7 +1415,7 @@ fn machine_vault_reopens_after_agent_shutdown() {
         ],
     );
     f.ok(true, &["session", "stop"]);
-    f.ok(true, &["vault", "init", "--verify"]);
+    f.ok(true, &["vault", "verify"]);
     f.ok(true, &["vault", "lockboxes", "remember", "./service.lbox"]);
     // The standard fixture disables Auto Open. Use the persisted machine scope after restart.
     let output = f
@@ -1418,5 +1427,5 @@ fn machine_vault_reopens_after_agent_shutdown() {
     assert!(String::from_utf8(output.stdout)
         .unwrap()
         .contains("machine-roundtrip"));
-    f.fail(true, &["vault", "init", "--overwrite"]);
+    f.fail(true, &["vault", "create", "--overwrite"]);
 }

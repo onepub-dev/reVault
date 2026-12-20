@@ -27,7 +27,7 @@ fn open_populates_cache_and_close_clears_it() {
     fs::create_dir_all(&vault_dir).unwrap();
     fs::write(&source, "alpha").unwrap();
 
-    run(bin, &agent_dir, &vault_dir, &["vault", "init"]);
+    run(bin, &agent_dir, &vault_dir, &["vault", "create"]);
     run(
         bin,
         &agent_dir,
@@ -200,7 +200,7 @@ fn open_and_open_key_complete_real_session_flows() {
         }
     }
 
-    run(bin, &agent_dir, &vault_dir, &["vault", "init"]);
+    run(bin, &agent_dir, &vault_dir, &["vault", "create"]);
     run(
         bin,
         &agent_dir,
@@ -350,7 +350,7 @@ fn run(bin: &str, agent_dir: &PathBuf, vault_dir: &PathBuf, args: &[&str]) {
 
 fn run_status(bin: &str, agent_dir: &PathBuf, vault_dir: &PathBuf, args: &[&str]) -> ExitStatus {
     let mut command = command(bin, agent_dir, vault_dir, args);
-    // Status-only setup includes `vault init`, which prints recovery private
+    // Status-only setup includes `vault create`, which prints recovery private
     // keys. Never inherit those streams into CI logs. Null handles also avoid
     // pipes retained by the Windows Session Agent preventing EOF.
     command.stdout(Stdio::null()).stderr(Stdio::null());

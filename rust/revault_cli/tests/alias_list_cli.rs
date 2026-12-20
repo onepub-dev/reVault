@@ -27,7 +27,7 @@ fn alias_ls_lists_the_same_persisted_records_as_list() {
         assert!(output.status.success(), "{args:?}: {output:?}");
         output.stdout
     };
-    run(&["vault", "init"]);
+    run(&["vault", "create"]);
     run(&["./listed.lbox", "create"]);
     run(&[
         "vault",

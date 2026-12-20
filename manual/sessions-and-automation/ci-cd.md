@@ -8,17 +8,17 @@ Use a public key file offline or the existing key sharing service. The machine a
 
 ### 1. Create the service Profile on the server
 
-Run these commands as the service account. For example, an administrator can use `sudo -u onepub -H -- lbx vault init --machine` for the first command. Use the same account, Vault directory and writable working directory for the remaining commands. Use a new Vault directory for machine protection.
+Run these commands as the service account. For example, an administrator can use `sudo -u onepub -H -- lbx vault create --machine` for the first command. Use the same account, Vault directory and writable working directory for the remaining commands. Use a new Vault directory for machine protection.
 
 ```bash
-lbx vault init --machine
+lbx vault create --machine
 lbx vault profiles runner create
 lbx vault profiles runner keys export runner.pub
 ```
 
 Transfer `runner.pub` to the administrator. Keep the `file_sha256` and `public_key_fingerprint` from the export available for an independent check, for example by calling the operator on a known number. Keep the server Vault on the server.
 
-Machine protection applies to the entire Vault. The CLI creates a random credential and verifies hardware access before creating the Vault. It refuses setup if the provider is unavailable. There is no portable recovery password. For a password-based deployment, deliberately choose `lbx vault init` instead and supply the passphrase through your deployment platform.
+Machine protection applies to the entire Vault. The CLI creates a random credential and verifies hardware access before creating the Vault. It refuses setup if the provider is unavailable. There is no portable recovery password. For a password-based deployment, deliberately choose `lbx vault create` instead and supply the passphrase through your deployment platform.
 
 | Platform | Check before deployment |
 | --- | --- |
@@ -26,7 +26,7 @@ Machine protection applies to the entire Vault. The CLI creates a random credent
 | Windows | A TPM and the Microsoft Platform Crypto Provider accessible to the service account with its user profile loaded. |
 | macOS | A Secure Enclave and access to the data protection Keychain. Check signing, entitlements and availability after reboot before relying on unattended startup. |
 
-For a Linux system service on Ubuntu 24.04, provision a dedicated Vault as root with `lbx vault init --machine --system`. The service needs its encrypted credential directive installed in the system unit. See the [key server example](../operate-a-key-sharing-service/key-sharing-service/configuration.md) for a complete setup. The system provider uses the host secret and TPM 2.0, with no automatic fallback between scopes.
+For a Linux system service on Ubuntu 24.04, provision a dedicated Vault as root with `lbx vault create --machine --system`. The service needs its encrypted credential directive installed in the system unit. See the [key server example](../operate-a-key-sharing-service/key-sharing-service/configuration.md) for a complete setup. The system provider uses the host secret and TPM 2.0, with no automatic fallback between scopes.
 
 For cloud deployments, check the actual instance and virtual TPM configuration. Test startup after reboot, including before interactive sign-in. Treat access to VM snapshots and the virtual TPM as sensitive. The provider binds access to the account and machine. Other programs running as that account may have the same access.
 

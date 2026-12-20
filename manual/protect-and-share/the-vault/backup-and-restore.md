@@ -47,7 +47,7 @@ If the machine is lost, [provision a new service](../../sessions-and-automation/
 3. If a Vault backup is unavailable, initialise a new Vault and restore the required Profiles:
 
    ```bash
-   lbx vault init
+   lbx vault create
    lbx vault profiles rename default fresh-default
    lbx vault profiles restore ./profiles.json
    ```

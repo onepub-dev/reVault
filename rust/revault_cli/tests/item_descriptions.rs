@@ -31,7 +31,7 @@ fn every_description_command_and_input_source_persists() {
         );
         String::from_utf8(result.stdout).unwrap()
     };
-    run(&["vault", "init"], b"");
+    run(&["vault", "create"], b"");
     run(&[archive, "create", "--password", "--signing", "none"], b"");
     run(&[archive, "variables", "set", "HOST", "localhost"], b"");
     run(

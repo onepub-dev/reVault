@@ -52,7 +52,8 @@ pub fn system_directive(root: &Path) -> Result<String> {
     )?)
     .map_err(|_| {
         Error::VaultUnavailable(
-            "expected a system machine Vault created with lbx vault init --machine --system".into(),
+            "expected a system machine Vault created with lbx vault create --machine --system"
+                .into(),
         )
     })
 }

@@ -11,16 +11,16 @@ Keep a recoverable copy of the Vault passphrase. If you lose both the passphrase
 ## Create or verify the Vault
 
 ```bash
-lbx vault init
+lbx vault create
 ```
 
-If the Vault already exists, this reports its path and changes nothing. Ask reVault to verify that the existing Vault opens with:
+Creation fails if a Vault already exists. Use `lbx setup --vault` for repeatable setup. To check that you can open your existing Vault, run
 
 ```bash
-lbx vault init --verify
+lbx vault verify
 ```
 
-`lbx vault init --overwrite` replaces the existing Vault. Use it only when you intend to discard records stored solely in that Vault; reVault makes a backup before replacing it.
+`lbx vault create --overwrite` replaces the existing Vault. Use it only when you intend to discard records stored solely in that Vault; reVault makes a backup before replacing it.
 
 ## Back up and restore
 

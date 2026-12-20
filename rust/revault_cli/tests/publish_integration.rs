@@ -77,11 +77,11 @@ fn service_profile_relay(machine: bool) {
         assert_success(&output);
         output.stdout
     };
-    run(false, &["vault", "init"]);
+    run(false, &["vault", "create"]);
     if machine {
-        run(true, &["vault", "init", "--machine"]);
+        run(true, &["vault", "create", "--machine"]);
     } else {
-        run(true, &["vault", "init"]);
+        run(true, &["vault", "create"]);
     }
     run(true, &["vault", "profiles", "runner", "create"]);
     run(
@@ -148,7 +148,7 @@ fn service_profile_relay(machine: bool) {
     )
     .unwrap();
     run(true, &["session", "stop"]);
-    run(true, &["vault", "init", "--verify"]);
+    run(true, &["vault", "verify"]);
     run(true, &["vault", "lockboxes", "remember", "./service.lbox"]);
     run(true, &["service.lbox", "open"]);
     assert_eq!(run(true, &["service.lbox", "cat", "probe.txt"]), probe);
@@ -448,7 +448,7 @@ fn publish_contact_to_server(
 }
 
 fn init_vault_with_email(bin: &str, vault_root: &PathBuf, agent_root: &PathBuf, email: &str) {
-    run_success(bin, vault_root, agent_root, &["vault", "init"]);
+    run_success(bin, vault_root, agent_root, &["vault", "create"]);
     run_success(
         bin,
         vault_root,
@@ -522,7 +522,7 @@ fn run_output_in(bin: &str, args: &[&str], vault_root: &PathBuf, agent_root: &Pa
     // Arguments and captured output can contain ephemeral private backup keys
     // and verification tokens. Keep diagnostics to fixed operation labels.
     let operation = match args {
-        ["vault", "init", ..] => "vault initialization",
+        ["vault", "create", ..] => "vault initialization",
         ["profile", "publish", ..] => "profile publication",
         ["contact", "receive", ..] => "contact receipt",
         ["session", "stop", ..] => "session stop",

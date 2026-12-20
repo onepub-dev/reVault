@@ -80,7 +80,7 @@ profiles by importing the saved private keys before migrating the archive. For
 example:
 
 ```console
-lockbox vault init
+lockbox vault create
 lockbox vault import-key legacy alice.key alice.pub
 ```
 

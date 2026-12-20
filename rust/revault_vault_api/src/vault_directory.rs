@@ -191,7 +191,7 @@ impl ReadOnlyVaultDirectory {
         let path = root.as_ref().join(VAULT_FILE_NAME);
         if !path.exists() {
             return Err(Error::VaultUnavailable(
-                "local vault is not initialized; run `lockbox vault init` first".to_string(),
+                "local vault is not initialized; run `lockbox vault create` first".to_string(),
             ));
         }
         Self::open_file(path, password)
@@ -219,7 +219,14 @@ impl ReadOnlyVaultDirectory {
     /// Match local recipient labels only against slots still in the archive.
     /// Returns candidate key pairs and whether any needs independent unlock.
     pub fn recipient_profiles(&self, id: LockboxId, slots: &[u64]) -> Result<(Vec<String>, bool)> {
-        let vault = self.lockbox.borrow();
+        Self::match_recipient_profiles(&self.lockbox.borrow(), id, slots)
+    }
+
+    fn match_recipient_profiles<State>(
+        vault: &Lockbox<State>,
+        id: LockboxId,
+        slots: &[u64],
+    ) -> Result<(Vec<String>, bool)> {
         let mut candidates = std::collections::BTreeSet::new();
         let mut protected = false;
         for &slot in slots {
@@ -392,6 +399,21 @@ impl ReadOnlyVaultDirectory {
 }
 
 impl VaultDirectory {
+    /// Find independently protected recipients by local label without unlocking them.
+    pub fn protected_recipients(&self, id: LockboxId, slots: &[u64]) -> Result<Vec<String>> {
+        let (names, protected) =
+            ReadOnlyVaultDirectory::match_recipient_profiles(&self.lockbox.borrow(), id, slots)?;
+        let mut recipients = Vec::new();
+        if protected {
+            for name in names {
+                if self.protected_profile_exists(&name)? {
+                    recipients.push(name);
+                }
+            }
+        }
+        Ok(recipients)
+    }
+
     /// Default name used for the primary local contact key.
     pub const DEFAULT_KEY_NAME: &'static str = "default";
 
@@ -524,7 +546,7 @@ impl VaultDirectory {
         let path = root.join(VAULT_FILE_NAME);
         if !path.exists() {
             return Err(Error::VaultUnavailable(
-                "local vault is not initialized; run `lockbox vault init` first".to_string(),
+                "local vault is not initialized; run `lockbox vault create` first".to_string(),
             ));
         }
         let _guard = VaultFileLock::acquire(&path)?;
@@ -1715,7 +1737,7 @@ pub fn backup_default_vault(
     let path = root.join(VAULT_FILE_NAME);
     if !path.exists() {
         return Err(Error::VaultUnavailable(
-            "local vault is not initialized; run `lockbox vault init` first".to_string(),
+            "local vault is not initialized; run `lockbox vault create` first".to_string(),
         ));
     }
     let _guard = VaultFileLock::acquire(&path)?;

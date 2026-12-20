@@ -42,7 +42,7 @@ fn repeated_migration_of_closed_current_archives_checks_identity_without_mutatio
     let vault = root.join("vault");
     let agent = common::agent_socket_dir(&root.join("agent"));
     let _guard = common::TestAgentGuard::new(&agent, Some(&vault));
-    ok(root, &["vault", "init"]);
+    ok(root, &["vault", "create"]);
     let source = root.join("original.lbox");
     let source = source.to_str().unwrap();
     let migrated = root.join("migrated.lbox");
@@ -110,8 +110,8 @@ fn current_format_skip_does_not_require_lockbox_credentials() {
         &common::agent_socket_dir(&other_root.join("agent")),
         Some(&other_vault),
     );
-    ok(owner_root, &["vault", "init"]);
-    ok(other_root, &["vault", "init"]);
+    ok(owner_root, &["vault", "create"]);
+    ok(other_root, &["vault", "create"]);
     let archive = owner_root.join("private.lbox");
     let archive = archive.to_str().unwrap();
     ok(owner_root, &[archive, "create"]);
