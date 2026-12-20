@@ -2710,7 +2710,13 @@ mod migration_inventory_tests {
             ("doctor/migrate/all".to_string(), strings(&["replace"])),
             (
                 "doctor/migrate/lockbox".to_string(),
-                strings(&["exporter", "lockbox", "output", "replace"]),
+                strings(&[
+                    "exporter",
+                    "lockbox",
+                    "migration-profile",
+                    "output",
+                    "replace",
+                ]),
             ),
             (
                 "doctor/migrate/lockbox/export".to_string(),

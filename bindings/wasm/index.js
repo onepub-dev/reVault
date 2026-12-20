@@ -17,6 +17,10 @@ export const WrappedContactKey = host.WrappedContactKey;
 export const ProfileSigningKeyPair = host.ProfileSigningKeyPair;
 /** The shareable verification half of a profile signing identity. */
 export const ProfileSigningPublicKey = host.ProfileSigningPublicKey;
+/** Native Profile unlock and enrolment options. */
+export const ProfileOperation = host.ProfileOperation;
+/** Expiring Profile credentials retained by the native host. */
+export const ProtectedProfile = host.ProtectedProfile;
 /** Platform credential store facade supplied by the host. */
 export const Platform = host.Platform;
 /** Mutable binary secret that can be wiped deterministically. */
@@ -41,7 +45,7 @@ const handles = new Set([
   'Lockbox', 'ContactKeyPair', 'ContactPublicKey', 'WrappedContactKey',
   'ProfileSigningKeyPair', 'ProfileSigningPublicKey', 'VaultDirectory',
   'ReadOnlyVaultDirectory', 'ReadOnlyVault', 'Agent', 'AgentSession', 'AgentActivity', 'Platform',
-  'LocalVault',
+  'LocalVault', 'ProtectedProfile',
 ]);
 const snake = value => value.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
 function operation(className, method) {
@@ -50,6 +54,11 @@ function operation(className, method) {
   if (method === 'close' && className === 'ContactKeyPair') return 'key_contact_free';
   if (method === 'close' && className === 'ContactPublicKey') return 'key_contact_public_free';
   if (method === 'close' && className === 'WrappedContactKey') return 'key_contact_wrapped_free';
+  if (className === 'Vault' && method === 'unlockProfile') return 'vault_profile_unlock';
+  if (className === 'ProtectedProfile') {
+    if (method === 'close' || method === 'free') return 'vault_profile_free';
+    if (method === 'createLockbox' || method === 'openLockbox') return 'lockbox_file';
+  }
   const name = snake(method);
   if (className === 'ContactExchange') {
     return method === 'close' || method === 'free' ? 'contact_exchange_free' : 'contact_exchange_execute';

@@ -644,10 +644,10 @@ fn migrate_archive(
         && exporter.is_none()
     {
         let inspection = Lockbox::inspect_file(&source)?;
-        if !inspection.header_readable || inspection.key_directory_copy_count == 0 {
-            return Err(cli_error(
-                "Cannot inspect the current Lockbox header or key directory",
-            ));
+        // Raw-key and plaintext Lockboxes can have no key directory.
+        // Only public format and identity are checked for a no-op.
+        if !inspection.header_readable {
+            return Err(cli_error("Cannot inspect the current Lockbox header"));
         }
         if super::COMMAND_LOCKBOX_ID.with(|id| {
             id.borrow()

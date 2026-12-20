@@ -5,6 +5,11 @@ use async_hid::{Device, HidBackend};
 use futures_lite::{future::block_on, StreamExt};
 
 pub(super) fn devices() -> Result<Vec<Device>> {
+    // Linux may have no hidraw class until a HID driver is loaded.
+    #[cfg(target_os = "linux")]
+    if !std::path::Path::new("/sys/class/hidraw").try_exists()? {
+        return Ok(Vec::new());
+    }
     block_on(async {
         let backend = HidBackend::default();
         let devices = backend

@@ -9,7 +9,7 @@ export type * from '@onepub-dev/revault-api';
 /** Public host types reused unchanged by the WebAssembly dispatcher. */
 export {
   Lockbox, AgentSession, AgentActivity, ContactKeyPair, ContactPublicKey,
-  WrappedContactKey, ProfileSigningKeyPair, ProfileSigningPublicKey, Platform,
+  WrappedContactKey, ProfileSigningKeyPair, ProfileSigningPublicKey, Platform, ProfileOperation, ProtectedProfile,
   SecretBytes, SecretString, RevaultError, ContactExchange, ComparisonChannel, LockboxCacheMode, LockboxWorkload,
   LockboxWorker, AgentActivityKind, KeyExportFormat,
 } from '@onepub-dev/revault-api';
@@ -38,6 +38,8 @@ export class Vault {
   static openOrCreate(root: string, vaultPassphrase: import('@onepub-dev/revault-api').BinaryInput): Vault;
   /** Replaces a Vault explicitly; destructive. */
   static replace(root: string, vaultPassphrase: import('@onepub-dev/revault-api').BinaryInput): Vault;
+  /** Unlock or enrol a protected Profile through the native host. */
+  unlockProfile: import('@onepub-dev/revault-api').Vault['unlockProfile'];
   /** Returns the filesystem root containing this persistent Vault. */
   root(): string;
   /** Returns the authenticated persistent Vault structure version. */
