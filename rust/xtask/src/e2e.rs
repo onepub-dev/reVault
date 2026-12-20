@@ -257,6 +257,8 @@ fn cli_shards() -> Vec<(&'static str, Vec<&'static str>)> {
                 "extraction_limits",
                 "--test",
                 "publish_integration",
+                "--test",
+                "security_release",
             ],
         ),
         (

@@ -41,7 +41,7 @@ impl Fixture {
         command
     }
     fn run(&self, args: &[&str]) -> Output {
-        self.command(args).output().unwrap()
+        self.command(args).test_output().unwrap()
     }
     fn run_with_input(&self, args: &[&str], input: &[u8]) -> Output {
         self.command(args).test_output_with_input(input).unwrap()
