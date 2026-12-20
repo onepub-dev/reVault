@@ -191,6 +191,55 @@ struct Fixture {
 }
 
 #[test]
+fn lockboxes_ls_sorts_by_first_alias_then_lists_unaliased_paths() {
+    let f = Fixture::new();
+    f.ok(&["./alpha.lbox", "create", "--alias", "zulu"]);
+    f.ok(&["./zulu.lbox", "create", "--alias", "omega"]);
+    f.ok(&[
+        "vault",
+        "lockboxes",
+        "aliases",
+        "set",
+        "alpha",
+        "./zulu.lbox",
+    ]);
+
+    let expected = ["zulu.lbox", "dev.lbox", "alpha.lbox"];
+    let table = f.ok(&["vault", "lockboxes", "ls"]);
+    let names = std::str::from_utf8(&table.stdout)
+        .unwrap()
+        .lines()
+        .skip(1)
+        .map(|line| line.split_whitespace().next().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(names, expected);
+
+    let json = f.ok(&[
+        "vault",
+        "lockboxes",
+        "list",
+        "--format",
+        "json",
+        "--with-description",
+    ]);
+    let names = serde_json::Deserializer::from_slice(&json.stdout)
+        .into_iter::<serde_json::Value>()
+        .map(|row| row.unwrap()["name"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(names, expected);
+
+    f.ok(&["vault", "lockboxes", "aliases", "remove", "dev"]);
+    f.ok(&["vault", "lockboxes", "aliases", "remove", "zulu"]);
+    let tsv = f.ok(&["vault", "lockboxes", "ls", "--format", "tsv"]);
+    let names = std::str::from_utf8(&tsv.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| line.split_once('\t').unwrap().0)
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["zulu.lbox", "alpha.lbox", "dev.lbox"]);
+}
+
+#[test]
 fn alias_listing_tracks_current_paths_and_reports_missing_targets() {
     let f = Fixture::new();
     let listing = || {
