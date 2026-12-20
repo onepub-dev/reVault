@@ -96,8 +96,8 @@ secrets.lbox variables set API_TOKEN --secret --interactive
 secrets.lbox variables export --format json
 secrets.lbox forms add /work/github --type login --name GitHub --interactive
 session auto-open disable
-vault profiles production backup ./production.profile-backup
-vault profiles restore ./production.profile-backup --name production
+vault profiles backup --to ./production.profile-backup production
+vault profiles restore ./production.profile-backup
 vault contacts import alice ./alice.pub --fingerprint example --fingerprint-channel in-person
 access refresh --all production --dry-run
 backup.lbox mirrors project create --from ./project --to /projects/project

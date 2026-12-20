@@ -159,6 +159,7 @@ select_key_pair	Native-only credential administration or metadata outside the sc
 recipient_label	Native-only credential administration or metadata outside the scoped file access API.
 known_owner_recipient	CLI local recipient selection and verified owner hints for authorising signed writes.
 recipient_profiles	CLI local recipient selection and verified owner hints for authorising signed writes.
+protected_recipients	CLI session diagnostics use local labels to suggest a protected Profile without unlocking it. No new file access operation.
 remember_verified_owner	CLI local recipient selection and verified owner hints for authorising signed writes.
 open_machine	Native service provisioning and platform credential access. The ABI has no machine credential provider contract.
 provider	Native service provisioning and platform credential access. The ABI has no machine credential provider contract.
