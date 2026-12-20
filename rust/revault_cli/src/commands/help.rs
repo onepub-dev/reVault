@@ -2055,12 +2055,12 @@ fn vault_command(verbose: bool) -> Command {
                 .arg_required_else_help(true)
                 .subcommand(
                     Command::new("list")
-                        .about("List lockboxes remembered by the vault.")
+                        .about("List remembered lockboxes in alias order.")
                         .visible_alias("ls")
                         .after_help(verbose_help(
                             verbose,
                             "Examples:\n  lockbox vault lockboxes list\n  lockbox vault lockboxes list --with-description\n  lockbox vault lockboxes list --format json",
-                            "Context:\n  The vault lockboxes list command reports remembered lockboxes, including file state, signed-owner status, compact file size, lockbox id, and path. --with-description attempts to open each lockbox and includes its encrypted description when available.",
+                            "Context:\n  If a lockbox has several aliases, the first in case-sensitive alphabetical order determines its position. Lockboxes without an alias follow in path order. The list includes file state, signed-owner status, compact file size, lockbox id, and path. --with-description attempts to open each lockbox and includes its encrypted description when available.",
                         ))
                         .arg(output_format_arg())
                         .arg(

@@ -1720,10 +1720,21 @@ fn list_contacts_with_format(format: OutputFormat) -> CliResult<()> {
 
 fn list_known_lockboxes_with_format(format: OutputFormat, with_description: bool) -> CliResult<()> {
     let vault = default_vault()?;
-    let mut rows = Vec::<KnownLockboxListRow>::new();
-    for lockbox in vault.list_known_lockboxes()? {
-        rows.push(known_lockbox_list_row(&lockbox, with_description));
+    // The Vault lists aliases by name, so keep the first alias for each identity.
+    let mut first_alias = std::collections::HashMap::new();
+    for alias in vault.list_lockbox_aliases()? {
+        first_alias.entry(alias.lockbox_id).or_insert(alias.name);
     }
+    let mut lockboxes = vault.list_known_lockboxes()?;
+    // The stable sort preserves the Vault's path order for unaliased lockboxes.
+    lockboxes.sort_by_cached_key(|lockbox| {
+        let alias = first_alias.get(&lockbox.lockbox_id);
+        (alias.is_none(), alias)
+    });
+    let rows = lockboxes
+        .iter()
+        .map(|lockbox| known_lockbox_list_row(lockbox, with_description))
+        .collect::<Vec<_>>();
     match format {
         OutputFormat::Table => print_known_lockbox_table(&rows, with_description),
         OutputFormat::Tsv | OutputFormat::Json => {
