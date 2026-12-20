@@ -230,7 +230,12 @@ static class Conformance
         // Both writable and read-only handles are closed before the path probe.
         Check(Api.ProbeVaultStructureVersion(root, password) == Api.CurrentVaultStructureVersion, "vault probe"); Pass("vault_directory_probe_structure_version", 2);
         Api.ChangeVaultPassword(root, password, changed); Pass("vault_directory_change_password"); using (var opened = Api.OpenVault(root, changed)) Check(opened.StructureVersion > 0, "reopen"); Pass("vault_directory_open"); Console.WriteLine($"ARTIFACT\tcsharp\tvault-opened\t{root}");
-        using (var opened = Api.OpenOrCreateVault(root, changed)) Check(opened.StructureVersion > 0, "open create"); Pass("vault_directory_open_or_create");
+        using (var opened = Api.OpenOrCreateVault(root, changed)) {
+            Check(opened.StructureVersion > 0, "open create"); Pass("vault_directory_open_or_create");
+            using (var scoped = opened.UnlockProfile("scoped", Bytes("independent conformance credential"), global::Revault.Revault.ProfileOperation.CreateKeyPair))
+                Pass("vault_profile_unlock");
+            Pass("vault_profile_free");
+        }
         using (var exchange = Api.OpenContactExchange(Path.Combine(root, "local-vault.lbox"), changed)) {
             Pass("contact_exchange_open"); Check(exchange.List(offline: true).Count == 0, "empty exchange status"); Pass("contact_exchange_execute");
         }

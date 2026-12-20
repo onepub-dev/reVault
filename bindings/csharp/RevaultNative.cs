@@ -302,6 +302,10 @@ internal static partial class RevaultNative
     [DllImport("revault_api", CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr vault_directory_open(IntPtr root, nuint root_len, IntPtr password, nuint password_len);
     [DllImport("revault_api", CallingConvention = CallingConvention.Cdecl)]
+    public static extern IntPtr vault_profile_unlock(IntPtr vault, IntPtr name, nuint nameLen, IntPtr secret, nuint secretLen, uint operation);
+    [DllImport("revault_api", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vault_profile_free(IntPtr handle);
+    [DllImport("revault_api", CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr contact_exchange_open(IntPtr root, nuint root_len, IntPtr password, nuint password_len);
     [DllImport("revault_api", CallingConvention = CallingConvention.Cdecl)]
     public static extern uint vault_structure_version_current();

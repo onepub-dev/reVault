@@ -867,6 +867,14 @@ internal sealed class BindingOperations
         fixed (byte* passwordPointer = password)
         { return Require(RevaultNative.vault_directory_open((IntPtr)rootBytesPointer, (nuint)rootBytes.Length, (IntPtr)passwordPointer, (nuint)password.Length)); }
     }
+    public unsafe IntPtr UnlockProfile(IntPtr vault, string name, byte[] secret, uint operation)
+    {
+        var encoded = Encoding.UTF8.GetBytes(name);
+        fixed (byte* n = encoded)
+        fixed (byte* s = secret)
+            return Require(RevaultNative.vault_profile_unlock(vault, (IntPtr)n, (nuint)encoded.Length, (IntPtr)s, (nuint)secret.Length, operation));
+    }
+    public void FreeProfile(IntPtr handle) => RevaultNative.vault_profile_free(handle);
     public unsafe IntPtr ContactExchangeOpen(string root, byte[] password)
     {
         var rootBytes = Encoding.UTF8.GetBytes(root);

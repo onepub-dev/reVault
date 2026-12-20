@@ -1404,8 +1404,33 @@ module Revault
     def initialize(value = '') super(value.to_s.encode(Encoding::UTF_8)) end
   end
 
+  # Local credential. Close each opened file separately.
+  class ProtectedProfile < OwnedHandle
+    # Release the native Profile.
+    def free
+      @operations.free_profile(@native_handle) if @native_handle
+      @native_handle = nil
+    end
+    # Create a signed file. Password Profiles require an owner signer.
+    def create_lockbox(path, signer: nil) = profile_file(path, 'create', signer)
+    # Open a shared reader or exclusive writer.
+    def open_lockbox(path, writable: false, signer: nil) = profile_file(path, writable ? 'write' : 'read', signer)
+    private
+    # Open a native file using this Profile.
+    def profile_file(path, mode, signer)
+      raise 'Profile is closed' unless @native_handle
+      raise ArgumentError, 'Expected owner signing key' if signer && !signer.is_a?(ProfileSigningKeyPair)
+      Lockbox.new(@operations, @operations.lockbox_file(path, mode, 'protected-profile', '', @native_handle, signer&.native_handle, 'bytes', 64 << 20, 'interactive', 'auto', 0))
+    end
+  end
   # Persistent encrypted local store for profiles, keys, contacts and metadata.
   class Vault < VaultStore
+    # Unlock by UTF-8 name and credential. Create and protect persist enrolment.
+    def unlock_profile(name, credential, operation: :unlock)
+      op = %i[unlock create_key_pair create_password protect_key_pair protect_password desktop_approval].index(operation)
+      raise ArgumentError, 'Invalid Profile operation' unless op
+      ProtectedProfile.new(@operations, @operations.unlock_profile(@native_handle, name, credential.to_str, op))
+    end
     # Constructors for the persistent store lifecycle.
     class << self
       # Open an existing store without creating or replacing it.

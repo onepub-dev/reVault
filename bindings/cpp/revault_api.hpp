@@ -918,6 +918,7 @@ class Lockbox {
   void* native_handle() const { return handle_; }
 
  private:
+  friend class ProtectedProfile;
   explicit Lockbox(void* handle) : handle_(handle) {
     if (!handle_) throw std::runtime_error(buffer_last_error());
   }
@@ -934,10 +935,42 @@ class Lockbox {
   void* handle_;
 };
 
+/** Select independent unlock or persistent passphrase enrolment. */
+enum class ProfileOperation : std::uint32_t { Unlock,CreateKeyPair,CreatePassword,ProtectKeyPair,ProtectPassword,DesktopApproval };
+/** Scoped native credential. Close each file independently. */
+class ProtectedProfile {
+  friend class Vault;
+  void* handle_;
+  explicit ProtectedProfile(void* handle) : handle_(handle) {
+    if (!handle) throw std::runtime_error(buffer_last_error());
+  }
+  Lockbox file(const std::string& path, const char* mode, const ProfileSigningKeyPair* signer) const {
+    return Lockbox(detail::file_handle(path,mode,"protected-profile",{},handle_,
+        signer ? signer->native_handle() : nullptr,"bytes",64ull<<20,"interactive","auto",0));
+  }
+ public:
+  /** Credentials cannot be copied. */
+  ProtectedProfile(const ProtectedProfile&) = delete;
+  /** Credentials cannot be copied. */
+  ProtectedProfile& operator=(const ProtectedProfile&) = delete;
+  /** Release the native credential. */
+  ~ProtectedProfile() { vault_profile_free(handle_); }
+  /** Create a new signed file. Password Profiles need an owner signer. */
+  Lockbox create_lockbox(const std::string& path, const ProfileSigningKeyPair* signer=nullptr) const { return file(path,"create",signer); }
+  /** Open a shared reader. */
+  Lockbox open_lockbox(const std::string& path) const { return file(path,"read",nullptr); }
+  /** Open an exclusive writer. Commit before closing. */
+  Lockbox open_for_write(const std::string& path, const ProfileSigningKeyPair* signer=nullptr) const { return file(path,"write",signer); }
+};
+
 /** A writable, password-protected store for Profile keys, contacts, forms,
  * backups, and remembered lockbox paths; lockbox contents remain separate. */
 class Vault {
  public:
+  /** Unlock a named Profile with caller-owned UTF-8 bytes. Wipe after use. */
+  ProtectedProfile unlock_profile(const std::string& name, const std::vector<std::uint8_t>& credential, ProfileOperation op=ProfileOperation::Unlock) const {
+    return ProtectedProfile(vault_profile_unlock(handle_,name.data(),name.size(),credential.data(),credential.size(),static_cast<std::uint32_t>(op)));
+  }
   /** Returns the current structure version. */
   static std::uint32_t current_structure_version() { return vault_structure_version_current(); }
   /** Determines structure version without fully opening it. */

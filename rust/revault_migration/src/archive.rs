@@ -287,6 +287,40 @@ pub fn import_archive<P: MigrationPassphrase + ?Sized>(
     output: &Path,
     signing_key: &OwnerSigningKeyPair,
 ) -> Result<u64> {
+    import_with_owner(artifact, artifact_passphrase, output, |created, owner| {
+        if owner.is_some_and(|expected| signing_key.fingerprint().ok().as_deref() != Some(expected))
+        {
+            return Err(MigrationError::InvalidHeader(
+                "the established owner's signing key is required".into(),
+            ));
+        }
+        created.set_owner_signing_key(signing_key.try_clone().map_err(core_error)?);
+        Ok(())
+    })
+}
+
+/// Import a signed archive using an unlocked Profile without exporting its keys.
+pub fn import_archive_with_profile<P: MigrationPassphrase + ?Sized>(
+    artifact: &Path,
+    artifact_passphrase: &P,
+    output: &Path,
+    profile: &revault_vault_api::ProtectedProfile,
+) -> Result<u64> {
+    import_with_owner(artifact, artifact_passphrase, output, |created, owner| {
+        let owner =
+            owner.ok_or_else(|| MigrationError::InvalidHeader("missing archive owner".into()))?;
+        profile
+            .sign_migration_destination(created, owner)
+            .map_err(core_error)
+    })
+}
+
+fn import_with_owner<P: MigrationPassphrase + ?Sized>(
+    artifact: &Path,
+    artifact_passphrase: &P,
+    output: &Path,
+    attach: impl Fn(&mut Lockbox, Option<&str>) -> Result<()>,
+) -> Result<u64> {
     if output.exists() {
         return Err(MigrationError::Io(format!(
             "destination already exists: {}",
@@ -395,14 +429,7 @@ pub fn import_archive<P: MigrationPassphrase + ?Sized>(
                         "archive version and format choices are inconsistent or unsupported".into(),
                     ));
                 }
-                created.set_owner_signing_key(signing_key.try_clone().map_err(core_error)?);
-                if owner_fingerprint.as_deref().is_some_and(|expected| {
-                    signing_key.fingerprint().ok().as_deref() != Some(expected)
-                }) {
-                    return Err(MigrationError::InvalidHeader(
-                        "the established owner's signing key is required".into(),
-                    ));
-                }
+                attach(&mut created, owner_fingerprint.as_deref())?;
                 created
                     .import_migration_key_directory(key_directory.as_slice())
                     .map_err(core_error)?;

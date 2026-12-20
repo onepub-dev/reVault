@@ -46,6 +46,21 @@ pub(super) fn writes_lockbox(command: &str, args: &ArgMatches) -> bool {
 }
 
 pub(super) fn discover(path: &str, write: bool) -> CliResult<Option<String>> {
+    discover_recipient(path, write, None)
+}
+
+pub(super) fn discover_for_migration(
+    path: &str,
+    password: &SecretString,
+) -> CliResult<Option<String>> {
+    discover_recipient(path, true, Some(password))
+}
+
+fn discover_recipient(
+    path: &str,
+    write: bool,
+    password: Option<&SecretString>,
+) -> CliResult<Option<String>> {
     let Ok(file) = revault_lockbox_api::Lockbox::inspect_file(path) else {
         return Ok(None);
     };
@@ -66,7 +81,11 @@ pub(super) fn discover(path: &str, write: bool) -> CliResult<Option<String>> {
     }
     // Shell completion deliberately avoids platform credential prompts.
     // Actual commands can also resolve a recipient on a cold desktop.
-    let vault = if super::machine::configured()? {
+    let vault = if let Some(password) = password {
+        Some(revault_vault_api::ReadOnlyVaultDirectory::open_default(
+            password,
+        )?)
+    } else if super::machine::configured()? {
         let password = super::machine::password()?
             .ok_or_else(|| cli_error("machine credential disappeared"))?;
         Some(revault_vault_api::ReadOnlyVaultDirectory::open_default(

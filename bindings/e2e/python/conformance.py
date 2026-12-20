@@ -831,6 +831,12 @@ def vault_lifecycle(runtime: Runtime) -> None:
     opened_or_created = lib.vault_directory_open_or_create(root_data, len(root_bytes), new_password, len(new_password_bytes))
     check(opened_or_created, runtime.error())
     passed("vault_directory_open_or_create", 1)
+    independent = b"independent conformance credential"
+    scoped = lib.vault_profile_unlock(opened_or_created, data(b"scoped"), 6, data(independent), len(independent), 1)
+    check(bool(scoped), "create independent profile")
+    passed("vault_profile_unlock", 1)
+    lib.vault_profile_free(scoped)
+    passed("vault_profile_free", 1)
     lib.vault_directory_free(opened_or_created)
     with binding.ContactExchange.open(root / 'local-vault.lbox', new_password_bytes) as exchange:
         passed('contact_exchange_open', 1)

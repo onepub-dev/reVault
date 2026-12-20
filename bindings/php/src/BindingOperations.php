@@ -708,6 +708,11 @@ final class BindingOperations
     {
         return $this->withBytes($password, fn(CData $passwordPointer, int $passwordLength) => $this->requireHandle($this->ffi->vault_directory_open($root, strlen($root), $passwordPointer, $passwordLength)));
     }
+    public function unlockProfile(CData $vault, string $name, string $secret, int $op): CData
+    {
+        return $this->withBytes($secret, fn(CData $ptr, int $len) => $this->requireHandle($this->ffi->vault_profile_unlock($vault, $name, strlen($name), $ptr, $len, $op)));
+    }
+    public function freeProfile(CData $handle): void { $this->ffi->vault_profile_free($handle); }
     public function contactExchangeOpen(string $root, string $password): CData
     {
         return $this->withBytes($password, fn(CData $passwordPointer, int $passwordLength) => $this->requireHandle($this->ffi->contact_exchange_open($root, strlen($root), $passwordPointer, $passwordLength)));

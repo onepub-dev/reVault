@@ -3056,6 +3056,7 @@ version = "0.2.50"
 dependencies = [
  "criterion",
  "flatbuffers",
+ "revault_authenticator",
  "revault_key_server",
  "revault_lockbox_api 0.0.70",
  "revault_vault_api 0.0.71",

@@ -1142,6 +1142,13 @@ static void vault_lifecycle(void) {
       root, strlen(root), new_password, sizeof(new_password) - 1);
   CHECK(opened_or_created != NULL, "open or create existing vault");
   PASS(vault_directory_open_or_create, 1);
+  const uint8_t independent[] = "independent conformance credential";
+  void *protected_profile = vault_profile_unlock(opened_or_created, "scoped", 6,
+      independent, sizeof(independent) - 1, 1);
+  CHECK(protected_profile != NULL, "create independent profile");
+  PASS(vault_profile_unlock, 1);
+  vault_profile_free(protected_profile);
+  PASS(vault_profile_free, 1);
   vault_directory_free(opened_or_created);
   char exchange_path[1024];
   snprintf(exchange_path, sizeof(exchange_path), "%s/local-vault.lbox", root);

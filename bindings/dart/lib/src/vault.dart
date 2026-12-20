@@ -15,7 +15,94 @@ import 'package:revault_api/src/revault.dart';
 import 'package:revault_api/src/secret_string.dart';
 
 import 'domain_models.dart';
+import 'lockbox_options.dart';
 import 'exceptions.dart';
+
+/// Select an existing credential or explicitly enrol a new passphrase.
+enum ProfileOperation {
+  /// Use the current passphrase or recovery code.
+  unlock,
+
+  /// Create a key-pair Profile.
+  createKeyPair,
+
+  /// Create a generated-password Profile.
+  createPassword,
+
+  /// Independently protect an existing key pair.
+  protectKeyPair,
+
+  /// Independently protect an existing generated password.
+  protectPassword,
+
+  /// Supply an empty credential for a desktop PIN or FIDO2 prompt.
+  desktopApproval,
+}
+
+/// Local access for at most five minutes. Close each Lockbox separately.
+///
+/// ```dart
+/// final profile = vault.unlockProfile('work', phrase);
+/// final box = profile.openLockbox(path);
+/// try { print(box.list('/')); } finally { box.close(); profile.close(); }
+/// ```
+final class ProtectedProfile extends Owned {
+  ProtectedProfile._(super.runtime, super.handle);
+
+  Lockbox _file(String path, String mode, ProfileSigningKeyPair? owner) {
+    const options = LockboxOptions();
+    return Lockbox.internal(
+      runtime,
+      runtime.operations.lockboxFile(
+        path,
+        mode,
+        'protected-profile',
+        Uint8List(0),
+        handle,
+        owner?.handle ?? ffi.nullptr,
+        options.cacheMode.nativeName,
+        options.cacheBytes,
+        options.workload.nativeName,
+        options.worker.nativeName,
+        options.jobs,
+      ),
+    );
+  }
+
+  /// Create a signed file. Supply the owner signer for a password Profile.
+  ///
+  /// ```dart
+  /// final box = profile.createLockbox(path);
+  /// try { box.commit(); } finally { box.close(); }
+  /// ```
+  Lockbox createLockbox(String path, {ProfileSigningKeyPair? signer}) =>
+      _file(path, 'create', signer);
+
+  /// Open a shared reader or exclusive writer. Commit changes before close.
+  ///
+  /// ```dart
+  /// final box = profile.openLockbox(path);
+  /// try { print(box.list('/')); } finally { box.close(); }
+  /// ```
+  Lockbox openLockbox(
+    String path, {
+    bool writable = false,
+    ProfileSigningKeyPair? signer,
+  }) => _file(path, writable ? 'write' : 'read', signer);
+
+  /// Release credentials without closing open files.
+  ///
+  /// ```dart
+  /// final profile = vault.unlockProfile('work', phrase);
+  /// try { profile.openLockbox(path).close(); } finally { profile.close(); }
+  /// ```
+  void close() {
+    if (!disposed) {
+      runtime.nativeExtensions.freeProfile(handle);
+      handle = ffi.nullptr;
+    }
+  }
+}
 
 /// A writable, password-protected metadata store for one reVault installation.
 ///
@@ -35,6 +122,30 @@ import 'exceptions.dart';
 /// }
 /// ```
 final class Vault extends Owned {
+  /// Unlock a named Profile with a caller-owned UTF-8 credential.
+  /// Create and protect operations persist passphrase enrolment.
+  ///
+  /// ```dart
+  /// final profile = vault.unlockProfile('work', passphrase);
+  /// try { profile.openLockbox(path).close(); } finally { profile.close(); }
+  /// ```
+  ProtectedProfile unlockProfile(
+    String name,
+    SecretString credential, {
+    ProfileOperation operation = ProfileOperation.unlock,
+  }) => ProtectedProfile._(
+    runtime,
+    credential.withBytes(
+      (secret) => runtime.operations.unlockProfile(
+        runtime.nativeExtensions,
+        handle,
+        name,
+        secret,
+        operation.index,
+      ),
+    ),
+  );
+
   /// @nodoc
   Vault.internal(super.runtime, super.handle);
 

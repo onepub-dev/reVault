@@ -29,14 +29,44 @@ retains portable Lockbox and key operations, but browser execution does not
 provide the complete API because browsers cannot provide Vault directories, a
 platform credential store, or a Session Agent process.
 
-The native CLI's independently protected Profiles are currently a Rust Vault
-API feature, not a foreign-language binding feature. The shared C ABI has no
-independently unlocked Profile handle, factor-enrolment transport, or FIDO2
-assertion flow; the exclusions are recorded in
-[`api/rust-only-exclusions.tsv`](api/rust-only-exclusions.tsv). A binding must
-add those Rust and ABI operations and a host-appropriate approval and hardware
-ceremony before offering protected Profile commands. Ordinary Vault Profiles
-and Lockbox operations remain available through the existing facades.
+## Independently protected Profiles
+
+Use `Vault.unlockProfile` (Python and Ruby use `unlock_profile`) to obtain a
+local Profile handle. The default operation unlocks with the independent
+passphrase or raw recovery code. Select `CreateKeyPair` or `CreatePassword`
+to enrol a new Profile, or `ProtectKeyPair` or `ProtectPassword` for an existing
+one. These operations persist a change before returning the unlocked handle.
+Use a UTF-8 passphrase of at least 15 characters distinct from the Vault
+passphrase. Wipe caller-owned input after use. Immutable string copies
+cannot be wiped by the binding.
+
+For a Profile already enrolled through the CLI, select `DesktopApproval` and
+supply zero credential bytes. On Linux, macOS and Windows, Rust requests the
+desktop PIN or a fresh assertion from an enrolled FIDO2 key. The approval
+covers Profile access for up to five minutes. Close the Profile promptly.
+An open Lockbox retains its own key and file lock until closed. No Session
+Agent entry is created. The desktop PIN guards accidental use by local
+applications. Processes with the same OS privileges can access desktop storage.
+
+```python
+from revault_api import ProfileOperation, SecretString, Vault
+
+with Vault.open(root, vault_passphrase) as vault:
+    with SecretString(profile_phrase) as credential:
+        with vault.unlock_profile("work", credential, operation=ProfileOperation.CREATE_KEY_PAIR) as profile:
+            with profile.create_lockbox(path) as box:
+                box.set_variable("STATUS", "ready")
+                box.commit()
+        with vault.unlock_profile("work", credential) as profile:
+            with profile.open_lockbox(path) as reader:
+                assert reader.get_variable("STATUS") == "ready"
+```
+
+Use a shared reader for inspection. Request writable access explicitly to
+edit and commit. Password Profiles require a separate owner signing key for
+creation and writes. A key-pair Profile supplies its own signer. Enrol and
+manage hardware devices through the CLI. The source-native Rust facade also
+exposes enrolment and verified assertion APIs for custom hosts.
 
 The optional `revault_lockbox_api` `external-source` feature is a Rust embedding
 API, including custom WASM wrappers. It does not add C ABI operations or change
@@ -85,8 +115,8 @@ files live only in internal package locations; Ruby, Lua, and C use small
 private readers because the official compiler does not provide a suitable
 generator for those targets.
 
-The generated declaration surface covers all 230 exported C ABI functions:
-the ABI-version query plus 229 domain functions. C++, C, PHP, Swift, Lua, and Ruby
+The generated declaration surface covers all 243 exported C ABI functions:
+the ABI-version query plus 242 domain functions. C++, C, PHP, Swift, Lua, and Ruby
 consume the header or the complete native symbol table directly; Java/Kotlin
 use the generated Java FFM method-handle surface and typed facade.
 The generated low-level surfaces are intentionally separate from the typed
@@ -190,7 +220,7 @@ inputs consumed by the Rust tool rather than release scripts.
    ecosystem package exclusively from them.
 3. Install every claimed language/target package in a clean GitHub Actions
    consumer with no build tree or native-library override. The test must record
-   the installed native path and archive hash before exercising all 229 calls.
+   the installed native path and archive hash before exercising the conformance calls.
    Rust is the explicit source-native exception: its consumer runs the complete
    `public_api_suite` and `vault_api` suites after `cargo package`, securely
    unpacks the `.crate` into a clean consumer, and records that archive's hash;

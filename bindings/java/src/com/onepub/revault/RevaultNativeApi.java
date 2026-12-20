@@ -138,6 +138,7 @@ final class RevaultNativeApi {
   public final MethodHandle vault_key_hex_encode;
   public final MethodHandle vault_key_hex_decode;
   public final MethodHandle vault_directory_open;
+  public final MethodHandle vault_profile_unlock, vault_profile_free;
   public final MethodHandle contact_exchange_open;
   public final MethodHandle vault_structure_version_current;
   public final MethodHandle vault_directory_probe_structure_version;
@@ -385,6 +386,8 @@ final class RevaultNativeApi {
     vault_key_hex_encode = linker.downcallHandle(symbols.find("vault_key_hex_encode").orElseThrow(), FunctionDescriptor.of(BUFFER, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG));
     vault_key_hex_decode = linker.downcallHandle(symbols.find("vault_key_hex_decode").orElseThrow(), FunctionDescriptor.of(BUFFER, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG));
     vault_directory_open = linker.downcallHandle(symbols.find("vault_directory_open").orElseThrow(), FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG));
+    vault_profile_unlock = linker.downcallHandle(symbols.find("vault_profile_unlock").orElseThrow(), FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG, ValueLayout.JAVA_INT));
+    vault_profile_free = linker.downcallHandle(symbols.find("vault_profile_free").orElseThrow(), FunctionDescriptor.ofVoid(ValueLayout.ADDRESS));
     contact_exchange_open = linker.downcallHandle(symbols.find("contact_exchange_open").orElseThrow(), FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG));
     vault_structure_version_current = linker.downcallHandle(symbols.find("vault_structure_version_current").orElseThrow(), FunctionDescriptor.of(ValueLayout.JAVA_INT));
     vault_directory_probe_structure_version = linker.downcallHandle(symbols.find("vault_directory_probe_structure_version").orElseThrow(), FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG));

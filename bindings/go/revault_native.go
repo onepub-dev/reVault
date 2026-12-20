@@ -392,6 +392,10 @@ func (native) VaultKeyHexDecode(text unsafe.Pointer, len C.size_t) C.RevaultBuff
 func (native) VaultDirectoryOpen(root unsafe.Pointer, root_len C.size_t, password unsafe.Pointer, password_len C.size_t) unsafe.Pointer {
 	return C.vault_directory_open((*C.char)(root), root_len, (*C.uint8_t)(password), password_len)
 }
+func (native) VaultProfileUnlock(vault unsafe.Pointer, name string, secret []byte, op uint32) unsafe.Pointer {
+	return C.vault_profile_unlock(vault, charPointer(name), C.size_t(len(name)), bytePointer(secret), C.size_t(len(secret)), C.uint32_t(op))
+}
+func (native) VaultProfileFree(handle unsafe.Pointer) { C.vault_profile_free(handle) }
 func (native) ContactExchangeOpen(root unsafe.Pointer, root_len C.size_t, password unsafe.Pointer, password_len C.size_t) unsafe.Pointer {
 	return C.contact_exchange_open((*C.char)(root), root_len, (*C.uint8_t)(password), password_len)
 }

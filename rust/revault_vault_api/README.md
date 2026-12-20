@@ -25,6 +25,15 @@ Profile, use `create_password_lockbox` and `open_password_for_write` with the
 Lockbox owner's signing key. Those methods keep the password inside the handle;
 `password` is available when an application explicitly needs to reveal it.
 
+For migration, use `ReadOnlyVaultDirectory::recipient_profiles` with the
+Lockbox ID and current slot IDs to find local candidates. The labels are hints.
+Authenticate the source with `ProtectedProfile::open`. When rebuilding a signed
+archive, `revault_migration::import_archive_with_profile` reads the owner
+fingerprint from the authenticated artifact and calls
+`ProtectedProfile::sign_migration_destination`. Only a matching active or
+retained signing key can sign the copy. A password Profile needs a separate
+owner key for this step.
+
 The host application must perform the FIDO2 ceremony and verify the assertion
 before passing its secret to `unlock_fido_profile` or the device-management
 methods. The Vault API does not show the CLI's desktop approval dialog on an

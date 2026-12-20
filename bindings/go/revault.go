@@ -989,6 +989,65 @@ type vaultStore struct{ handle unsafe.Pointer }
 // implementation owns its native handle and must be closed.
 type Vault struct{ *vaultStore }
 
+// ProfileOperation selects unlock or persistent passphrase enrolment.
+type ProfileOperation uint32
+
+const (
+	// ProfileUnlock selects Unlock.
+	ProfileUnlock ProfileOperation = iota
+	// ProfileCreateKeyPair selects CreateKeyPair.
+	ProfileCreateKeyPair
+	// ProfileCreatePassword selects CreatePassword.
+	ProfileCreatePassword
+	// ProfileProtectKeyPair selects ProtectKeyPair.
+	ProfileProtectKeyPair
+	// ProfileProtectPassword selects ProtectPassword.
+	ProfileProtectPassword
+	// ProfileDesktopApproval selects DesktopApproval.
+	ProfileDesktopApproval
+)
+
+// ProtectedProfile retains local credentials for up to five minutes.
+type ProtectedProfile struct{ handle unsafe.Pointer }
+
+// UnlockProfile calls vault_profile_unlock with caller-owned UTF-8 bytes. Wipe after use.
+func (v *Vault) UnlockProfile(name string, credential []byte, op ProfileOperation) (*ProtectedProfile, error) {
+	h := (native{}).VaultProfileUnlock(v.handle, name, credential, uint32(op))
+	if h == nil {
+		return nil, lastError()
+	}
+	return &ProtectedProfile{h}, nil
+}
+
+// Close calls vault_profile_free without closing independent Lockbox handles.
+func (p *ProtectedProfile) Close() {
+	(native{}).VaultProfileFree(p.handle)
+	p.handle = nil
+}
+
+func (p *ProtectedProfile) file(path, mode string, owner *ProfileSigningKeyPair) (*Lockbox, error) {
+	var signer unsafe.Pointer
+	if owner != nil {
+		signer = owner.handle
+	}
+	return lockboxFile(path, mode, "protected-profile", nil, p.handle, signer, LockboxOptions{CacheMode: "bytes", CacheBytes: 64 << 20, Workload: "interactive", Worker: "auto"})
+}
+
+// CreateLockbox creates a signed file. Only password Profiles require an owner.
+func (p *ProtectedProfile) CreateLockbox(path string, owner *ProfileSigningKeyPair) (*Lockbox, error) {
+	return p.file(path, "create", owner)
+}
+
+// OpenLockbox opens a shared reader.
+func (p *ProtectedProfile) OpenLockbox(path string) (*Lockbox, error) {
+	return p.file(path, "read", nil)
+}
+
+// OpenForWrite opens an exclusive writer. Commit edits before closing.
+func (p *ProtectedProfile) OpenForWrite(path string, owner *ProfileSigningKeyPair) (*Lockbox, error) {
+	return p.file(path, "write", owner)
+}
+
 // OpenVault opens an existing persistent vault. It never creates or replaces
 // the vault and the vaultPassphrase remains caller-owned.
 func OpenVault(root string, vaultPassphrase []byte) (*Vault, error) {

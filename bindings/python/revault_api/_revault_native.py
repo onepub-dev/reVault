@@ -254,6 +254,10 @@ def configure_native(library, buffer_type):
     library.vault_key_hex_decode.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
     library.vault_key_hex_decode.restype = buffer_type
     library.vault_directory_open.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t]
+    library.vault_profile_unlock.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32]
+    library.vault_profile_unlock.restype = ctypes.c_void_p
+    library.vault_profile_free.argtypes = [ctypes.c_void_p]
+    library.vault_profile_free.restype = None
     library.contact_exchange_open.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t]
     library.vault_directory_open.restype = ctypes.c_void_p
     library.contact_exchange_open.restype = ctypes.c_void_p

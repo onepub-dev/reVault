@@ -1665,6 +1665,35 @@ class LocalSession extends OwnedHandle
 
 }
 
+/** Independent unlock or persistent enrolment. */
+enum ProfileOperation: int
+{
+    case Unlock = 0;
+    case CreateKeyPair = 1;
+    case CreatePassword = 2;
+    case ProtectKeyPair = 3;
+    case ProtectPassword = 4;
+    case DesktopApproval = 5;
+}
+/** Expiring credentials. Close each opened file separately. */
+final class ProtectedProfile extends OwnedHandle
+{
+    private bool $closed = false;
+    /** Release this credential. */
+    public function free(): void
+    {
+        if (!$this->closed) { $this->operations->freeProfile($this->handle); $this->closed = true; }
+    }
+    private function file(string $path, string $mode, ?ProfileSigningKeyPair $signer): Lockbox
+    {
+        if ($this->closed) throw new \LogicException('Profile is closed');
+        return new Lockbox($this->operations, $this->operations->lockboxFile($path, $mode, 'protected-profile', '', $this->handle, $signer?->nativeHandle(), 'bytes', 67108864, 'interactive', 'auto', 0));
+    }
+    /** Create a signed file. Password Profiles require an owner signer. */
+    public function createLockbox(string $path, ?ProfileSigningKeyPair $signer = null): Lockbox { return $this->file($path, 'create', $signer); }
+    /** Open a shared reader or exclusive writer. */
+    public function openLockbox(string $path, bool $writable = false, ?ProfileSigningKeyPair $signer = null): Lockbox { return $this->file($path, $writable ? 'write' : 'read', $signer); }
+}
 /**
  * Persistent encrypted local store for profiles, keys, contacts, forms, and
  * remembered Lockbox access.
@@ -1675,6 +1704,11 @@ class LocalSession extends OwnedHandle
  */
 final class Vault extends VaultStore
 {
+    /** Unlock by UTF-8 name and credential. Explicit enrolment persists. */
+    public function unlockProfile(string $name, string $credential, ProfileOperation $operation = ProfileOperation::Unlock): ProtectedProfile
+    {
+        return new ProtectedProfile($this->operations, $this->operations->unlockProfile($this->handle, $name, $credential, $operation->value));
+    }
     /** Opens an existing Vault with its passphrase. */
     public static function open(string $root, string $vaultPassphrase): self
     { return Revault::load()->vaultDirectoryOpen($root, $vaultPassphrase); }

@@ -71,6 +71,7 @@ class _OwnedSecret:
 
     def __init__(self, value=b""):
         self._bytes = bytearray(value.encode() if isinstance(value, str) else value)
+        self._closed = False
 
     def __bytes__(self):
         return bytes(self._bytes)
@@ -80,6 +81,7 @@ class _OwnedSecret:
 
     def close(self):
         self._bytes[:] = b"\0" * len(self._bytes)
+        self._closed = True
 
     def __enter__(self):
         return self
@@ -1577,8 +1579,61 @@ def _LocalVault_free(self):
     return _call(self, 'vault_free', ())
 LocalVault.free = _LocalVault_free
 
+class ProfileOperation(Enum):
+    """Select existing access or explicitly enrol a passphrase."""
+    UNLOCK = 0
+    CREATE_KEY_PAIR = 1
+    CREATE_PASSWORD = 2
+    PROTECT_KEY_PAIR = 3
+    PROTECT_PASSWORD = 4
+    DESKTOP_APPROVAL = 5
+
+
+class ProtectedProfile(_OwnedHandle):
+    """Five-minute Profile access. Use as a context manager and close each Lockbox separately."""
+    def free(self):
+        """Release the Profile's native credentials."""
+        if self._handle:
+            self._lib.vault_profile_free(self._handle)
+            self._handle = None
+
+    def _file(self, path, mode, signer):
+        if not self._handle: raise RevaultError("Profile is closed")
+        if signer is not None and not isinstance(signer, ProfileSigningKeyPair):
+            raise TypeError("Expected a Profile signing key pair")
+        return _call(self, 'lockbox_file', (str(path), mode, 'protected-profile', b'',
+            self._handle, signer._handle if signer else None, 'bytes', 64 << 20, 'interactive', 'auto', 0))
+
+    def create_lockbox(self, path, *, signer=None):
+        """Create a new signed file. Password Profiles require a separate owner signer."""
+        return self._file(path, 'create', signer)
+
+    def open_lockbox(self, path, *, writable=False, signer=None):
+        """Open a shared reader or exclusive writer. Commit edits before closing."""
+        return self._file(path, 'write' if writable else 'read', signer)
+
+
+
 class Vault(VaultDirectory):
     """Persistent encrypted local store for profiles, keys and metadata."""
+
+    def unlock_profile(self, name, credential, *, operation=ProfileOperation.UNLOCK):
+        """Unlock by UTF-8 name and SecretString. Explicit create/protect operations persist enrolment.
+
+        with vault.unlock_profile("work", phrase) as profile:
+            with profile.open_lockbox(path) as box:
+                print(box.storage_len())
+        """
+        if not isinstance(credential, SecretString) or not isinstance(operation, ProfileOperation):
+            raise TypeError("Expected SecretString and ProfileOperation")
+        if credential._closed:
+            raise RevaultError("Profile credential is closed")
+        raw = credential._bytes
+        pointer = (ctypes.c_ubyte * len(raw)).from_buffer(raw)
+        encoded = name.encode()
+        handle = self._lib.vault_profile_unlock(self._handle, encoded, len(encoded), pointer, len(raw), operation.value)
+        if not handle: raise RevaultError(_error(self._lib))
+        return ProtectedProfile(self._root, handle)
 
     @staticmethod
     def open(path, vault_passphrase):

@@ -697,6 +697,26 @@ public final class Revault {
     return operations.vaultRestoreDefault(path, overwrite);
   }
 
+  /** Independent unlock or persistent passphrase enrolment. */
+  public enum ProfileOperation { UNLOCK, CREATE_KEY_PAIR, CREATE_PASSWORD, PROTECT_KEY_PAIR, PROTECT_PASSWORD, DESKTOP_APPROVAL }
+  /** Local, expiring Profile access. Use try-with-resources. */
+  public final class ProtectedProfile implements AutoCloseable {
+    private MemorySegment handle;
+    private ProtectedProfile(MemorySegment handle) { this.handle = handle; }
+    private Lockbox file(String path, String mode, ProfileSigningKeyPair owner) {
+      ensureOpen(handle);
+      return new Lockbox(operations.lockboxFile(path, mode, "protected-profile", new byte[0], handle,
+          owner == null ? MemorySegment.NULL : owner.handle, "bytes", 64L << 20, "interactive", "auto", 0));
+    }
+    /** Create a signed file. Pass null for a key-pair Profile. */
+    public Lockbox createLockbox(String path, ProfileSigningKeyPair owner) { return file(path,"create",owner); }
+    /** Open a shared reader. */
+    public Lockbox openLockbox(String path) { return file(path,"read",null); }
+    /** Open an exclusive writer. Commit before closing. */
+    public Lockbox openForWrite(String path, ProfileSigningKeyPair owner) { return file(path,"write",owner); }
+    /** Release access without closing separately opened files. */
+    public void close() { if (handle != null) { operations.freeProfile(handle); handle = null; } }
+  }
   /**
    * Password-protected storage for Profile keys, contacts, forms, backups,
    * and known lockbox paths. This internal implementation base is exposed
@@ -705,6 +725,11 @@ public final class Revault {
   public class VaultHandle implements AutoCloseable {
     private MemorySegment handle;
     protected VaultHandle(MemorySegment handle) { this.handle = handle; }
+    /** Unlock a local Profile. Wipe the caller's UTF-8 credential after use. */
+    public ProtectedProfile unlockProfile(String name, byte[] credential, ProfileOperation operation) {
+      ensureOpen(handle);
+      return new ProtectedProfile(operations.unlockProfile(handle, name, credential, operation.ordinal()));
+    }
     MemorySegment detach() { var value = handle; handle = null; return value; }
     /** Returns the canonical root directory of this Vault. */
     public String root() { return operations.vaultDirectoryRoot(handle); }

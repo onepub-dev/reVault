@@ -109,7 +109,7 @@ pub(crate) fn open_existing_for_migration(
 ) -> CliResult<Lockbox<revault_lockbox_api::ReadOnly>> {
     ensure_lockbox_path_accessible_inner(path, false)?;
     match access {
-        Access::Protected(_) => return Err(cli_error("protected Profiles cannot perform migration")),
+        Access::Protected(profile) => return verify_open_identity(path, profile.open(path)?),
         Access::ContentKey(key) => return verify_open_identity(
             path,
             Lockbox::open(Path::new(path), LockboxOpen::ContentKey(key.try_clone()?))?,

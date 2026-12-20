@@ -28,13 +28,13 @@ pub(crate) fn run_matches(matches: &ArgMatches, access: &Access) -> CliResult<()
     match matches.subcommand() {
         Some(("vault", sub)) => vault_matches(sub),
         Some(("lockbox", sub)) => lockbox_matches(sub, access),
-        Some(("all", _)) => migrate_all(access),
+        Some(("all", sub)) => migrate_all(access, sub),
         Some((other, _)) => Err(cli_error(format!("unknown migration command: {other}"))),
         None => Err(cli_error("migrate requires vault, lockbox, or all")),
     }
 }
 
-fn migrate_all(access: &Access) -> CliResult<()> {
+fn migrate_all(access: &Access, args: &ArgMatches) -> CliResult<()> {
     if super::command_lockbox().is_some() {
         return Err(cli_error(
             "migrate all is not lockbox-scoped; run `lbx doctor migrate all --replace`",
@@ -79,7 +79,7 @@ fn migrate_all(access: &Access) -> CliResult<()> {
             }
             // Historical formats need their frozen exporters. The imported output's
             // preserved identity is checked before replacing the source below.
-            migrate_archive(PathBuf::from(&lockbox.path), true, None, None, access)
+            migrate_archive(PathBuf::from(&lockbox.path), true, None, None, access, args)
         })();
         super::set_command_lockbox(None);
         super::COMMAND_LOCKBOX_ID.with(|id| *id.borrow_mut() = None);
@@ -593,7 +593,7 @@ fn migrate_archive_direct(matches: &ArgMatches, access: &Access) -> CliResult<()
         .map(|value| super::aliases::resolve(value).map(|(path, _)| PathBuf::from(path)))
         .transpose()?;
     let exporter = matches.get_one::<String>("exporter").map(PathBuf::from);
-    migrate_archive(source, replace, requested_output, exporter, access)
+    migrate_archive(source, replace, requested_output, exporter, access, matches)
 }
 
 fn migrate_archive(
@@ -602,6 +602,7 @@ fn migrate_archive(
     requested_output: Option<PathBuf>,
     exporter: Option<PathBuf>,
     access: &Access,
+    args: &ArgMatches,
 ) -> CliResult<()> {
     require_destination(replace, requested_output.as_deref(), "lockbox")?;
     let vault_root = default_vault_dir()?;
@@ -642,17 +643,51 @@ fn migrate_archive(
         && source_version == u32::from(LOCKBOX_FORMAT_VERSION)
         && exporter.is_none()
     {
-        // A format number alone does not identify the current authenticated graph.
-        // Migration explicitly authorizes credential lookup even when the
-        // previous migration closed the Session Agent entry. Authenticate the
-        // archive without changing Auto Open or caching a new session key.
-        let _verified =
-            super::context::open_existing_for_migration(&source.to_string_lossy(), access)?;
-        println!(
-            "Lockbox already uses format version {LOCKBOX_FORMAT_VERSION}. No migration needed."
-        );
+        let inspection = Lockbox::inspect_file(&source)?;
+        if !inspection.header_readable || inspection.key_directory_copy_count == 0 {
+            return Err(cli_error(
+                "Cannot inspect the current Lockbox header or key directory",
+            ));
+        }
+        if super::COMMAND_LOCKBOX_ID.with(|id| {
+            id.borrow()
+                .is_some_and(|expected| expected != inspection.lockbox_id)
+        }) {
+            return Err(cli_error("Lockbox identity changed"));
+        }
+        println!("Lockbox already uses format version {LOCKBOX_FORMAT_VERSION}. No migration needed. Contents were not verified.");
         return Ok(());
     }
+    let explicit = args
+        .try_get_one::<String>("migration-profile")
+        .ok()
+        .flatten();
+    let builtin = source_version == u32::from(LOCKBOX_FORMAT_VERSION) && exporter.is_none();
+    let selected = if let Some(name) = explicit {
+        if !builtin || !matches!(access, Access::CacheOnly) {
+            return Err(cli_error(
+                "--profile requires the built-in reader without a raw key override",
+            ));
+        }
+        Some(name.clone())
+    } else if builtin && matches!(access, Access::CacheOnly) {
+        super::protected::discover_for_migration(&source.to_string_lossy(), &vault_password)?
+    } else {
+        None
+    };
+    let scoped;
+    let access = if let Some(name) = selected {
+        let vault = open_default_vault_with_password(&vault_password)?;
+        let profile = if vault.protected_profile_exists(&name)? {
+            super::protected::unlock(&vault, &name, args, "migrate", true)?
+        } else {
+            vault.select_key_pair(&name)?
+        };
+        scoped = Access::Protected(Box::new(profile));
+        &scoped
+    } else {
+        access
+    };
     let fingerprint = fingerprint_path(&source)?;
     let operation_id = deterministic_operation_id(
         ArtifactKind::Archive,
@@ -707,7 +742,7 @@ fn migrate_archive(
                     super::context::open_existing_for_migration(&source.to_string_lossy(), access)
                         .map_err(|error| archive_source_error(&source, error))?;
                 if upgrade_suite {
-                    prepare_archive_suite_upgrade(&mut lockbox, &vault_password)?;
+                    prepare_archive_suite_upgrade(&mut lockbox, &vault_password, access)?;
                 }
                 export_archive(&lockbox, &artifact, &migration_key, operation_id)
                     .map_err(|error| archive_source_error(&source, Box::new(error)))?;
@@ -776,16 +811,26 @@ fn migrate_archive(
         if !complete {
             remove_partial(&output)?;
             let vault = open_default_vault_with_password(&vault_password)?;
-            let signing =
-                match revault_migration::archive_owner_fingerprint(&upgraded, &migration_key)? {
-                    Some(fingerprint) => {
-                        vault.find_owner_signing_key(&fingerprint)?.ok_or_else(|| {
-                            cli_error("the established archive owner's signing key is unavailable")
-                        })?
-                    }
-                    None => vault.load_owner_signing_key(VaultDirectory::DEFAULT_KEY_NAME)?,
-                };
-            import_archive(&upgraded, &migration_key, &output, &signing)?;
+            let owner = revault_migration::archive_owner_fingerprint(&upgraded, &migration_key)?;
+            let signing = match owner {
+                Some(ref fingerprint) => vault.find_owner_signing_key(fingerprint)?,
+                None => Some(vault.load_owner_signing_key(VaultDirectory::DEFAULT_KEY_NAME)?),
+            };
+            drop(vault);
+            if let Some(signing) = signing {
+                import_archive(&upgraded, &migration_key, &output, &signing)?;
+            } else if let Access::Protected(profile) = access {
+                revault_migration::import_archive_with_profile(
+                    &upgraded,
+                    &migration_key,
+                    &output,
+                    profile,
+                )?;
+            } else {
+                return Err(cli_error(
+                    "the established archive owner's signing key is unavailable",
+                ));
+            }
         }
         journal.current_stage = MigrationStage::Validate;
         save_journal(&mut journal, &journal_path, &vault_password)?;
@@ -1859,6 +1904,7 @@ fn generated_migration_key() -> CliResult<SecretVec> {
 fn prepare_archive_suite_upgrade(
     archive: &mut Lockbox<revault_lockbox_api::ReadOnly>,
     vault_password: &SecretString,
+    access: &Access,
 ) -> CliResult<()> {
     if !archive
         .list_key_slots()
@@ -1869,6 +1915,11 @@ fn prepare_archive_suite_upgrade(
     }
     let vault = open_default_vault_with_password(vault_password)?;
     let mut credentials = Vec::new();
+    if let Access::Protected(profile) = access {
+        if let Some(password) = profile.password()? {
+            credentials.push(password);
+        }
+    }
     if let Some(password) = SecretString::try_from_env("LOCKBOX_PASSWORD")? {
         credentials.push(password);
     }

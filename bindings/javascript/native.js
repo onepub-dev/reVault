@@ -169,6 +169,7 @@ let vault_key_decode_crockford;
 let vault_key_hex_encode;
 let vault_key_hex_decode;
 let vault_directory_open;
+let vault_profile_unlock, vault_profile_free;
 let contact_exchange_open;
 let vault_structure_version_current;
 let vault_directory_probe_structure_version;
@@ -421,6 +422,8 @@ export function configureNativeLibrary(explicitPath = undefined) {
   vault_key_hex_encode = library.func('RevaultBuffer vault_key_hex_encode(void *, size_t)');
   vault_key_hex_decode = library.func('RevaultBuffer vault_key_hex_decode(const char *, size_t)');
   vault_directory_open = library.func('void * vault_directory_open(const char *, size_t, void *, size_t)');
+  vault_profile_unlock = library.func('void * vault_profile_unlock(void *, const char *, size_t, void *, size_t, uint32_t)');
+  vault_profile_free = library.func('void vault_profile_free(void *)');
   contact_exchange_open = library.func('void * contact_exchange_open(const char *, size_t, void *, size_t)');
   vault_structure_version_current = library.func('uint32_t vault_structure_version_current(void)');
   vault_directory_probe_structure_version = library.func('uint32_t vault_directory_probe_structure_version(const char *, size_t, void *, size_t)');
@@ -861,6 +864,12 @@ export class BindingOperations {
   vaultKeyHexDecode(text) { return take(vault_key_hex_decode(Buffer.from(text), Buffer.byteLength(text))); }
 
   vaultDirectoryOpen(root, password) { return requireHandle(vault_directory_open(Buffer.from(root), Buffer.byteLength(root), Buffer.from(password), Buffer.byteLength(password))); }
+  unlockProfile(vault, name, credential, op) {
+    const secret = Buffer.from(credential);
+    try { return requireHandle(vault_profile_unlock(vault, Buffer.from(name), Buffer.byteLength(name), secret, secret.length, op)); }
+    finally { secret.fill(0); }
+  }
+  freeProfile(handle) { vault_profile_free(handle); }
   contactExchangeOpen(root, password) { return requireHandle(contact_exchange_open(Buffer.from(root), Buffer.byteLength(root), Buffer.from(password), Buffer.byteLength(password))); }
 
   vaultStructureVersionCurrent() { return vault_structure_version_current(); }

@@ -279,7 +279,11 @@ function vaultLifecycle() {
   readonly.free(); pass('vault_read_only_free');
   api.vaultDirectoryChangePassword(root, password, changed); pass('vault_directory_change_password');
   Vault.open(root, changed).free(); pass('vault_directory_open'); console.log(`ARTIFACT\t${language}\tvault-opened\t${root}`);
-  Vault.openOrCreate(root, changed).free(); pass('vault_directory_open_or_create');
+  const opened = Vault.openOrCreate(root, changed); pass('vault_directory_open_or_create');
+  const scoped = opened.unlockProfile('scoped', Buffer.from('independent conformance credential'), binding.ProfileOperation.CreateKeyPair);
+  pass('vault_profile_unlock');
+  scoped.close(); pass('vault_profile_free');
+  opened.free();
   ownerPublic.dispose(); owner.dispose(); contactPublic.publicFree(); contact.free(); profile.free();
   const exchange = api.contactExchange(path.join(root, 'local-vault.lbox'), changed);
   pass('contact_exchange_open');

@@ -272,7 +272,11 @@ def vault_lifecycle
   readonly.free; pass('vault_read_only_free')
   API.vault_directory_change_password(root, password, changed); pass('vault_directory_change_password')
   Revault::Vault.open(root, changed).free; pass('vault_directory_open'); puts("ARTIFACT\truby\tvault-opened\t#{root}")
-  Revault::Vault.open_or_create(root, changed).free; pass('vault_directory_open_or_create')
+  opened = Revault::Vault.open_or_create(root, changed); pass('vault_directory_open_or_create')
+  scoped = opened.unlock_profile('scoped', 'independent conformance credential', operation: :create_key_pair)
+  pass('vault_profile_unlock')
+  scoped.free; pass('vault_profile_free')
+  opened.free
   owner_public.free; owner.free; contact_public.public_free; contact.free; profile.free
   exchange = API.contact_exchange(File.join(root, 'local-vault.lbox'), changed); pass('contact_exchange_open')
   begin

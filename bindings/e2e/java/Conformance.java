@@ -428,6 +428,13 @@ public final class Conformance {
     pass("vault_directory_open"); System.out.printf("ARTIFACT\t%s\tvault-opened\t%s%n", LANGUAGE, root);
     try (var opened = API.openOrCreateVault(root.toString(), newPassword)) {
       check(opened.structureVersion() > 0, "open create");
+      try (var scoped = opened.unlockProfile("scoped",
+          "independent conformance credential".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+          Revault.ProfileOperation.CREATE_KEY_PAIR)) {
+        check(scoped != null, "create independent profile");
+        pass("vault_profile_unlock");
+      }
+      pass("vault_profile_free");
     }
     pass("vault_directory_open_or_create");
     try (var exchange = API.contactExchange(root.resolve("local-vault.lbox").toString(), newPassword)) {

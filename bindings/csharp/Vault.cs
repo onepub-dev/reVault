@@ -414,11 +414,31 @@ public sealed class Revault
     /// <summary>Returns the restore default vault.</summary>
     public VaultBackupManifest RestoreDefaultVault(string path, bool overwrite = false) => operations.VaultRestoreDefault(path, overwrite);
 
-    /// <summary>Password-protected storage for Profile keys, contacts, forms, backups, and known lockbox paths.</summary>
+    /// <summary>Independent unlock or persistent passphrase enrolment.</summary>
+    public enum ProfileOperation : uint { Unlock,CreateKeyPair,CreatePassword,ProtectKeyPair,ProtectPassword,DesktopApproval }
+    /// <summary>Local, expiring credentials. Dispose each Lockbox separately.</summary>
+    public sealed class ProtectedProfile : IDisposable
+    {
+        private readonly Revault owner;
+        private IntPtr handle;
+        internal ProtectedProfile(Revault runtime, IntPtr profile) { owner = runtime; handle = profile; }
+        private Lockbox File(string path, string mode, ProfileSigningKeyPair? signer) =>
+            new Lockbox(owner, owner.operations.LockboxFile(path, mode, "protected-profile", Array.Empty<byte>(), handle, signer?.Handle ?? IntPtr.Zero, "bytes", 67108864, "interactive", "auto", 0));
+        /// <summary>Create a signed file. Supply a signer for password Profiles.</summary>
+        public Lockbox CreateLockbox(string path, ProfileSigningKeyPair? signer = null) => File(path, "create", signer);
+        /// <summary>Open a shared reader or exclusive writer.</summary>
+        public Lockbox OpenLockbox(string path, bool writable = false, ProfileSigningKeyPair? signer = null) => File(path, writable ? "write" : "read", signer);
+        /// <summary>Release Profile credentials.</summary>
+        public void Dispose() { owner.operations.FreeProfile(handle); handle = IntPtr.Zero; }
+    }
+    /// <summary>Persistent store for Profile keys, contacts and Lockbox metadata.</summary>
     public class VaultStore : IDisposable
     {
         private readonly Revault owner; internal IntPtr Handle;
         internal VaultStore(Revault owner, IntPtr handle) { this.owner = owner; Handle = handle; }
+        /// <summary>Unlock with caller-owned UTF-8 bytes. Wipe the input after use.</summary>
+        public ProtectedProfile UnlockProfile(string name, byte[] credential, ProfileOperation operation = ProfileOperation.Unlock) =>
+            new ProtectedProfile(owner, owner.operations.UnlockProfile(Handle, name, credential, (uint)operation));
         /// <summary>Returns the canonical root directory of this Vault.</summary>
         public string Root => owner.operations.VaultDirectoryRoot(Handle);
         /// <summary>Returns the persistent structure version of this Vault.</summary>

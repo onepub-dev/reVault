@@ -1578,6 +1578,39 @@ public final class ProfileSigningPublicKey: OwnedHandle {}
 /// Password-protected storage for Profile keys, contacts, forms, backups, and lockbox paths.
 public final class Vault: OwnedHandle {}
 
+/// Independent unlock or persistent passphrase enrolment.
+public enum ProfileOperation: UInt32 {
+    case unlock, createKeyPair, createPassword, protectKeyPair, protectPassword, desktopApproval
+}
+/// Local credential access. Close each opened file separately.
+public final class ProtectedProfile: OwnedHandle {
+    deinit { close() }
+    /// Release the Profile credential.
+    public func close() { vault_profile_free(handle); handle = nil }
+    private func file(_ path: String, _ mode: String, _ signer: ProfileSigningKeyPair?) throws -> Lockbox {
+        Lockbox(operations, try operations.lockboxFile(path, mode, "protected-profile", Data(), handle, signer?.handle, "bytes", 67108864, "interactive", "auto", 0))
+    }
+    /// Create a signed file. Password Profiles require an owner signer.
+    public func createLockbox(_ path: String, signer: ProfileSigningKeyPair? = nil) throws -> Lockbox {
+        try file(path, "create", signer)
+    }
+    /// Open a shared reader or exclusive writer.
+    public func openLockbox(_ path: String, writable: Bool = false, signer: ProfileSigningKeyPair? = nil) throws -> Lockbox {
+        try file(path, writable ? "write" : "read", signer)
+    }
+}
+extension Vault {
+    /// Unlock with caller-owned UTF-8 bytes. Wipe after use.
+    public func unlockProfile(_ name: String, credential: Data, operation: ProfileOperation = .unlock) throws -> ProtectedProfile {
+        try name.withCString { n in
+            try credential.withUnsafeBytes { raw in
+                guard let profile = vault_profile_unlock(handle, n, name.utf8.count, raw.bindMemory(to: UInt8.self).baseAddress, raw.count, operation.rawValue) else { throw RevaultError.native(lastError()) }
+                return ProtectedProfile(operations, profile)
+            }
+        }
+    }
+}
+
 /// A read-only Vault view that can retrieve stored credentials and holds a shared file lock.
 public final class ReadOnlyVault: OwnedHandle {}
 

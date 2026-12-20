@@ -19,6 +19,22 @@ final class BindingOperations {
     }
   }
   final RevaultNative native;
+
+  ffi.Pointer<ffi.Void> unlockProfile(
+    dart_native.DartNativeExtensions extensions,
+    ffi.Pointer<ffi.Void> vault,
+    String name,
+    Uint8List credential,
+    int operation,
+  ) => _withText(
+    name,
+    (n, length) => _withBytes(
+      credential,
+      (s, size) => _requireHandle(
+        extensions.unlockProfile(vault, n, length, s, size, operation),
+      ),
+    ),
+  );
   String get lastError =>
       native.buffer_last_error().cast<Utf8>().toDartString();
   bool _requireBool(bool value) {

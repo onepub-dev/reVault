@@ -10,8 +10,9 @@ mod schema;
 mod vault;
 
 pub use archive::{
-    archive_owner_fingerprint, export_archive, import_archive, rekey_archive_artifact,
-    upgrade_archive_artifact, verify_archive_artifact, verify_imported_archive,
+    archive_owner_fingerprint, export_archive, import_archive, import_archive_with_profile,
+    rekey_archive_artifact, upgrade_archive_artifact, verify_archive_artifact,
+    verify_imported_archive,
 };
 pub use journal::{MigrationJournal, MigrationStage};
 pub use revault_migration_format::{

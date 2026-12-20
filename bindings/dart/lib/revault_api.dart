@@ -34,7 +34,7 @@ export 'src/read_only_vault.dart' show ReadOnlyVault;
 export 'src/revault.dart' show Revault;
 export 'src/secret_bytes.dart' show SecretBytes;
 export 'src/secret_string.dart' show SecretString;
-export 'src/vault.dart' show Vault;
+export 'src/vault.dart' show Vault, ProfileOperation, ProtectedProfile;
 export 'src/wrapped_contact_key.dart' show WrappedContactKey;
 
 export 'src/contact_exchange.dart' show ContactExchange, ComparisonChannel;

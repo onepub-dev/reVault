@@ -139,6 +139,8 @@ RevaultBuffer vault_key_format_crockford_reading(const char *code, size_t len);
 RevaultBuffer vault_key_decode_crockford(const char *code, size_t len);
 RevaultBuffer vault_key_hex_encode(const uint8_t *bytes, size_t len);
 RevaultBuffer vault_key_hex_decode(const char *text, size_t len);
+void *vault_profile_unlock(const void *vault, const char *name, size_t name_len, const uint8_t *credential, size_t credential_len, uint32_t operation);
+void vault_profile_free(void *handle);
 void *vault_directory_open(const char *root, size_t root_len, const uint8_t *password, size_t password_len);
 void *contact_exchange_open(const char *root, size_t root_len, const uint8_t *password, size_t password_len);
 uint32_t vault_structure_version_current(void);

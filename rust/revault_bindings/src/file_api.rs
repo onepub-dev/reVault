@@ -56,6 +56,40 @@ pub unsafe extern "C" fn lockbox_file(
         {
             return Err(invalid());
         }
+        if credential == "protected-profile" {
+            let profile = unsafe {
+                contact
+                    .cast::<revault_vault_api::ProtectedProfile>()
+                    .as_ref()
+            }
+            .ok_or_else(invalid)?;
+            if !secret.is_empty() || mode == "replace" {
+                return Err(invalid());
+            }
+            let options = lockbox_options(
+                cache_mode,
+                cache_len,
+                cache_bytes,
+                workload,
+                workload_len,
+                worker,
+                worker_len,
+                jobs,
+            )
+            .map_err(revault_lockbox_api::Error::InvalidOperation)?;
+            let signer = unsafe { signer.cast::<OwnerSigningKeyPair>().as_ref() };
+            return match (mode, profile.is_password()?, signer) {
+                ("read" | "open", _, None) => {
+                    profile.open_profile_reader(std::path::Path::new(path), options)
+                }
+                ("create", false, None) => profile.create(path),
+                ("write", false, None) => profile.open_for_write(path),
+                ("create", true, Some(owner)) => profile.create_password_lockbox(path, owner),
+                ("write", true, Some(owner)) => profile
+                    .open_password_for_write(path, revault_lockbox_api::Signing::Owner(owner)),
+                _ => Err(invalid()),
+            };
+        }
         if matches!(credential, "contact" | "vault") == contact.is_null()
             || (matches!(credential, "contact" | "vault") && !secret.is_empty())
             || (credential == "vault" && !matches!(mode, "open" | "read" | "write"))

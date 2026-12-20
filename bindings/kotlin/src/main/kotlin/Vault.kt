@@ -13,6 +13,10 @@ package com.onepub.revault.kotlin
 typealias Revault = com.onepub.revault.Revault
 /** Persistent encrypted local store for profiles, keys, contacts, and metadata. */
 typealias Vault = com.onepub.revault.Vault
+/** Native scoped Profile access. */
+typealias ProtectedProfile = com.onepub.revault.Revault.ProtectedProfile
+/** Unlock or enrol a Profile. */
+typealias ProfileOperation = com.onepub.revault.Revault.ProfileOperation
 /** Metadata-only view that cannot mutate or load private signing material. */
 typealias ReadOnlyVault = com.onepub.revault.ReadOnlyVault
 /** An open encrypted archive containing files, variables, secrets, and forms. */

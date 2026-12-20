@@ -238,7 +238,16 @@ fn run_args(args: Vec<String>) -> CliResult<()> {
     let recipient_operation = (command == "create" && command_matches.contains_id("for"))
         || (command == "access"
             && matches!(command_matches.subcommand_name(), Some("grant" | "revoke")));
+    let migrating_archive = command == "doctor"
+        && command_matches
+            .subcommand_matches("migrate")
+            .is_some_and(|m| {
+                m.subcommand_name() == Some("all")
+                    || m.subcommand_matches("lockbox")
+                        .is_some_and(|sub| sub.subcommand().is_none())
+            });
     if !managing
+        && !migrating_archive
         && !recipient_operation
         && selected.is_none()
         && (matches.get_flag("profile-stdin") || matches.contains_id("fido-key"))

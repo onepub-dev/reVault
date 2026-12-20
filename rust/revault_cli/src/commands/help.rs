@@ -2585,7 +2585,9 @@ fn migration_vault_command(verbose: bool) -> Command {
 
 fn migration_lockbox_command(verbose: bool) -> Command {
     Command::new("lockbox")
-        .about("Migrate a lockbox to the latest format.")
+        .about("Migrate a lockbox to the latest format. Current formats are skipped on --replace without verifying contents.")
+        .arg(Arg::new("migration-profile").long("profile").value_name("NAME")
+            .help("Select the local Profile for a built-in migration when recipient labels are missing or ambiguous."))
         .args_conflicts_with_subcommands(true)
         .arg(optional(
             "lockbox",

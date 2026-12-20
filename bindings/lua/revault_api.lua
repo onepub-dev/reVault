@@ -150,6 +150,8 @@ RevaultBuffer vault_key_decode_crockford(const char * code, size_t len);
 RevaultBuffer vault_key_hex_encode(const uint8_t * bytes, size_t len);
 RevaultBuffer vault_key_hex_decode(const char * text, size_t len);
 void * vault_directory_open(const char * root, size_t root_len, const uint8_t * password, size_t password_len);
+void *vault_profile_unlock(const void *vault, const char *name, size_t name_len, const uint8_t *credential, size_t credential_len, uint32_t operation);
+void vault_profile_free(void *handle);
 void * contact_exchange_open(const char * root, size_t root_len, const uint8_t * password, size_t password_len);
 uint32_t vault_structure_version_current(void);
 uint32_t vault_directory_probe_structure_version(const char * root, size_t root_len, const uint8_t * password, size_t password_len);
@@ -2927,6 +2929,32 @@ end
 local SecretString = SecretBytes
 
 -- Opening an existing Vault is distinct from the destructive replacement API.
+local ProfileOperation = {unlock=0,create_key_pair=1,create_password=2,protect_key_pair=3,protect_password=4,desktop_approval=5}
+local ProtectedProfile = {}
+ProtectedProfile.__index = ProtectedProfile
+--- Unlock with UTF-8 credentials. Create and protect persist enrolment.
+function Vault:unlock_profile(name, credential, operation)
+  local op = operation or 0
+  assert(type(op)=='number' and op>=0 and op<=5 and op==math.floor(op))
+  local h = native.vault_profile_unlock(self.handle,name,#name,credential,#credential,op)
+  if h == nil then error(last_error(),2) end
+  return setmetatable({operations=self.operations,handle=ffi.gc(h,native.vault_profile_free)},ProtectedProfile)
+end
+--- Release the credential.
+function ProtectedProfile:close()
+  if self.handle~=nil then native.vault_profile_free(ffi.gc(self.handle,nil)); self.handle=nil end
+end
+local function profile_file(p,path,mode,owner)
+  assert(owner == nil or getmetatable(owner) == ProfileSigningKeyPair, 'Expected owner signing key')
+  return Lockbox.new(p.operations,p.operations:lockbox_file(path,mode,'protected-profile','',assert(p.handle),owner and owner.handle or nil,'bytes',67108864,'interactive','auto',0))
+end
+--- Create a signed file. Password Profiles require an owner.
+function ProtectedProfile:create_lockbox(path,owner) return profile_file(self,path,'create',owner) end
+--- Open a reader.
+function ProtectedProfile:open_lockbox(path) return profile_file(self,path,'read') end
+--- Open a writer.
+function ProtectedProfile:open_for_write(path,owner) return profile_file(self,path,'write',owner) end
+--- Open an existing Vault.
 function Vault.open(root, vault_passphrase)
   return Revault.new():vault_directory_open(root, vault_passphrase)
 end
@@ -3152,6 +3180,7 @@ local M = {
   ContactExchange = ContactExchange,
   ComparisonChannel = ComparisonChannel,
 
+  ProfileOperation = ProfileOperation,
   Revault = Revault, Vault = Vault, ReadOnlyVault = ReadOnlyVault, Models = Models,
   Lockbox = Lockbox, ContactKeyPair = ContactKeyPair, ContactPublicKey = ContactPublicKey,
   WrappedContactKey = WrappedContactKey, ProfileSigningKeyPair = ProfileSigningKeyPair,

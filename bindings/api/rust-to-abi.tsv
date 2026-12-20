@@ -1,4 +1,16 @@
 rust_api	abi_symbols	coverage
+unlock_fido_profile	vault_profile_unlock	Desktop approval verifies the device assertion in Rust.
+unlock_desktop_pin	vault_profile_unlock	Scoped independent Profile access
+unlock_protected_profile	vault_profile_unlock	Scoped independent Profile access
+create_protected_password_profile	vault_profile_unlock	Scoped independent Profile access
+create_protected_profile	vault_profile_unlock	Scoped independent Profile access
+protect_key_pair	vault_profile_unlock	Scoped independent Profile access
+protect_password_profile	vault_profile_unlock	Scoped independent Profile access
+lock	vault_profile_free	Scoped independent Profile access
+is_password	lockbox_file	Scoped independent Profile access
+create_password_lockbox	lockbox_file	Scoped independent Profile access
+open_password_for_write	lockbox_file	Scoped independent Profile access
+open_profile_reader	lockbox_file	Scoped independent Profile access
 contact_exchange	contact_exchange_open,contact_exchange_execute,contact_exchange_free	shared Rust workflow; session retains protected credentials but no Vault lock
 save_exchange	contact_exchange_execute	performed by shared invite/accept/synchronize workflow
 load_exchange	contact_exchange_execute	performed by shared verification/cancellation workflow; capabilities stay native

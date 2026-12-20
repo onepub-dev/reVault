@@ -17,11 +17,14 @@ native = []
 
 [dependencies]
 revault_lockbox_api = { version = "0.0.70", path = "../revault_lockbox_api", features = ["bindings"] }
-revault_vault_api = { version = "0.0.71", path = "../revault_vault_api", features = ["exchange-http"] }
+revault_vault_api = { version = "0.0.71", path = "../revault_vault_api", features = ["exchange-http", "bindings"] }
 flatbuffers = "=25.12.19"
 zeroize = "1.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
+revault_authenticator = { version = "0.1.1", path = "../revault_authenticator" }
 
 [dev-dependencies]
 revault_key_server = { path = "../revault_key_server" , version = "0.0.57" }

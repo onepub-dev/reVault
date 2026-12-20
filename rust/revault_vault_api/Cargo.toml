@@ -11,6 +11,7 @@ readme = "README.md"
 exclude = ["AGENT_SLEEP_VM_TESTING.md"]
 
 [features]
+bindings = ["revault_lockbox_api/bindings"]
 exchange-http = ["revault_publish_protocol/http"]
 
 [lib]

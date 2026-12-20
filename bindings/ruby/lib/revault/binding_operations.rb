@@ -85,6 +85,8 @@ module Revault
     extern 'void * vault_key_import_private(void *, size_t)'
     extern 'void * vault_key_import_public(void *, size_t)'
     extern 'void * vault_directory_open(void *, size_t, void *, size_t)'
+    extern 'void * vault_profile_unlock(void *, void *, size_t, void *, size_t, uint32_t)'
+    extern 'void vault_profile_free(void *)'
     extern 'void * contact_exchange_open(void *, size_t, void *, size_t)'
     extern 'uint32_t vault_structure_version_current(void)'
     extern 'uint32_t vault_directory_probe_structure_version(void *, size_t, void *, size_t)'
@@ -798,6 +800,10 @@ module Revault
     def vault_directory_open(root, password)
       require_handle(Native.vault_directory_open(Fiddle::Pointer[root], root.bytesize, Fiddle::Pointer[password], password.bytesize))
     end
+    def unlock_profile(vault, name, secret, op)
+      require_handle(Native.vault_profile_unlock(vault, Fiddle::Pointer[name], name.bytesize, Fiddle::Pointer[secret], secret.bytesize, op))
+    end
+    def free_profile(handle) = Native.vault_profile_free(handle)
     def contact_exchange_open(root, password)
       require_handle(Native.contact_exchange_open(Fiddle::Pointer[root], root.bytesize, Fiddle::Pointer[password], password.bytesize))
     end

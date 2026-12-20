@@ -1,4 +1,6 @@
 symbol	domain	return_type	arguments
+vault_profile_unlock	vault.profile	void *	const void *vault, const char *name, size_t name_len, const uint8_t *credential, size_t credential_len, uint32_t operation
+vault_profile_free	vault.profile	void	void *handle
 contact_exchange_open	vault.exchange	void *	const char *path, size_t path_len, const uint8_t *password, size_t password_len
 contact_exchange_execute	vault.exchange	RevaultBuffer	const void *handle, const char *request, size_t request_len
 contact_exchange_free	vault.exchange	void	void *handle

@@ -621,7 +621,12 @@ static void vault_lifecycle() {
     auto opened = Vault::open_or_create(root.string(), new_password);
     check(opened.structure_version() > 0, "open or create vault");
     pass("vault_directory_open_or_create");
+    const std::string phrase = "independent conformance credential";
+    auto scoped = opened.unlock_profile("scoped", {phrase.begin(), phrase.end()},
+                                        revault::ProfileOperation::CreateKeyPair);
+    pass("vault_profile_unlock");
   }
+  pass("vault_profile_free");
   {
     revault::ContactExchange exchange((root / "local-vault.lbox").string(), std::vector<std::uint8_t>(new_password.begin(), new_password.end()));
     pass("contact_exchange_open");

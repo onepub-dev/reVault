@@ -388,9 +388,24 @@ export class ProfileSigningPublicKey {
   dispose(): void;
 }
 
+/** Independent unlock or persistent passphrase enrolment. */
+export const ProfileOperation: Readonly<{ Unlock: 0; CreateKeyPair: 1; CreatePassword: 2; ProtectKeyPair: 3; ProtectPassword: 4; DesktopApproval: 5 }>;
+/** Expiring Profile credentials owned by the native runtime. */
+export class ProtectedProfile {
+  /** Obtain from Vault.unlockProfile. */
+  private constructor();
+  /** Create a signed file. Password Profiles require an owner signer. */
+  createLockbox(path: string, options?: { signer?: ProfileSigningKeyPair }): Lockbox;
+  /** Open a shared reader or exclusive writer. */
+  openLockbox(path: string, options?: { writable?: boolean, signer?: ProfileSigningKeyPair }): Lockbox;
+  /** Release the credential. */
+  close(): void;
+}
 /** A writable, password-protected store for Profile keys, contacts, forms,
  * backups, and remembered lockbox paths. Lockbox contents remain separate. */
 export class Vault {
+  /** Unlock with caller-owned UTF-8 bytes. */
+  unlockProfile(name: string, credential: Uint8Array, operation?: typeof ProfileOperation[keyof typeof ProfileOperation]): ProtectedProfile;
   /** Open an existing Vault; does not create or replace it. */
   static open(root: string, vaultPassphrase: BinaryInput): Vault;
   /** Open or create a Vault explicitly. */

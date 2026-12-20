@@ -774,6 +774,16 @@ final class BindingOperations {
       return require((MemorySegment) call(api.vault_directory_open, text(arena, root), (long) root.getBytes(StandardCharsets.UTF_8).length, bytes(arena, password), (long) password.length));
     }
   }
+  public MemorySegment unlockProfile(MemorySegment vault, String name, byte[] credential, int op) {
+    try (var arena = Arena.ofConfined()) {
+      var secret = bytes(arena, credential);
+      try {
+        return require((MemorySegment) call(api.vault_profile_unlock, vault, text(arena,name),
+            (long) name.getBytes(StandardCharsets.UTF_8).length, secret, (long) credential.length, op));
+      } finally { secret.fill((byte) 0); }
+    }
+  }
+  public void freeProfile(MemorySegment profile) { call(api.vault_profile_free, profile); }
   public MemorySegment contactExchangeOpen(String root, byte[] password) {
     try (var arena = Arena.ofConfined()) {
       return require((MemorySegment) call(api.contact_exchange_open, text(arena, root), (long) root.getBytes(StandardCharsets.UTF_8).length, bytes(arena, password), (long) password.length));

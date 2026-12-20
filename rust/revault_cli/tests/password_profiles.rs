@@ -825,6 +825,112 @@ fn signed_writes_choose_owner_among_local_recipients() {
 }
 
 #[test]
+fn migration_discovers_protected_owner_and_accepts_named_password_recipient() {
+    let f = Fixture::new();
+    f.ok(false, &["vault", "init"]);
+    let root = f.root.path();
+    let content = b"protected migration\0payload";
+    std::fs::write(root.join("payload"), content).unwrap();
+    let run = |args: &[&str], input: &str, success: bool| {
+        let out = f
+            .command(false, args)
+            .arg("--profile-stdin")
+            .test_output_with_input(input.as_bytes())
+            .unwrap();
+        assert_eq!(
+            out.status.success(),
+            success,
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out.stdout
+    };
+    let passphrase = "independent migration credential\n";
+    let wrong = "incorrect migration credential\n";
+    run(
+        &[
+            "vault",
+            "profiles",
+            "prod",
+            "create",
+            "--protect",
+            "passphrase",
+        ],
+        &passphrase.repeat(2),
+        true,
+    );
+    run(
+        &["first.lbox", "create", "--profile", "prod"],
+        passphrase,
+        true,
+    );
+    run(&["first.lbox", "add", "payload"], passphrase, true);
+    f.ok(false, &["session", "stop"]);
+    let before = std::fs::read(root.join("first.lbox")).unwrap();
+    let skipped = f.ok(false, &["doctor", "migrate", "all", "--replace"]);
+    assert!(String::from_utf8_lossy(&skipped).contains("Contents were not verified"));
+    assert_eq!(std::fs::read(root.join("first.lbox")).unwrap(), before);
+    let migrate = [
+        "doctor",
+        "migrate",
+        "lockbox",
+        "first.lbox",
+        "--output",
+        "copy.lbox",
+    ];
+    run(&migrate, wrong, false);
+    assert!(!root.join("copy.lbox").exists());
+    run(&migrate, passphrase, true);
+    f.fail(false, &["copy.lbox", "cat", "payload"]);
+    assert_eq!(
+        run(&["copy.lbox", "cat", "payload"], passphrase, true),
+        content
+    );
+    run(
+        &[
+            "vault",
+            "profiles",
+            "deploy",
+            "create",
+            "--type",
+            "password",
+            "--protect",
+            "passphrase",
+        ],
+        &passphrase.repeat(2),
+        true,
+    );
+    run(
+        &["recipient.lbox", "create", "--for", "deploy"],
+        passphrase,
+        true,
+    );
+    run(
+        &["recipient.lbox", "add", "payload", "--profile", "deploy"],
+        passphrase,
+        true,
+    );
+    run(
+        &[
+            "doctor",
+            "migrate",
+            "lockbox",
+            "recipient.lbox",
+            "--profile",
+            "deploy",
+            "--output",
+            "protected-copy.lbox",
+        ],
+        passphrase,
+        true,
+    );
+    assert_eq!(
+        run(&["protected-copy.lbox", "cat", "payload"], passphrase, true),
+        content
+    );
+}
+
+#[test]
 fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
     let f = Fixture::new();
     f.ok(false, &["vault", "init"]);

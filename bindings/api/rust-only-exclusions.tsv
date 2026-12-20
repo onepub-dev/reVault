@@ -144,29 +144,19 @@ set_recovery	Native Profile enrolment builder. The ABI has no hardware challenge
 desktop_pin	Native Profile enrolment builder. The ABI has no hardware challenge, desktop PIN or recovery secret transport.
 add_profile_key	Native factor management uses the command-scoped unlock handle and locally verified credentials.
 remove_profile_key	Native factor management uses the command-scoped unlock handle and locally verified credentials.
-unlock_desktop_pin	Native factor management uses the command-scoped unlock handle and locally verified credentials.
-unlock_fido_profile	Native factor management uses the command-scoped unlock handle and locally verified credentials.
-unlock_protected_profile	Native factor management uses the command-scoped unlock handle and locally verified credentials.
-replace_profile_factors	Native factor management uses the command-scoped unlock handle and locally verified credentials.
-create_protected_password_profile	CLI mixed Profile lifecycle with independent protection. Foreign Profile operations do not accept independent unlock handles.
-create_protected_profile	CLI mixed Profile lifecycle with independent protection. Foreign Profile operations do not accept independent unlock handles.
-protect_key_pair	CLI mixed Profile lifecycle with independent protection. Foreign Profile operations do not accept independent unlock handles.
-protect_password_profile	CLI mixed Profile lifecycle with independent protection. Foreign Profile operations do not accept independent unlock handles.
-protect_with_vault	CLI mixed Profile lifecycle with independent protection. Foreign Profile operations do not accept independent unlock handles.
-delete_unlocked_profile	CLI mixed Profile lifecycle with independent protection. Foreign Profile operations do not accept independent unlock handles.
-rename_unlocked_profile	CLI mixed Profile lifecycle with independent protection. Foreign Profile operations do not accept independent unlock handles.
-profile_device_labels	Read-only CLI completion of local device labels without an independent Profile unlock.
-list_protected_profiles	Native Profile discovery and device selection metadata for interactive unlock.
-protected_profile_exists	Native Profile discovery and device selection metadata for interactive unlock.
-protected_profile_info	Native Profile discovery and device selection metadata for interactive unlock.
-protected_unlock_info	Native Profile discovery and device selection metadata for interactive unlock.
-lock	Scoped native Profile access. No unlocked Profile handle or borrowed secret crosses the ABI.
-password	Scoped native Profile access. No unlocked Profile handle or borrowed secret crosses the ABI.
-is_password	Scoped native Profile access. No unlocked Profile handle crosses the ABI.
-create_password_lockbox	Scoped native Profile access. The ABI has no independently unlocked Profile handle.
-open_password_for_write	Scoped native Profile access. The ABI has no independently unlocked Profile handle.
-select_key_pair	Scoped native Profile access. No unlocked Profile handle or borrowed secret crosses the ABI.
-recipient_label	Scoped native Profile access. No unlocked Profile handle or borrowed secret crosses the ABI.
+replace_profile_factors	Native-only credential administration or metadata outside the scoped file access API.
+protect_with_vault	Native-only credential administration or metadata outside the scoped file access API.
+delete_unlocked_profile	Native-only credential administration or metadata outside the scoped file access API.
+rename_unlocked_profile	Native-only credential administration or metadata outside the scoped file access API.
+profile_device_labels	Native-only credential administration or metadata outside the scoped file access API.
+list_protected_profiles	Native-only credential administration or metadata outside the scoped file access API.
+protected_profile_exists	Native-only credential administration or metadata outside the scoped file access API.
+protected_profile_info	Native-only credential administration or metadata outside the scoped file access API.
+protected_unlock_info	Native-only credential administration or metadata outside the scoped file access API.
+password	Native-only credential administration or metadata outside the scoped file access API.
+sign_migration_destination	Native-only credential administration or metadata outside the scoped file access API.
+select_key_pair	Native-only credential administration or metadata outside the scoped file access API.
+recipient_label	Native-only credential administration or metadata outside the scoped file access API.
 known_owner_recipient	CLI local recipient selection and verified owner hints for authorising signed writes.
 recipient_profiles	CLI local recipient selection and verified owner hints for authorising signed writes.
 remember_verified_owner	CLI local recipient selection and verified owner hints for authorising signed writes.

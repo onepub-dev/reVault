@@ -324,9 +324,46 @@ impl ProtectedProfile {
         Err(Error::InvalidKey)
     }
 
+    /// Open a shared reader for a binding that erases the Rust access type.
+    /// The returned handle enforces read-only access at runtime.
+    #[cfg(feature = "bindings")]
+    pub fn open_profile_reader(
+        &self,
+        path: &Path,
+        options: revault_lockbox_api::LockboxOptions,
+    ) -> Result<Lockbox> {
+        self.with_generation(|access| {
+            Lockbox::open_file_handle_with_access(path, access, None, options, false)
+        })
+    }
+
     /// Open directly without reading or writing the Session Agent.
     pub fn open(&self, path: impl AsRef<Path>) -> Result<Lockbox<ReadOnly>> {
         self.with_generation(|access| Lockbox::open(path.as_ref(), access))
+    }
+
+    /// Attach the matching active or retained owner key to a migration destination.
+    /// The caller supplies the owner fingerprint from the authenticated artifact.
+    pub fn sign_migration_destination(&self, destination: &mut Lockbox, owner: &str) -> Result<()> {
+        self.check_live()?;
+        self.key_pair()?;
+        if self.signer.fingerprint()? == owner {
+            destination.set_owner_signing_key(self.signer.try_clone()?);
+            return Ok(());
+        }
+        for (_, _, secret) in &self.generations {
+            let mut bytes = SecretVec::new();
+            secret.append_to_secure_vec(&mut bytes)?;
+            decode_hex_secret_in_place(&mut bytes)?;
+            let signer = OwnerSigningKeyPair::from_private_key_record(bytes)?;
+            if signer.fingerprint()? == owner {
+                destination.set_owner_signing_key(signer);
+                return Ok(());
+            }
+        }
+        Err(Error::InvalidOperation(
+            "the established owner's signing key is required".into(),
+        ))
     }
 
     /// Open for signed updates using this Profile's owner identity.

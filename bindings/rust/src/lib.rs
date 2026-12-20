@@ -54,8 +54,9 @@ pub mod vault {
         put_platform_vault_password, put_vault_unlock_key, restore_default_vault, serve_agent,
         set_auto_open_scope, start, stop, verify_agent_transport_security, AccessSlotLabel,
         AgentSleepSupport, AutoOpenScope, CachedLockbox, ComparisonChannel, ContactExchangeCommand,
-        ContactExchangeStatus, ContentKeyStore, KeyFormat, KnownLockbox, NoopStore,
-        PlatformSecretStoreStatus, ProfileGeneration, ProfileGenerationStatus, ProfileHistory,
+        ContactExchangeStatus, ContentKeyStore, FidoCredential, FidoPolicy, KeyFormat,
+        KnownLockbox, NoopStore, PlatformSecretStoreStatus, ProfileEnrollment, ProfileGeneration,
+        ProfileGenerationStatus, ProfileHistory, ProtectedProfile, ProtectedProfileInfo,
         SecretActivityGuard, SecretActivityKind, SecretString, SecretVec, StoredContact,
         VaultBackupManifest, CURRENT_VAULT_STRUCTURE_VERSION, FINGERPRINT_CODE_96_LEN,
     };
@@ -69,6 +70,74 @@ pub mod vault {
     pub struct Vault(revault_vault_api::VaultDirectory);
 
     impl Vault {
+        /// List independently protected Profile names without unlocking them.
+        pub fn list_protected_profiles(&self) -> revault_lockbox_api::Result<Vec<String>> {
+            self.0.list_protected_profiles()
+        }
+        /// Unlock a Profile using its independent passphrase or recovery credential.
+        pub fn unlock_protected_profile(
+            &self,
+            name: &str,
+            credential: &SecretString,
+        ) -> revault_lockbox_api::Result<ProtectedProfile> {
+            self.0.unlock_protected_profile(name, credential)
+        }
+        /// Return enrolled devices and policy for a fresh host assertion.
+        pub fn protected_unlock_info(
+            &self,
+            name: &str,
+        ) -> revault_lockbox_api::Result<ProtectedProfileInfo<Option<ContactPublicKey>>> {
+            self.0.protected_unlock_info(name)
+        }
+        /// Supply the secret of a freshly verified hardware assertion.
+        pub fn unlock_fido_profile(
+            &self,
+            name: &str,
+            response: &SecretString,
+        ) -> revault_lockbox_api::Result<ProtectedProfile> {
+            self.0.unlock_fido_profile(name, response)
+        }
+        /// Unlock an enrolled PIN after obtaining desktop approval.
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        pub fn unlock_desktop_pin(
+            &self,
+            name: &str,
+            pin: &str,
+        ) -> revault_lockbox_api::Result<ProtectedProfile> {
+            self.0.unlock_desktop_pin(name, pin)
+        }
+        /// Create an independently protected key pair with the supplied enrolment.
+        pub fn create_protected_profile(
+            &self,
+            name: &str,
+            factors: ProfileEnrollment,
+        ) -> revault_lockbox_api::Result<()> {
+            self.0.create_protected_profile(name, factors)
+        }
+        /// Create an independently protected generated password with the supplied enrolment.
+        pub fn create_protected_password_profile(
+            &self,
+            name: &str,
+            factors: ProfileEnrollment,
+        ) -> revault_lockbox_api::Result<()> {
+            self.0.create_protected_password_profile(name, factors)
+        }
+        /// Protect an existing key pair with the supplied enrolment.
+        pub fn protect_key_pair(
+            &self,
+            name: &str,
+            factors: ProfileEnrollment,
+        ) -> revault_lockbox_api::Result<()> {
+            self.0.protect_key_pair(name, factors)
+        }
+        /// Protect an existing password Profile with the supplied enrolment.
+        pub fn protect_password_profile(
+            &self,
+            name: &str,
+            factors: ProfileEnrollment,
+        ) -> revault_lockbox_api::Result<()> {
+            self.0.protect_password_profile(name, factors)
+        }
         /// Opens the default persistent store.
         pub fn open_default(password: &SecretString) -> revault_lockbox_api::Result<Self> {
             let path = revault_vault_api::default_vault_path()?;

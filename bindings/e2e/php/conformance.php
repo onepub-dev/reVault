@@ -284,7 +284,11 @@ function vaultLifecycle(ApiRuntime $api): void {
     $readonly->free(); pass('vault_read_only_free');
     $api->vaultDirectoryChangePassword($root, $password, $changed); pass('vault_directory_change_password');
     Vault::open($root, $changed)->free(); pass('vault_directory_open'); echo "ARTIFACT\tphp\tvault-opened\t$root\n";
-    Vault::openOrCreate($root, $changed)->free(); pass('vault_directory_open_or_create');
+    $opened = Vault::openOrCreate($root, $changed); pass('vault_directory_open_or_create');
+    $scoped = $opened->unlockProfile('scoped', 'independent conformance credential', \Revault\ProfileOperation::CreateKeyPair);
+    pass('vault_profile_unlock');
+    $scoped->free(); pass('vault_profile_free');
+    $opened->free();
     $ownerPublic->free(); $owner->free(); $contactPublic->publicFree(); $contact->free(); $profile->free();
     $exchange = $api->contactExchange($root . '/local-vault.lbox', $changed); pass('contact_exchange_open');
     try { check(count($exchange->list(true)) === 0, 'empty exchange status'); pass('contact_exchange_execute'); }

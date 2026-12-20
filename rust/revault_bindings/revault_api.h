@@ -302,7 +302,18 @@ RevaultBuffer vault_key_decode_crockford(const char *code, size_t len);
 RevaultBuffer vault_key_hex_encode(const uint8_t *bytes, size_t len);
 /** Returns the key hex decode. */
 RevaultBuffer vault_key_hex_decode(const char *text, size_t len);
-/** Returns the directory open. */
+/** Pass a writable Vault and UTF-8 name and secret. Operation 0 unlocks with a
+ * passphrase or recovery code, 1/2 create a key/password Profile, 3/4 protect
+ * an existing key/password Profile, 5 prompts for enrolled desktop PIN or FIDO2
+ * approval (supply zero credential bytes). Enrolment persists before unlock.
+ * Wipe the input after use. Pass the
+ * five-minute handle as lockbox_file's contact with credential protected-profile,
+ * empty secret and mode read, write or create. Password writes and creation
+ * require an owner signer. Free once. Open Lockboxes remain independently live. */
+void *vault_profile_unlock(const void *vault, const char *name, size_t name_len, const uint8_t *credential, size_t credential_len, uint32_t operation);
+/** Release the Profile once. This does not close existing Lockboxes. */
+void vault_profile_free(void *handle);
+/** Open or initialise a writable Vault. */
 void *vault_directory_open(const char *root, size_t root_len, const uint8_t *password, size_t password_len);
 /** Opens an exchange session for an existing Vault file. Retains a protected passphrase but no Vault lock; never uses the Session Agent. Release with contact_exchange_free. */
 void *contact_exchange_open(const char *root, size_t root_len, const uint8_t *password, size_t password_len);

@@ -864,12 +864,35 @@ export class ProfileSigningPublicKey extends OwnedHandle {
 
 }
 
+/** Independent unlock or persistent passphrase enrolment. */
+export const ProfileOperation = Object.freeze({ Unlock: 0, CreateKeyPair: 1, CreatePassword: 2, ProtectKeyPair: 3, ProtectPassword: 4, DesktopApproval: 5 });
+/** Local Profile access. Close each Lockbox independently. */
+export class ProtectedProfile extends OwnedHandle {
+  /** Release the credential. */
+  free() { if (this.nativeHandle) this.operations.freeProfile(this.nativeHandle); this.nativeHandle = null; }
+  /** Use the live credential for a single file operation. */
+  #file(path, mode, signer) {
+    if (!this.nativeHandle) throw new Error('Profile is closed');
+    if (signer != null && !(signer instanceof ProfileSigningKeyPair)) throw new TypeError('Expected owner signing key');
+    return new Lockbox(this.operations, this.operations.lockboxFile(path, mode, 'protected-profile', Buffer.alloc(0),
+      this.nativeHandle, signer?.nativeHandle ?? null, 'bytes', 64 << 20, 'interactive', 'auto', 0));
+  }
+  /** Create a new signed file. Supply a signer for password Profiles. */
+  createLockbox(path, { signer } = {}) { return this.#file(path, 'create', signer); }
+  /** Open a shared reader or exclusive writer. */
+  openLockbox(path, { writable = false, signer } = {}) { return this.#file(path, writable ? 'write' : 'read', signer); }
+}
 /** A password-protected local store for Profile keys, contacts, forms, backups,
  * and remembered lockbox paths; it does not contain lockbox file contents. */
 /** Persistent encrypted local store for profiles, keys, contacts and metadata. */
 export class Vault extends OwnedHandle {
   /** Open an existing persistent Vault without creating or replacing it. */
   static open(root, vaultPassphrase) { return new Revault().vaultDirectoryOpen(root, vaultPassphrase); }
+  /** Unlock with caller-owned UTF-8 bytes. Wipe the input after use. */
+  unlockProfile(name, credential, operation = ProfileOperation.Unlock) {
+    if (!Object.values(ProfileOperation).includes(operation)) throw new TypeError('Invalid Profile operation');
+    return new ProtectedProfile(this.operations, this.operations.unlockProfile(this.nativeHandle, name, credential, operation));
+  }
   /** Open a persistent Vault or create it when absent. */
   static openOrCreate(root, vaultPassphrase) { return new Revault().vaultDirectoryOpenOrCreate(root, vaultPassphrase); }
   /** Create a new persistent Vault. */

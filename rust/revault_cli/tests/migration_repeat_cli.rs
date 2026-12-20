@@ -1,4 +1,4 @@
-//! Repeat migration authenticates current archives without requiring an open
+//! Repeat migration checks current archive metadata without requiring an open
 //! session. All Vault/archive state is created through the public CLI.
 mod common;
 
@@ -17,6 +17,7 @@ fn run(root: &Path, args: &[&str]) -> Output {
         .env("LOCKBOX_SESSION_AGENT_LOG", root.join("agent.log"))
         .env("LOCKBOX_PLATFORM_SECRET_STORE", "disabled")
         .env("LOCKBOX_VAULT_PASSWORD", "repeat migration test password")
+        .env_remove("LOCKBOX_KEY")
         .env_remove("LOCKBOX_PASSWORD")
         .env_remove("LOCKBOX_CONTENT_KEY")
         .test_output()
@@ -35,7 +36,7 @@ fn ok(root: &Path, args: &[&str]) -> Output {
 }
 
 #[test]
-fn repeated_migration_of_closed_current_archives_authenticates_without_mutation() {
+fn repeated_migration_of_closed_current_archives_checks_identity_without_mutation() {
     let temp = TestTempDir::new("migration-repeat");
     let root = temp.path();
     let vault = root.join("vault");
@@ -94,7 +95,7 @@ fn repeated_migration_of_closed_current_archives_authenticates_without_mutation(
 }
 
 #[test]
-fn current_format_noop_migration_still_requires_valid_credentials() {
+fn current_format_skip_does_not_require_lockbox_credentials() {
     let owner = TestTempDir::new("migration-owner");
     let stranger = TestTempDir::new("migration-stranger");
     let owner_root = owner.path();
@@ -116,15 +117,10 @@ fn current_format_noop_migration_still_requires_valid_credentials() {
     ok(owner_root, &[archive, "create"]);
     ok(owner_root, &["session", "stop"]);
     let before = std::fs::read(archive).unwrap();
-    let rejected = run(
+    let skipped = ok(
         other_root,
         &["doctor", "migrate", "lockbox", archive, "--replace"],
     );
-    assert!(!rejected.status.success());
-    assert!(
-        String::from_utf8_lossy(&rejected.stderr).contains("credential"),
-        "{}",
-        String::from_utf8_lossy(&rejected.stderr)
-    );
+    assert!(String::from_utf8_lossy(&skipped.stdout).contains("Contents were not verified"));
     assert_eq!(std::fs::read(archive).unwrap(), before);
 }

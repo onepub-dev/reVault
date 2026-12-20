@@ -8,6 +8,39 @@ import 'revault_native.dart';
 
 const _assetId = 'package:revault_api/src/revault_native.dart';
 
+typedef _UnlockNative =
+    ffi.Pointer<ffi.Void> Function(
+      ffi.Pointer<ffi.Void>,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Size,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Size,
+      ffi.Uint32,
+    );
+typedef _UnlockDart =
+    ffi.Pointer<ffi.Void> Function(
+      ffi.Pointer<ffi.Void>,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+      int,
+    );
+typedef _FreeDart = void Function(ffi.Pointer<ffi.Void>);
+
+@ffi.Native<_UnlockNative>(symbol: 'vault_profile_unlock', assetId: _assetId)
+external ffi.Pointer<ffi.Void> _unlockProfile(
+  ffi.Pointer<ffi.Void> vault,
+  ffi.Pointer<ffi.Uint8> name,
+  int length,
+  ffi.Pointer<ffi.Uint8> secret,
+  int size,
+  int op,
+);
+
+@ffi.Native<_LockboxFreeNative>(symbol: 'vault_profile_free', assetId: _assetId)
+external void _freeProfile(ffi.Pointer<ffi.Void> handle);
+
 typedef _LockboxFreeNative = ffi.Void Function(ffi.Pointer<ffi.Void>);
 
 typedef _ReadOnlyKeyNative =
@@ -164,6 +197,20 @@ final class DartNativeExtensions {
   DartNativeExtensions(this._library);
 
   final ffi.DynamicLibrary? _library;
+
+  /// @nodoc
+  late final _UnlockDart unlockProfile = _library == null
+      ? _unlockProfile
+      : _library.lookupFunction<_UnlockNative, _UnlockDart>(
+          'vault_profile_unlock',
+        );
+
+  /// @nodoc
+  late final _FreeDart freeProfile = _library == null
+      ? _freeProfile
+      : _library.lookupFunction<_LockboxFreeNative, _FreeDart>(
+          'vault_profile_free',
+        );
 
   /// @nodoc
   late final _ReadOnlyKeyDart readOnlyPrivateKey = _library == null

@@ -133,6 +133,8 @@ final class RevaultAbiSymbols {
     "vault_key_hex_encode",
     "vault_key_hex_decode",
     "vault_directory_open",
+    "vault_profile_unlock",
+    "vault_profile_free",
     "contact_exchange_open",
     "vault_structure_version_current",
     "vault_directory_probe_structure_version",
