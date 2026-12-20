@@ -1392,10 +1392,10 @@ fn form_interactive_edit_handles_definition_history_and_mismatched_record() {
 fn clap_errors_are_not_double_prefixed() {
     let bin = env!("CARGO_BIN_EXE_lockbox");
 
-    let output = run_output(bin, &["vault", "create"]);
+    let output = run_output(bin, &["vault", "init"]);
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("error: unrecognized subcommand 'create'"));
+    assert!(stderr.contains("error: unrecognized subcommand 'init'"));
     assert!(!stderr.contains("error: error:"));
 }
 
