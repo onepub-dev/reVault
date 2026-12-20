@@ -16,18 +16,18 @@ default = ["native"]
 native = []
 
 [dependencies]
-revault_lockbox_api = { version = "0.0.75", path = "../revault_lockbox_api", features = ["bindings"] }
-revault_vault_api = { version = "0.0.76", path = "../revault_vault_api", features = ["exchange-http", "bindings"] }
+revault_lockbox_api = { version = "0.0.76", path = "../revault_lockbox_api", features = ["bindings"] }
+revault_vault_api = { version = "0.0.77", path = "../revault_vault_api", features = ["exchange-http", "bindings"] }
 flatbuffers = "=25.12.19"
 zeroize = "1.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
-revault_authenticator = { version = "0.1.6", path = "../revault_authenticator" }
+revault_authenticator = { version = "0.1.7", path = "../revault_authenticator" }
 
 [dev-dependencies]
-revault_key_server = { path = "../revault_key_server" , version = "0.0.62" }
+revault_key_server = { path = "../revault_key_server" , version = "0.0.63" }
 tempfile = "3"
 criterion = "0.8.2"
 zeroize = "1.9"
