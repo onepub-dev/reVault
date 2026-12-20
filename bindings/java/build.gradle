@@ -28,6 +28,32 @@ tasks.withType(Javadoc).configureEach {
 sourceSets.main.java.srcDirs = ['src', 'generated']
 sourceSets.main.resources.srcDir 'resources'
 
+// Maven's sources JAR also picks up main resources. Ship platform libraries
+// only in the runtime JAR, keeping both hand-written and generated Java sources.
+tasks.withType(Jar).configureEach { jarTask ->
+    if (jarTask.name == 'sourcesJar') {
+        exclude 'META-INF/native/**'
+    }
+    if (jarTask.name in ['jar', 'sourcesJar']) {
+        doLast {
+            def expected = [] as Set
+            if (jarTask.name == 'jar') {
+                fileTree('resources').matching { include 'META-INF/native/**' }.visit {
+                    if (!it.directory) expected.add(it.relativePath.pathString)
+                }
+            }
+            new java.util.zip.ZipFile(jarTask.archiveFile.get().asFile).withCloseable { archive ->
+                def actual = archive.entries().findAll {
+                    !it.directory && it.name.startsWith('META-INF/native/')
+                }*.name as Set
+                if (actual != expected) {
+                    throw new GradleException("Unexpected native libraries in ${jarTask.archiveFileName.get()}: ${actual} (expected ${expected})")
+                }
+            }
+        }
+    }
+}
+
 repositories {
     mavenCentral()
 }
