@@ -415,7 +415,7 @@ public sealed class Revault
     public VaultBackupManifest RestoreDefaultVault(string path, bool overwrite = false) => operations.VaultRestoreDefault(path, overwrite);
 
     /// <summary>Independent unlock or persistent passphrase enrolment.</summary>
-    public enum ProfileOperation : uint { Unlock,CreateKeyPair,CreatePassword,ProtectKeyPair,ProtectPassword,DesktopApproval }
+    public enum ProfileOperation : uint { Unlock, CreateKeyPair, CreatePassword, ProtectKeyPair, ProtectPassword, DesktopApproval }
     /// <summary>Local, expiring credentials. Dispose each Lockbox separately.</summary>
     public sealed class ProtectedProfile : IDisposable
     {

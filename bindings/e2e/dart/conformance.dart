@@ -818,10 +818,15 @@ void vaultLifecycle() {
   stdout.writeln('ARTIFACT\tdart\tvault-opened\t$root');
   final opened = Vault.openOrCreate(root: root, passphrase: changed);
   check(opened.structureVersion > 0, 'open create');
-  final independent = SecretString.fromString('independent conformance credential');
+  final independent = SecretString.fromString(
+    'independent conformance credential',
+  );
   try {
-    final scoped = opened.unlockProfile('scoped', independent,
-        operation: ProfileOperation.createKeyPair);
+    final scoped = opened.unlockProfile(
+      'scoped',
+      independent,
+      operation: ProfileOperation.createKeyPair,
+    );
     pass('vault_profile_unlock');
     scoped.close();
     pass('vault_profile_free');

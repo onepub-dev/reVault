@@ -872,7 +872,7 @@ internal sealed class BindingOperations
         var encoded = Encoding.UTF8.GetBytes(name);
         fixed (byte* n = encoded)
         fixed (byte* s = secret)
-            return Require(RevaultNative.vault_profile_unlock(vault, (IntPtr)n, (nuint)encoded.Length, (IntPtr)s, (nuint)secret.Length, operation));
+        { return Require(RevaultNative.vault_profile_unlock(vault, (IntPtr)n, (nuint)encoded.Length, (IntPtr)s, (nuint)secret.Length, operation)); }
     }
     public void FreeProfile(IntPtr handle) => RevaultNative.vault_profile_free(handle);
     public unsafe IntPtr ContactExchangeOpen(string root, byte[] password)

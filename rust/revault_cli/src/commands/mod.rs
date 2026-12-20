@@ -239,13 +239,14 @@ fn run_args(args: Vec<String>) -> CliResult<()> {
         || (command == "access"
             && matches!(command_matches.subcommand_name(), Some("grant" | "revoke")));
     let migrating_archive = command == "doctor"
-        && command_matches
-            .subcommand_matches("migrate")
-            .is_some_and(|m| {
-                m.subcommand_name() == Some("all")
-                    || m.subcommand_matches("lockbox")
-                        .is_some_and(|sub| sub.subcommand().is_none())
-            });
+        && command_matches.subcommand().is_some_and(|(name, migrate)| {
+            name == "migrate"
+                && match migrate.subcommand() {
+                    Some(("all", _)) => true,
+                    Some(("lockbox", target)) => target.subcommand().is_none(),
+                    _ => false,
+                }
+        });
     if !managing
         && !migrating_archive
         && !recipient_operation
