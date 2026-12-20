@@ -222,9 +222,15 @@ pub(crate) fn test_assert_owner_only(file: &File) -> Vec<u8> {
     assert_ne!(unsafe { GetAce(dacl, 0, &mut ace) }, 0);
     let allowed = unsafe { &*(ace as *const ACCESS_ALLOWED_ACE) };
     assert_eq!(allowed.Header.AceType, 0, "ordinary ACCESS_ALLOWED_ACE");
+    let expected_flags = if file.metadata().unwrap().is_dir() {
+        use windows_sys::Win32::Security::{CONTAINER_INHERIT_ACE, OBJECT_INHERIT_ACE};
+        (CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE) as u8
+    } else {
+        0
+    };
     assert_eq!(
-        allowed.Header.AceFlags, 0,
-        "no inherited or propagation entry"
+        allowed.Header.AceFlags, expected_flags,
+        "only directories propagate owner rights, no inherited entry"
     );
     assert_ne!(
         unsafe {

@@ -611,7 +611,7 @@ mod native {
 
     #[cfg(windows)]
     fn create_private_directory(parent: &Dir, name: &OsStr) -> io::Result<()> {
-        with_private_windows_child(parent, name, |path, attributes| {
+        with_private_windows_child(parent, name, true, |path, attributes| {
             if unsafe {
                 windows_sys::Win32::Storage::FileSystem::CreateDirectoryW(path, attributes)
             } == 0
@@ -629,7 +629,7 @@ mod native {
         use windows_sys::Win32::Storage::FileSystem::{
             CreateFileW, CREATE_NEW, FILE_ATTRIBUTE_NORMAL,
         };
-        with_private_windows_child(parent, name, |path, attributes| {
+        with_private_windows_child(parent, name, false, |path, attributes| {
             let handle = unsafe {
                 CreateFileW(
                     path,
@@ -652,6 +652,7 @@ mod native {
     fn with_private_windows_child<T>(
         parent: &Dir,
         name: &OsStr,
+        directory: bool,
         operation: impl FnOnce(
             *const u16,
             *const windows_sys::Win32::Security::SECURITY_ATTRIBUTES,
@@ -663,8 +664,13 @@ mod native {
         };
         use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
         let path = windows_child_path(parent, name)?;
-        // Protected DACL; only the owner has access, inherited by files and dirs.
-        let descriptor_text = "D:P(A;OICI;FA;;;OW)\0".encode_utf16().collect::<Vec<_>>();
+        // Only directories propagate the owner-only entry to children.
+        let sddl = if directory {
+            "D:P(A;OICI;FA;;;OW)\0"
+        } else {
+            "D:P(A;;FA;;;OW)\0"
+        };
+        let descriptor_text = sddl.encode_utf16().collect::<Vec<_>>();
         let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
         if unsafe {
             ConvertStringSecurityDescriptorToSecurityDescriptorW(

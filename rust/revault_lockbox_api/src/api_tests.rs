@@ -149,6 +149,8 @@ fn create_path_writes_file_backed_lockbox() {
     let mut lb = Lockbox::create_path(&path, KEY).unwrap();
     add_file(&mut lb, &p("/docs/a.txt"), b"alpha", false).unwrap();
     lb.commit().unwrap();
+    // Windows enforces the writer's exclusive lock on independent reads.
+    drop(lb);
 
     let bytes_on_disk = std::fs::read(&path).unwrap();
     assert_eq!(
@@ -158,7 +160,6 @@ fn create_path_writes_file_backed_lockbox() {
             .unwrap(),
         b"alpha"
     );
-    drop(lb);
     assert_eq!(
         Lockbox::open_path(&path, KEY).unwrap().to_bytes(),
         bytes_on_disk

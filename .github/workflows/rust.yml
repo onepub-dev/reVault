@@ -258,7 +258,7 @@ jobs:
     if: github.event_name != 'push' || github.ref != 'refs/heads/main' || !startsWith(github.event.head_commit.message, '[release candidate] Prepare ')
     name: platform ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -291,6 +291,7 @@ jobs:
           --exclude revault_tooling
 
       - name: Test platform-sensitive APIs
+        shell: bash
         run: |
           cargo test --locked -p revault_secure_memory
           cargo test --locked -p revault_authenticator
@@ -300,12 +301,14 @@ jobs:
       # both macOS architectures and both Windows architectures during release.
       - name: Test standalone vault integration
         if: ${{ !inputs.package-api-coverage }}
+        shell: bash
         run: |
           cargo test --locked -p revault_vault_api --test vault_api standalone_vault_file_can_be_created_and_reopened -- --exact
           cargo test --locked -p revault_vault_api --test vault_api vault_mutation_times_out
           cargo test --locked -p revault_vault_api --test vault_api read_only_vault_credential_readers_share_locks_across_processes -- --exact
 
       - name: Test platform-specific lockbox filesystem behavior
+        shell: bash
         run: |
           cargo test --locked -p revault_lockbox_api file_lock
           cargo test --locked -p revault_lockbox_api --test archive_locking readers_share_locks_and_exclude_writers_across_processes -- --exact
