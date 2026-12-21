@@ -1820,7 +1820,10 @@ fn vault_command(verbose: bool) -> Command {
                         .action(ArgAction::SetTrue)
                         .help("Replace an existing backup file."),
                 )
-                .arg(required("output", "Backup archive output path.")),
+                .arg(
+                    required("output", "Path to the encrypted backup file to create.\nExample: ./vault-backup.lockbox-backup")
+                        .value_name("backup-file"),
+                ),
         )
         .subcommand(
             Command::new("passphrase")
@@ -1845,7 +1848,10 @@ fn vault_command(verbose: bool) -> Command {
                         .action(ArgAction::SetTrue)
                         .help("Replace the existing local vault."),
                 )
-                .arg(required("backup", "Backup archive input path.")),
+                .arg(
+                    required("backup", "Path to the encrypted backup file to restore from.\nExample: ./vault-backup.lockbox-backup")
+                        .value_name("backup-file"),
+                ),
         )
         .subcommand(vault_profile_command(verbose))
         .subcommand(

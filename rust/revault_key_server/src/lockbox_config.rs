@@ -48,6 +48,10 @@ fn read(
     let mut unknown = Vec::new();
     let mut has_key = false;
     archive.visit_variables(|name, value| {
+        // The Lockbox API also visits its own metadata, including the description.
+        if name.as_str().starts_with("/.revault/") {
+            return Ok(());
+        }
         let name = name.as_str().trim_start_matches('/');
         let invalid = || Error::InvalidInput(format!("invalid value for /{name}"));
         if matches!(
@@ -216,6 +220,7 @@ mod tests {
             LockboxProtection::Password(&pass),
             &OwnerSigningKeyPair::generate()?,
         )?;
+        archive.set_description("Key server configuration")?;
         archive.set_secret_variable(
             &VariableName::new("DATABASE_KEY")?,
             &SecretString::try_from_slice(&[b'a'; 64])?,
@@ -229,6 +234,16 @@ mod tests {
         let mut config = ServerConfig::default();
         read(&mut config, &archive, None)?;
         Ok(config)
+    }
+
+    #[test]
+    fn signed_settings_ignore_lockbox_metadata() {
+        let config = load_settings(&[
+            ("/.revault/mirrors/example", "metadata"),
+            ("RATE_LIMIT_PER_MINUTE", "137"),
+        ])
+        .unwrap();
+        assert_eq!(config.rate_limit_per_minute, 137);
     }
 
     #[test]
@@ -260,12 +275,15 @@ mod tests {
     fn unknown_names_are_reported_together_without_values() {
         let error = load_settings(&[
             ("SMTP_HOTS", "private"),
+            ("/.revault_backup/SMTP_HOST", "private"),
             ("/TOPOLOGY/SERVERS/_0/URl", "private"),
         ])
         .unwrap_err()
         .to_string();
         assert!(
-            error.contains("/SMTP_HOTS") && error.contains("/TOPOLOGY/SERVERS/_0/URl"),
+            error.contains("/SMTP_HOTS")
+                && error.contains("/.revault_backup/SMTP_HOST")
+                && error.contains("/TOPOLOGY/SERVERS/_0/URl"),
             "{error}"
         );
         assert!(!error.contains("private"));

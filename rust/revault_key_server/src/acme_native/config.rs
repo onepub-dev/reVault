@@ -36,11 +36,7 @@ impl AcmeConfig<Infallible, Infallible> {
     /// error types will be `Infallible` since the cache cannot return an error. The methods to set
     /// a cache will change the error types to match those returned by the supplied cache.
     ///
-    /// ```rust,ignore
-    /// # use rustls_acme::AcmeConfig;
-    /// use rustls_acme::caches::DirCache;
-    /// let config = AcmeConfig::new(["example.com"]).cache(DirCache::new("./rustls_acme_cache"));
-    /// ```
+    /// Use [AcmeConfig::cache] with [crate::acme_native::caches::DirCache] to persist certificates.
     ///
     /// Due to limited support for type parameter inference in Rust (see
     /// [RFC213](https://github.com/rust-lang/rfcs/blob/master/text/0213-defaulted-type-params.md)),
@@ -48,13 +44,7 @@ impl AcmeConfig<Infallible, Infallible> {
     /// An uncached instance of [AcmeConfig] with particular type parameters can be created using
     /// [NoCache].
     ///
-    /// ```rust,ignore
-    /// # use rustls_acme::AcmeConfig;
-    /// use rustls_acme::caches::NoCache;
-    /// # type EC = std::io::Error;
-    /// # type EA = EC;
-    /// let config: AcmeConfig<EC, EA> = AcmeConfig::new(["example.com"]).cache(NoCache::default());
-    /// ```
+    /// For example, use `NoCache::<std::io::Error, std::io::Error>::default()` for I/O errors.
     pub fn new(domains: impl IntoIterator<Item = impl AsRef<str>>) -> Self {
         Self::new_with_provider(domains, crypto_provider().into())
     }
@@ -96,24 +86,7 @@ impl AcmeConfig<Infallible, Infallible> {
     /// error types will be `Infallible` since the cache cannot return an error. The methods to set
     /// a cache will change the error types to match those returned by the supplied cache.
     ///
-    /// ```rust,ignore
-    /// # use rustls_acme::AcmeConfig;
-    /// use std::sync::Arc;
-    /// use futures_rustls::rustls::ClientConfig;
-    /// use rustls_acme::caches::DirCache;
-    /// # use futures_rustls::rustls::{crypto::CryptoProvider, RootCertStore};
-    /// # fn call(provider: Arc<CryptoProvider>, root_store: RootCertStore) {
-    /// let client_config = Arc::new(
-    ///     ClientConfig::builder_with_provider(provider)
-    ///         .with_safe_default_protocol_versions()
-    ///         .unwrap()
-    ///         .with_root_certificates(root_store)
-    ///         .with_no_client_auth(),
-    /// );
-    /// let config = AcmeConfig::new_with_client_config(["example.com"], client_config)
-    ///     .cache(DirCache::new("./rustls_acme_cache"));
-    /// # }
-    /// ```
+    /// Use [AcmeConfig::cache] with [crate::acme_native::caches::DirCache] to persist certificates.
     ///
     /// Due to limited support for type parameter inference in Rust (see
     /// [RFC213](https://github.com/rust-lang/rfcs/blob/master/text/0213-defaulted-type-params.md)),
@@ -121,18 +94,7 @@ impl AcmeConfig<Infallible, Infallible> {
     /// An uncached instance of [AcmeConfig] with particular type parameters can be created using
     /// [NoCache].
     ///
-    /// ```rust,ignore
-    /// # use rustls_acme::AcmeConfig;
-    /// # use std::sync::Arc;
-    /// # use futures_rustls::rustls::ClientConfig;
-    /// use rustls_acme::caches::NoCache;
-    /// # type EC = std::io::Error;
-    /// # type EA = EC;
-    /// # fn call(client_config: Arc<ClientConfig>) {
-    /// let config: AcmeConfig<EC, EA> = AcmeConfig::new_with_client_config(["example.com"], client_config)
-    ///     .cache(NoCache::default());
-    /// # }
-    /// ```
+    /// For example, use `NoCache::<std::io::Error, std::io::Error>::default()` for I/O errors.
     pub fn new_with_client_config(
         domains: impl IntoIterator<Item = impl AsRef<str>>,
         client_config: Arc<ClientConfig>,
@@ -265,5 +227,43 @@ impl<EC: 'static + Debug, EA: 'static + Debug> fmt::Debug for AcmeConfig<EC, EA>
             .field("domains", &self.domains)
             .field("contact", &self.contact)
             .finish_non_exhaustive()
+    }
+}
+
+// The native ACME module is private. Compile its examples here so they use
+// the same implementation and provider as the key server.
+#[cfg(test)]
+mod examples {
+    use super::*;
+    use crate::acme_native::caches::DirCache;
+
+    type Config = AcmeConfig<std::io::Error>;
+
+    #[test]
+    fn default_tls_with_directory_cache() {
+        let config: Config = AcmeConfig::new(["example.com"]).cache(DirCache::new("./cache"));
+        assert_eq!(config.domains, ["example.com"]);
+    }
+
+    #[test]
+    fn default_tls_without_cache() {
+        let config: Config = AcmeConfig::new(["example.com"]).cache(NoCache::default());
+        assert_eq!(config.domains, ["example.com"]);
+    }
+
+    #[test]
+    fn custom_tls_with_directory_cache() {
+        let tls = AcmeConfig::new(["example.com"]).client_config;
+        let config: Config = AcmeConfig::new_with_client_config(["example.com"], tls.clone())
+            .cache(DirCache::new("./cache"));
+        assert!(Arc::ptr_eq(&config.client_config, &tls));
+    }
+
+    #[test]
+    fn custom_tls_without_cache() {
+        let tls = AcmeConfig::new(["example.com"]).client_config;
+        let config: Config = AcmeConfig::new_with_client_config(["example.com"], tls.clone())
+            .cache(NoCache::default());
+        assert!(Arc::ptr_eq(&config.client_config, &tls));
     }
 }

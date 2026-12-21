@@ -794,8 +794,8 @@ fn temp_roots(label: &str) -> (PathBuf, PathBuf) {
     let vault_root = temp_dir(&format!("{label}-vault"));
     // The shared helper owns a private, bounded-length socket directory.
     let agent_root = common::agent_socket_dir(&temp_dir(&format!("{label}-agent")));
-    let _ = fs::remove_dir_all(&vault_root);
-    fs::create_dir_all(&vault_root).unwrap();
+    // Let the CLI create its private Vault directory, even under umask 0002.
+    assert!(!vault_root.exists());
     (vault_root, agent_root)
 }
 

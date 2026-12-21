@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Accept signed configuration Lockboxes with descriptions and other
+  reserved `/.revault/` metadata. Unknown server settings still fail validation.
+
 - Add durable, anonymous local completion accounting for reciprocal exchanges
   and `GET /v2/exchange/status`. Count both-party delivery once across retries,
   restarts and receipt expiry, with an explicit baseline. Preserve the existing
