@@ -1,11 +1,20 @@
 # The Vault
 
-Your Vault stores the Profiles, Contacts and Lockbox records that make reVault practical to use. Its contents are encrypted, and its passphrase protects the keys that open your Lockboxes.
+Your Vault stores Profiles, Contacts and Lockbox records. A passphrase or a machine credential unlocks the Vault. You can require a second step for individual [Protected Profiles](protected-profiles.md).
 
-You will normally have one Vault on each device. Avoid synchronising a live Vault file between devices: two copies can diverge and overwrite key information. Use Vault and Profile backup commands instead.
+## Choose what to protect
+
+| Scenario | Vault | Profile |
+| --- | --- | --- |
+| Everyday desktop work | Create a portable Vault with `lbx vault create`. Use Auto Open if you trust software running as you. | The ordinary `default` Profile opens with the Vault. |
+| Production releases from the same desktop | Keep the existing Vault. | Create a separate signing Profile with `--protect device`. Each CLI command using its private key requires approval. |
+| A job running as a dedicated OS user | Run `lbx vault create --machine` as that user on a supported host. | Give the job its own recipient Profile and grant it only the Lockboxes it needs. |
+| A Linux system service starting before login | Use a system machine Vault with `--machine --system`. | Give the service an ordinary recipient and keep an independent owner on another machine. See [Handyman](../../sessions-and-automation/ci-cd.md#handyman-on-linux). |
+
+Use a separate Vault when the credentials need different storage or unlock arrangements. Use separate Profiles when identities share a Vault but need different permissions or approval methods. Avoid synchronising a live Vault file between devices. Two copies can diverge and overwrite key information.
 
 {% hint style="danger" %}
-Keep a recoverable copy of the Vault passphrase. If you lose both the passphrase and every usable Profile backup, reVault cannot recover your Lockboxes.
+Keep the portable Vault passphrase and independent Profile recovery material safe. A machine Vault has no portable recovery passphrase. Before relying on it, test that a separate recipient can still read the Lockbox if the host fails.
 {% endhint %}
 
 ## Create or verify the Vault

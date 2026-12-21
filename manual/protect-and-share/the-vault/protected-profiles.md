@@ -46,6 +46,14 @@ Back up the entire Vault for independently protected Profiles. The per-Profile p
 
 Neither hardware mode needs a Profile passphrase. The device can still require a PIN during enrolment. Touch alone confirms that someone is present. Anyone with access to your unlocked computer and the key could approve a request. Only touch the key when you have just requested an operation.
 
+## Choose protection for a task
+
+**Review a command on your laptop.** Create a Profile with `lbx vault profiles work create --protect pin`. Use it when you want a desktop prompt before a trusted tool reads a work Lockbox. A tool with full access to your account needs [separate OS permissions](#local-ai-assistants).
+
+**Read a release file once.** If the production Profile is a FIDO2 recipient, run `lbx release.lbox cat manifest.txt --profile production` and approve that read. Skip `open`. The next command needs a new approval. If you need to work without a device, choose a separate passphrase when provisioning the Profile.
+
+**Start a service after reboot.** Keep the FIDO2 owner on your workstation. Grant the service a separate recipient in a machine Vault. Use `--protect vault` (the default) for that recipient so the service can start without a person. The service can read the entire Lockbox independently of the owner. Put only its own secrets there. See [Handyman on Linux](../../sessions-and-automation/ci-cd.md#handyman-on-linux).
+
 ## Ask for a Profile PIN
 
 A **Profile PIN** is a number you choose in reVault. It works on Linux, macOS and Windows without a hardware key. Choose a separate PIN for reVault and keep your computer sign-in PIN private. A **security key PIN** belongs to a physical device. You can use a compatible device with `--protect device` on Linux, macOS and Windows.
