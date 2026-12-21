@@ -63,6 +63,8 @@ Recovery authenticates intact pages and never invents missing bytes. It cannot r
 
 ## Backups and automation
 
+Run [local AI assistants](the-vault/protected-profiles.md#local-ai-assistants) that can execute arbitrary code under a separate, restricted OS account. Share only the files they need. A Profile PIN helps you review CLI requests, but software running as you can change the retry count in your desktop keyring. Even a hardware key cannot control where an approved command sends plaintext.
+
 Keep the Vault passphrase separate from its encrypted backup. Profile recovery files contain private key material and need independent protection. Test restoration rather than assuming a copied file is usable.
 
 For CI/CD:

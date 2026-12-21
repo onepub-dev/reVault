@@ -8,7 +8,7 @@ description: Keep production keys locked when Auto Open unlocks your Vault.
 This page describes an unreleased native CLI feature. Check for `--protect` in `lbx vault profiles work create --help` before following these examples.
 {% endhint %}
 
-Use a protected Profile to keep private keys or a generated password locked while Auto Open handles everyday work. You can use one Profile across several Lockboxes. Each CLI command needs its own approval.
+Use a protected Profile to keep private keys or a generated password locked while Auto Open handles everyday work. You can use one Profile across several Lockboxes. Each CLI command that needs the protected secret requires fresh approval. If you use a local AI assistant, [choose how to limit its access](#local-ai-assistants).
 
 ## Check who can still read a Lockbox
 
@@ -39,7 +39,7 @@ Back up the entire Vault for independently protected Profiles. The per-Profile p
 | Method | What you supply after the Vault opens | When to choose it |
 | --- | --- | --- |
 | `--protect vault` (default) | Nothing extra | Everyday use with Vault access alone |
-| `--protect pin` | A 6 to 12 digit Profile PIN in a desktop dialog | Review CLI requests from trusted local tools without a hardware key |
+| `--protect pin` | A 6 to 12 digit Profile PIN in a desktop dialog | Catch accidental commands or review requests from a tool restricted to `lbx` |
 | `--protect device` | Device verification and touch | Production signing, especially if you leave the key plugged in |
 | `--protect device --touch-only` | A touch on the key | Frequent local use where you want to prevent unattended access |
 | `--protect passphrase` | A separate Profile passphrase | You do not have a compatible hardware key |
@@ -52,9 +52,7 @@ A **Profile PIN** is a number you choose in reVault. It works on Linux, macOS an
 
 If you use the same Profile on multiple operating systems without a hardware key, choose `--protect passphrase`.
 
-Use a Profile PIN when a trusted local tool can run `lbx` and you want to review each command that needs the Profile secret. The dialog lets you approve a CLI request. It cannot isolate the Profile from software with full access to your desktop account.
-
-For an untrusted assistant, use a separate restricted OS account. Even with PIN-verified FIDO2, the device confirms your presence and verification. It cannot check shell redirection or guarantee what the caller will do with plaintext. Deny unexpected or overlapping requests.
+Keep your existing Profile PIN if you want a pause to review commands before they run. No change to your Profile or Lockboxes is needed. If a tool can run arbitrary code under your account, [give it a restricted account](#local-ai-assistants).
 
 Run setup in a private terminal while signed in to your desktop. Each enrolment depends on a random secret stored in your local account.
 
@@ -238,6 +236,22 @@ lbx vault profiles personal protect device
 If you lose every independent unlock method, the Vault passphrase alone cannot recover the protected keys.
 {% endhint %}
 
+## Local AI assistants
+
+Choose protection based on what the assistant can do. If it can run shell commands or write and execute scripts, treat it as software with your account's permissions. Instructions to use only `lbx` do not restrict those permissions.
+
+| What you want to prevent | Recommended approach |
+| --- | --- |
+| An accidental command, or silent use by a tool restricted to `lbx` | Use a Profile PIN. Check the request before entering it. The five-attempt limit applies to the normal CLI. |
+| Unattended use of a production signing key | Use PIN-verified FIDO2 with `--protect device`. Keep the hardware key and recovery code under your control. |
+| An assistant running arbitrary code with access to your personal Vault | Run it under a separate, restricted OS account. Give it only the data it needs. |
+
+For example, if the assistant needs a build manifest, give its account a copy of the manifest. If it needs ongoing access, create a separate Lockbox containing only the files it needs and grant access to a Profile in its own Vault. A recipient of your production Lockbox could read other items in it too.
+
+Keep your personal Vault, desktop keyring, Session Agent, backups and recovery codes out of reach of the assistant's account. Check that the account cannot switch back to yours. A separate Profile in the same unlocked Vault provides no OS isolation.
+
+If a task needs your approval but the assistant must never receive the secret, run the sensitive step yourself in your trusted account and return only the result. For example, give the assistant a signed artefact. reVault does not currently provide a separate service that approves and performs individual operations on the assistant's behalf.
+
 ## Approve a background request
 
 An AI assistant can run a command such as `lbx release.lbox cat manifest.txt` without a terminal if it can already open the Vault. Before using the FIDO2 key, reVault asks for permission on your desktop. If you approve this example and touch the key, the assistant can read and retain the contents of `manifest.txt`. A terminal can also be started by software, so its presence does not identify who requested access.
@@ -249,7 +263,7 @@ An AI assistant can run a command such as `lbx release.lbox cat manifest.txt` wi
 The next command asks again. If the desktop prompt cannot open, the CLI refuses the hardware request, even with a terminal. A headless server can use a separate automation Profile. Keep the offline recovery code away from automation.
 
 {% hint style="warning" %}
-An approved caller can save or forward any plaintext it receives. A process running under your own account can also use other software to contact the key. Use a separate OS account or an isolated environment for untrusted tools. Review other recipients and password slots too.
+With PIN-verified FIDO2, the key checks the PIN and requires your touch. It cannot check which process will receive the output or where a shell redirects it. Process names and IDs help you recognise a request but cannot prove you initiated it. Deny unexpected or overlapping requests. An approved caller can save or forward any plaintext it receives.
 {% endhint %}
 
 ## Automation

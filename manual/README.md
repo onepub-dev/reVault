@@ -145,6 +145,7 @@ As a safe starting point:
 * keep Vault and Profile backups offline and permission-restricted
 * prefer Contact keys over shared Lockbox passwords
 * disable Auto Open in environments where unattended same-user access is unacceptable
+* run [local AI assistants](protect-and-share/the-vault/protected-profiles.md#local-ai-assistants) that can execute code under a separate, restricted OS account
 * run `lbx secrets.lbox close` when you finish working with a Lockbox
 
 Read [Keeping secrets a secret](protect-and-share/keeping-secrets-a-secret.md) for the complete checklist.

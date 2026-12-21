@@ -16,6 +16,8 @@ lbx personal.lbox create --for personal
 
 Both key-pair and password Profiles can require a separate unlock after the Vault opens. On Linux, macOS and Windows, choose a passphrase, a physical security key or a software Profile PIN. See [Protected Profiles](protected-profiles.md) for setup and recovery.
 
+A Profile PIN helps you catch accidental commands. For a local AI assistant that can run shell commands, [use a separate restricted OS account](protected-profiles.md#local-ai-assistants). Creating another Profile leaves the assistant's OS permissions unchanged.
+
 ## Create and inspect Profiles
 
 ```bash
