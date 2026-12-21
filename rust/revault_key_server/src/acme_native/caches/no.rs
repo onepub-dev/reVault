@@ -6,12 +6,7 @@ use std::marker::PhantomData;
 use std::sync::atomic::AtomicPtr;
 
 /// No-op cache, which does nothing.
-/// ```rust,ignore
-/// # use rustls_acme::caches::NoCache;
-/// # type EC = std::io::Error;
-/// # type EA = EC;
-/// let no_cache = NoCache::<EC, EA>::default();
-/// ```
+/// Use `NoCache::<EC, EA>::default()` to select the certificate and account error types.
 #[derive(Copy, Clone)]
 pub struct NoCache<EC: Debug = Infallible, EA: Debug = Infallible> {
     _cert_error: PhantomData<AtomicPtr<Box<EC>>>,
@@ -25,6 +20,17 @@ impl<EC: Debug, EA: Debug> Default for NoCache<EC, EA> {
             _account_error: Default::default(),
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn no_cache_with_distinct_error_types() {
+    let cache = NoCache::<std::io::Error, Infallible>::default();
+    assert!(
+        futures::executor::block_on(cache.load_cert(&[], "example.com"))
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[async_trait]
