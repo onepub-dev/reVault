@@ -18,6 +18,7 @@ pub(crate) fn run_matches(matches: &ArgMatches, access: &Access) -> CliResult<()
         .subcommand()
         .ok_or_else(|| Error::InvalidInput("missing variables command".to_string()))?;
     match subcommand {
+        "import" => super::variable_import::run(sub, access)?,
         "edit" => {
             #[cfg(any(unix, windows))]
             super::variable_editor::run(&default_lockbox_for_command()?, access)?;

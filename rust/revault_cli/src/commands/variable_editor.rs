@@ -470,6 +470,100 @@ fn ask_name(
     }
 }
 
+fn import_paste(lb: &mut revault_lockbox_api::Lockbox) -> CliResult<bool> {
+    use super::variable_import::parse;
+    Out.write_all(b"\r\nImport from paste: paste one bracketed block (hidden) | Esc Cancel\r\n")?;
+    if key()? != Key::Paste {
+        return Ok(false);
+    }
+    let Some(data) = paste()? else {
+        return Ok(false);
+    };
+    let suggested = data.with_bytes(|bytes| {
+        let s = std::str::from_utf8(bytes).unwrap_or("").trim_start();
+        if s.starts_with('{') || s.starts_with('[') && !s.lines().any(|l| l.contains('=')) {
+            "json"
+        } else if s.lines().any(|l| l.contains('=')) {
+            "toml"
+        } else {
+            "yaml"
+        }
+    })?;
+    let mut prefix = String::from("/");
+    loop {
+        write!(Out,"\r\nFormat: {suggested} (Enter) | J JSON | T TOML | Y YAML | P Prefix {prefix} | Esc Cancel\r\n")?;
+        let format = match key()? {
+            Key::Byte(13 | 10) => suggested,
+            Key::Byte(b'j') => "json",
+            Key::Byte(b't') => "toml",
+            Key::Byte(b'y') => "yaml",
+            Key::Byte(b'p') => {
+                Out.write_all(b"Prefix: /")?;
+                prefix.truncate(1);
+                loop {
+                    match key()? {
+                        Key::Byte(13 | 10) => break,
+                        Key::Byte(8 | 127) if prefix.len() > 1 => {
+                            prefix.pop();
+                            Out.write_all(b"\x08 \x08")?;
+                        }
+                        Key::Byte(b)
+                            if prefix.len() < 256
+                                && (b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_')) =>
+                        {
+                            prefix.push(char::from(b));
+                            Out.write_all(&[b])?;
+                        }
+                        Key::Paste => {
+                            paste()?;
+                            return Ok(false);
+                        }
+                        _ => return Ok(false),
+                    }
+                }
+                continue;
+            }
+            Key::Paste => {
+                paste()?;
+                return Ok(false);
+            }
+            _ => return Ok(false),
+        };
+        let plan = data
+            .with_bytes(|bytes| parse(std::str::from_utf8(bytes).unwrap_or(""), format, &prefix))?;
+        let Ok(plan) = plan else {
+            Out.write_all(b"Invalid configuration or prefix. Choose another format or cancel.")?;
+            continue;
+        };
+        let plan = plan.protect()?;
+        let Ok((preview, conflicts)) = plan.preview(&lb.list_variables()?) else {
+            Out.write_all(b"Container conflict. Change prefix or cancel.")?;
+            continue;
+        };
+        write!(
+            Out,
+            "\r\n{format} prefix {prefix}: {}\r\n{conflicts} conflicts. ",
+            preview.replace('\n', "\r\n")
+        )?;
+        Out.write_all(if conflicts == 0 {
+            b"Stage import? [y/N]"
+        } else {
+            b"S Skip existing | O Overwrite as secrets | Esc Cancel"
+        })?;
+        let skip = match key()? {
+            Key::Byte(b'y') if conflicts == 0 => false,
+            Key::Byte(b's') if conflicts > 0 => true,
+            Key::Byte(b'o') if conflicts > 0 => false,
+            Key::Paste => {
+                paste()?;
+                return Ok(false);
+            }
+            _ => return Ok(false),
+        };
+        return Ok(plan.stage(lb, skip)? > 0);
+    }
+}
+
 pub(super) fn run(path: &str, access: &Access) -> CliResult<()> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err(Error::InvalidOperation(
@@ -491,7 +585,7 @@ pub(super) fn run(path: &str, access: &Access) -> CliResult<()> {
             .collect();
         row = row.min(rows.len().saturating_sub(1));
         Out.write_all(CLEAR)?;
-        write!(Out,"Lockbox variables\r\nArrows Select | Enter Edit | A Add | S Add secret | N Rename | D Remove\r\nCtrl+S Save all | Q Quit\r\nOpening a secret shows its value in this terminal.\r\n{notice}\r\n")?;
+        write!(Out,"Lockbox variables\r\nArrows Select | Enter Edit | A Add | S Add secret | N Rename | D Remove\r\nI Import from paste | Ctrl+S Save all | Q Quit\r\nOpening a secret shows its value in this terminal.\r\n{notice}\r\n")?;
         notice = "";
         let (width, height) = dimensions();
         for (i, (name, sensitivity)) in rows
@@ -519,6 +613,14 @@ pub(super) fn run(path: &str, access: &Access) -> CliResult<()> {
             Out.write_all(b"(no variables)\r\n")?;
         }
         match key()? {
+            Key::Byte(b'i') => {
+                if import_paste(&mut lb)? {
+                    dirty = true;
+                    notice = "Import staged.";
+                } else {
+                    notice = "No variables imported.";
+                }
+            }
             Key::Up => row = row.saturating_sub(1),
             Key::Down => row = (row + 1).min(rows.len().saturating_sub(1)),
             Key::Byte(13 | 10) if !rows.is_empty() => {

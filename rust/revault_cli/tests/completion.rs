@@ -636,6 +636,10 @@ fn dynamic_completion_reads_vault_names_without_exposing_signing_material() {
             "posix",
         ),
         (&["example.lbox", "cat", "--profile", "al"], "alice"),
+        (
+            &["example.lbox", "variables", "import", "--format", "to"],
+            "toml",
+        ),
         (&["example.lbox", "access", "grant", "al"], "alice"),
         (
             &["example.lbox", "access", "grant", "profile:al"],

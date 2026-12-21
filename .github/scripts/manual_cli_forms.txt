@@ -11,6 +11,8 @@ secrets.lbox remove
 secrets.lbox move
 secrets.lbox description set
 secrets.lbox variables set
+secrets.lbox variables import config.yaml --prefix /application --dry-run
+secrets.lbox var import settings.conf --format toml --skip
 secrets.lbox variables export
 secrets.lbox forms define
 secrets.lbox forms add

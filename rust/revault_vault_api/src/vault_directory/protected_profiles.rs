@@ -1411,6 +1411,105 @@ mod tests {
     }
 
     #[test]
+    fn offline_recovery_from_portable_backup_preserves_signed_access() -> Result<()> {
+        // Simulate device responses. Use the backup reader directly so this
+        // test never redirects the process-wide default Vault or keyring.
+        let root = tempfile::tempdir().unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        for dir in [root.path(), clean.path()] {
+            set_private_dir_permissions(dir)?;
+        }
+        let outer = secret(b"test portable Vault passphrase");
+        let code = secret(b"offline recovery code for test only");
+        let primary = secret(&[1; 32]);
+        let spare = secret(&[2; 32]);
+        let replacement = secret(&[3; 32]);
+        let credential = |label: &str| FidoCredential {
+            id: label.into(),
+            public_key: "simulated".into(),
+        };
+        let vault = VaultDirectory::create_file(root.path().join("vault.lbox"), &outer)?;
+        let mut factors = ProfileEnrollment::fido2(FidoPolicy::Pin)?;
+        factors.add_device(credential("primary"), primary.try_clone()?)?;
+        factors.set_recovery(code.try_clone()?)?;
+        vault.create_protected_profile("prod", factors)?;
+        vault.add_profile_key("prod", &primary, "spare", credential("spare"), &spare)?;
+        let identity = vault.protected_profile_info("prod")?;
+        let archive = root.path().join("signed.lbox");
+        let path = LockboxPath::new("/original")?;
+        let update = LockboxPath::new("/update")?;
+        {
+            let mut lb = vault
+                .unlock_fido_profile("prod", &primary)?
+                .create(&archive)?;
+            lb.add_file(&path, b"original\0bytes", false)?;
+            lb.commit()?;
+        }
+        assert_eq!(
+            vault
+                .unlock_fido_profile("prod", &spare)?
+                .open(&archive)?
+                .get_file(&path)?,
+            b"original\0bytes"
+        );
+        let backup = root.path().join("portable.backup");
+        vault.backup(&backup, false)?;
+        drop(vault);
+        let restore = |name: &str| -> Result<VaultDirectory> {
+            let dest = clean.path().join(name);
+            let (mut reader, manifest) = read_vault_backup_manifest(&backup)?;
+            let mut out = fs::File::create_new(&dest).map_err(|err| Error::Io(err.to_string()))?;
+            copy_verified_vault_backup(&mut reader, &mut out, &manifest)?;
+            drop(out);
+            set_private_file_permissions(&dest)?;
+            VaultDirectory::open_file(dest, &outer)
+        };
+        let restored = restore("restored.lbox")?;
+        assert!(restored.unlock_protected_profile("prod", &outer).is_err());
+        assert!(restored
+            .unlock_protected_profile("prod", &secret(b"wrong code"))
+            .is_err());
+        let recovered = restored.unlock_protected_profile("prod", &code)?;
+        let mut fresh = ProfileEnrollment::fido2(FidoPolicy::Pin)?;
+        fresh.add_device(credential("replacement"), replacement.try_clone()?)?;
+        let new_code = secret(b"replacement offline recovery material");
+        fresh.set_recovery(new_code.try_clone()?)?;
+        restored.replace_profile_factors(recovered, fresh)?;
+        drop(restored);
+        let current = VaultDirectory::open_file(clean.path().join("restored.lbox"), &outer)?;
+        let after = current.protected_profile_info("prod")?;
+        assert_eq!(
+            crate::public_key_fingerprint(&identity.contact),
+            crate::public_key_fingerprint(&after.contact)
+        );
+        assert_eq!(identity.signing, after.signing);
+        assert!(current.unlock_protected_profile("prod", &code).is_err());
+        current.unlock_protected_profile("prod", &new_code)?.lock();
+        for old in [&primary, &spare] {
+            assert!(current.unlock_fido_profile("prod", old).is_err());
+        }
+        {
+            let mut lb = current
+                .unlock_fido_profile("prod", &replacement)?
+                .open_for_write(&archive)?;
+            assert_eq!(lb.get_file(&path)?, b"original\0bytes");
+            lb.add_file(&update, b"signed again", false)?;
+            lb.commit()?;
+        }
+        assert_eq!(
+            current
+                .unlock_fido_profile("prod", &replacement)?
+                .open(&archive)?
+                .get_file(&update)?,
+            b"signed again"
+        );
+        restore("historical.lbox")?
+            .unlock_protected_profile("prod", &code)?
+            .lock();
+        Ok(())
+    }
+
+    #[test]
     fn independent_devices_recovery_and_replacement() -> Result<()> {
         let root = tempfile::tempdir().unwrap();
         set_private_dir_permissions(root.path())?;

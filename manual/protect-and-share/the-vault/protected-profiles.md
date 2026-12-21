@@ -10,6 +10,14 @@ This page describes an unreleased native CLI feature. Check for `--protect` in `
 
 Use a protected Profile to keep private keys or a generated password locked while Auto Open handles everyday work. You can use one Profile across several Lockboxes. Each CLI command needs its own approval.
 
+## Check who can still read a Lockbox
+
+Run `lbx release.lbox access list` and review every recipient and password slot. Each is an independent way in. Also check remembered passwords, environment credentials, open sessions and older backups. The slot count cannot tell you who copied a password or already has an open reader.
+
+Run the operation directly, for example `lbx release.lbox list --profile production`. The protected Profile cannot establish a reusable session with `open`. A different recipient may still be able to do so. A native application can use its unlocked Profile handle for up to five minutes. Closing that handle does not close readers it already opened.
+
+Changing a Profile's protection keeps its identity. If an old key may have been copied, create a fresh owner Profile and a new Lockbox. Check the owner's fingerprint, transfer the intended content, compare bytes after reopening and test that the previous identity cannot read the new archive. Keep earlier copies secure because their original recipients can still read them.
+
 ## Choose the Profile type
 
 A key-pair Profile (the default) has public and private keys. A password Profile stores a generated 256-bit password. Both can use the Vault alone, an extra passphrase, a desktop PIN or a security device. Choose the type with `--type` and the unlock method with `--protect`.
@@ -45,6 +53,8 @@ A **Profile PIN** is a number you choose in reVault. It works on Linux, macOS an
 If you use the same Profile on multiple operating systems without a hardware key, choose `--protect passphrase`.
 
 Use a Profile PIN when a trusted local tool can run `lbx` and you want to review each command that needs the Profile secret. The dialog lets you approve a CLI request. It cannot isolate the Profile from software with full access to your desktop account.
+
+For an untrusted assistant, use a separate restricted OS account. Even with PIN-verified FIDO2, the device confirms your presence and verification. It cannot check shell redirection or guarantee what the caller will do with plaintext. Deny unexpected or overlapping requests.
 
 Run setup in a private terminal while signed in to your desktop. Each enrolment depends on a random secret stored in your local account.
 

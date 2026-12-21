@@ -80,6 +80,15 @@ pub(super) fn operation(command: &str, mut args: &ArgMatches) -> String {
         display.push_str(&quote(s));
     };
     match name.as_str() {
+        "variables import" => {
+            display.push_str(" [secret values omitted]");
+            if args.get_flag("dry-run") {
+                display.push_str(" (preview only)");
+            }
+            if args.get_flag("skip") {
+                display.push_str(" (skip existing)");
+            }
+        }
         "variables set" | "forms set" => {
             if let Some(value) = operands("args").next() {
                 add(value.split('=').next().unwrap_or(""));

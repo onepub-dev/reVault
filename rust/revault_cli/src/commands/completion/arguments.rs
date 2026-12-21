@@ -78,6 +78,8 @@ fn configure(path: &[&str], arg: Arg) -> Arg {
         (["extract"], "path") => archive_entry_candidates,
         (["mirrors", "extract"], "path") => mirror_entry_candidates,
         (["extract"] | ["mirrors", "extract"], "destination") => host_path,
+        (["variables", "import"], "file") => host_path,
+        (["variables", "import"], "format") => return choices(arg, &["json", "toml", "yaml"]),
         (["variables", "set"], "args") => {
             return arg.add(ArgValueCompleter::new(Pair(variable_candidates, None)))
         }

@@ -445,12 +445,29 @@ fn windows_console_edits_and_saves_a_multiline_unicode_secret() {
     editor.paste("{\"message\":\n  \"café 🙂\"}");
     editor.send(b"\x13");
     editor.expect(b"Value staged.");
+    editor.send(b"i");
+    editor.expect(b"paste one bracketed block");
+    editor.paste("{\"imported\":\"fixture\"}");
+    editor.expect(b"Format: json");
+    editor.send(b"j");
+    editor.expect(b"Stage import?");
+    editor.send(b"y");
+    editor.expect(b"Import staged.");
     editor.send(b"\x13");
     editor.expect(b"Save all staged changes?");
     editor.send(b"y");
     editor.expect(b"Changes saved.");
     editor.send(b"q");
     editor.finish();
+    assert_eq!(
+        success(
+            cli(dir)
+                .args(["var", "get", "--secret", "imported"])
+                .test_output()
+                .unwrap()
+        ),
+        b"fixture\n"
+    );
 
     assert_eq!(
         success(
@@ -472,4 +489,80 @@ fn editor_refuses_redirected_io_without_opening_the_archive() {
         .unwrap();
     assert!(!redirect.status.success());
     assert!(String::from_utf8_lossy(&redirect.stderr).contains("interactive terminal"));
+}
+
+#[test]
+#[cfg(unix)]
+fn import_paste_requires_confirmation_and_save() {
+    let temp = TestTempDir::new("paste-import");
+    let dir = temp.path();
+    let agent = common::agent_socket_dir(&dir.join("agent"));
+    let _guard = common::TestAgentGuard::new(&agent, Some(&dir.join("vault")));
+    success(
+        cli(dir)
+            .args([
+                "create",
+                "--encryption",
+                "chacha20-poly1305",
+                "--signing",
+                "none",
+            ])
+            .test_output()
+            .unwrap(),
+    );
+    for save in [false, true] {
+        let mut e = Editor::start(dir);
+        e.expect(b"Import from paste");
+        e.send(b"i");
+        e.expect(b"paste one bracketed block");
+        e.send(b"\x1b[200~{\"servers\":[{\"host\":\"masked-canary\"}]}\x1b[201~");
+        e.expect(b"Format: json");
+        e.send(b"j");
+        let preview = e.expect(b"Stage import?");
+        let preview = String::from_utf8_lossy(&preview);
+        assert!(preview.contains("/servers/_0/host") && !preview.contains("masked-canary"));
+        e.send(b"y");
+        e.expect(b"Import staged.");
+        if save {
+            // An equals sign in a YAML string suggests TOML. Override it,
+            // then retain the unsaved entry when the same path is imported.
+            e.send(b"i");
+            e.expect(b"paste one bracketed block");
+            e.send(b"\x1b[200~servers: [{host: 'another=secret'}]\x1b[201~");
+            e.expect(b"Format: toml");
+            e.send(b"y");
+            let conflict = e.expect(b"S Skip existing");
+            let conflict = String::from_utf8_lossy(&conflict);
+            assert!(conflict.contains("[exists]") && !conflict.contains("another=secret"));
+            e.send(b"s");
+            e.expect(b"No variables imported.");
+            e.send(b"i");
+            e.expect(b"paste one bracketed block");
+            e.send(b"\x1b[200~{broken\x1b[201~");
+            e.expect(b"Format: json");
+            e.send(b"j");
+            e.expect(b"Invalid configuration");
+            e.send(b"\x1b");
+            e.expect(b"No variables imported.");
+            e.send(b"\x13");
+            e.expect(b"Save all staged changes?");
+            e.send(b"y");
+            e.expect(b"Changes saved.");
+            e.send(b"q");
+        } else {
+            e.send(b"q");
+            e.expect(b"Discard staged changes");
+            e.send(b"y");
+        }
+        e.finish();
+        let out = cli(dir)
+            .args(["var", "get", "--secret", "/servers/_0/host"])
+            .test_output()
+            .unwrap();
+        if save {
+            assert_eq!(success(out), b"masked-canary\n");
+        } else {
+            assert!(!out.status.success());
+        }
+    }
 }

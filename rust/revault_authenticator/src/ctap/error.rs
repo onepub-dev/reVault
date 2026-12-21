@@ -126,9 +126,31 @@ impl fmt::Display for CtapStatus {
             Self::NoCredentials => "The selected security key has no matching credential.",
             Self::UserActionTimeout => "Timed out waiting for the security key.",
             Self::OperationDenied => "The security key denied the request.",
+            Self::KeepaliveCancel => "Security key request cancelled. No approval was received.",
             _ => return write!(f, "CTAP status 0x{:02X}", self.as_byte()),
         };
         write!(f, "{message} (CTAP 0x{:02X})", self.as_byte())
+    }
+}
+
+#[test]
+fn terminal_device_failures_are_distinct() {
+    for (code, reason) in [
+        (0x27, "denied"),
+        (0x2d, "cancelled"),
+        (0x2e, "no matching"),
+        (0x2f, "Timed out"),
+        (0x31, "rejected"),
+        (0x32, "blocked"),
+        (0x34, "temporarily blocked"),
+    ] {
+        let status = CtapStatus::from_byte(code);
+        assert_eq!(status.as_byte(), code);
+        let message = Error::Ctap(status).to_string();
+        assert!(
+            message.contains(reason) && message.contains(&format!("0x{code:02X}")),
+            "{message}"
+        );
     }
 }
 

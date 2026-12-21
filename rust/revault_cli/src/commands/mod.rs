@@ -30,6 +30,7 @@ mod session_protection;
 mod setup;
 #[cfg(any(unix, windows))]
 mod variable_editor;
+mod variable_import;
 mod variables;
 mod vault;
 mod visualize;

@@ -966,6 +966,14 @@ fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
     let listed = f.ok(false, &["vault", "profiles", "list"]);
     assert!(String::from_utf8_lossy(&listed).contains("prod"));
     let export = ["vault", "profiles", "prod", "export", "prod.pub"];
+    // Public operations need no independent approval. Changing or removing
+    // protection must still fail after a successful public operation.
+    f.ok(
+        false,
+        &["vault", "profiles", "prod", "export", "initial.pub"],
+    );
+    f.fail(false, &["vault", "profiles", "prod", "protect", "--vault"]);
+    f.fail(false, &["vault", "profiles", "prod", "passphrase"]);
     f.fail(false, &["vault", "profiles", "prod", "add-spare"]);
     for action in ["add", "remove"] {
         f.fail(
@@ -988,6 +996,7 @@ fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
     run(&["vault", "profiles", "prod", "verify"], old, true);
     f.ok(false, &export);
     let public = std::fs::read(root.join("prod.pub")).unwrap();
+    assert_eq!(public, std::fs::read(root.join("initial.pub")).unwrap());
     assert!(!public.is_empty());
     for file in ["first.lbox", "second.lbox"] {
         run(&[file, "create", "--profile", "prod"], old, true);
@@ -1266,6 +1275,8 @@ fn desktop_policy_covers_warm_reads_without_logging_values() {
         .contains("secret-fixture-value"));
     f.ok(false, &["session", "access", "approve"]);
     let denied = headless(&read);
+    let denied_again = headless(&read);
+    assert!(!denied_again.status.success() && denied_again.stdout.is_empty());
     assert!(
         !denied.status.success() && denied.stdout.is_empty(),
         "{denied:?}"
@@ -1428,4 +1439,311 @@ fn machine_vault_reopens_after_agent_shutdown() {
         .unwrap()
         .contains("machine-roundtrip"));
     f.fail(true, &["vault", "create", "--overwrite"]);
+}
+
+#[test]
+fn configuration_import_is_atomic_and_secret_by_default() {
+    let f = Fixture::new();
+    f.ok(false, &["vault", "create"]);
+    f.ok(false, &["app.lbox", "create"]);
+    f.ok(false, &["app.lbox", "open"]);
+    let root = f.root.path();
+    let write = |name: &str, data: &str| std::fs::write(root.join(name), data).unwrap();
+    let get = |name: &str| f.ok(false, &["app.lbox", "var", "get", "--secret", name]);
+    let absent = |name: &str| f.fail(false, &["app.lbox", "variables", "get", "--secret", name]);
+    write(
+        "app.json",
+        r#"{"servers":[{"host":"café\ncanary"}],"enabled":true,"ports":[[42]]}"#,
+    );
+    let preview = f.ok(
+        false,
+        &[
+            "app.lbox",
+            "variables",
+            "import",
+            "app.json",
+            "--dry-run",
+            "--prefix",
+            "/app",
+        ],
+    );
+    let text = String::from_utf8(preview).unwrap();
+    assert!(text.contains("/app/servers/_0/host") && !text.contains("canary"));
+    absent("/app/enabled");
+    f.ok(
+        false,
+        &["app.lbox", "var", "import", "app.json", "--prefix", "/app"],
+    );
+    assert_eq!(get("/app/servers/_0/host"), "café\ncanary\n".as_bytes());
+    assert_eq!(get("/app/ports/_0/_0"), b"42\n");
+    assert_eq!(get("/app/enabled"), b"true\n");
+    write(
+        "new.yaml",
+        "app:\n  enabled: false\n  note: |\n    one\n    two\n",
+    );
+    f.fail(false, &["app.lbox", "var", "import", "new.yaml"]);
+    absent("/app/note");
+    f.ok(false, &["app.lbox", "var", "import", "new.yaml", "--skip"]);
+    assert_eq!(get("/app/note"), b"one\ntwo\n\n");
+    assert_eq!(get("/app/enabled"), b"true\n");
+    write("deploy.conf", "[app]\nenabled = false\n");
+    f.ok(
+        false,
+        &[
+            "app.lbox",
+            "var",
+            "import",
+            "deploy.conf",
+            "--format",
+            "toml",
+            "--overwrite",
+        ],
+    );
+    assert_eq!(get("/app/enabled"), b"false\n");
+    for (name, data) in [
+        ("bad.yaml", "a: &ref canary\nb: *ref"),
+        ("bad.yaml", "a: !tag canary"),
+        ("bad.yaml", "a: canary\na: two"),
+        ("bad.toml", "a='canary'\na=2"),
+        ("bad.json", r#"{"a":"canary","a":"two"}"#),
+        ("bad.json", r#"{"a":"canary","app":2}"#),
+        ("bad.json", r#"{"a":"canary","bad":null}"#),
+        ("bad.json", r#"{"a":"canary","bad":{"_0":1}}"#),
+        ("bad.json", r#"{"a":"canary","bad":[]}"#),
+        ("bad.json", r#"{"a":"canary","b":}"#),
+    ] {
+        write(name, data);
+        let failed = f.run(false, &["app.lbox", "var", "import", name, "--overwrite"]);
+        assert!(!failed.status.success());
+        assert!(!String::from_utf8_lossy(&failed.stderr).contains("canary"));
+    }
+    absent("a");
+    assert_eq!(get("/app/enabled"), b"false\n");
+    f.ok(false, &["session", "stop"]);
+}
+
+#[test]
+fn restored_vault_does_not_unlock_independent_profiles() {
+    exercise_restored(None);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires dbus-daemon and gnome-keyring-daemon"]
+fn isolated_secret_service_auto_open() {
+    use std::io::BufRead;
+    struct Bus(std::process::Child);
+    impl Drop for Bus {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let home = tempfile::tempdir().unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(home.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut daemon = Command::new("dbus-daemon");
+    private_desktop(&mut daemon, home.path());
+    let mut bus = Bus(daemon
+        .args(["--session", "--nofork", "--print-address=1"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap());
+    let mut address = String::new();
+    std::io::BufReader::new(bus.0.stdout.take().unwrap())
+        .read_line(&mut address)
+        .unwrap();
+    let address = address.trim();
+    assert!(address.starts_with("unix:"));
+    let mut keyring = Command::new("gnome-keyring-daemon");
+    private_desktop(&mut keyring, home.path());
+    keyring.env("DBUS_SESSION_BUS_ADDRESS", address);
+    assert!(keyring
+        .args(["--unlock", "--components=secrets"])
+        .test_output_with_input(b"disposable keyring password")
+        .unwrap()
+        .status
+        .success());
+    exercise_restored(Some((home.path(), address)));
+}
+
+fn private_desktop(cmd: &mut Command, home: &std::path::Path) {
+    cmd.env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", home)
+        .env("XDG_RUNTIME_DIR", home)
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_CACHE_HOME", home.join("cache"));
+}
+
+fn exercise_restored(desktop: Option<(&std::path::Path, &str)>) {
+    let f = Fixture::new();
+    let factor = "separate synthetic approval phrase\n";
+    let request = |copy: bool, args: &[&str], input: Option<&str>, expected: bool| {
+        let mut cmd = f.command(copy, args);
+        cmd.env("LOCKBOX_VAULT_PASSWORD", "password profile test vault");
+        if let Some((home, address)) = desktop.filter(|_| copy) {
+            let overrides: Vec<_> = cmd
+                .get_envs()
+                .filter_map(|(k, v)| v.map(|v| (k.to_owned(), v.to_owned())))
+                .collect();
+            private_desktop(&mut cmd, home);
+            cmd.envs(overrides)
+                .env("DBUS_SESSION_BUS_ADDRESS", address)
+                .env_remove("LOCKBOX_PLATFORM_SECRET_STORE");
+            if !matches!(
+                args,
+                ["vault", "restore", _] | ["vault", "verify"] | ["session", "auto-open", _]
+            ) {
+                cmd.env_remove("LOCKBOX_VAULT_PASSWORD");
+            }
+        }
+        if input.is_some() {
+            cmd.arg("--profile-stdin");
+        }
+        let out = cmd
+            .test_output_with_input(input.unwrap_or_default().as_bytes())
+            .unwrap();
+        assert_eq!(
+            out.status.success(),
+            expected,
+            "{args:?}, status {:?}",
+            out.status.code()
+        );
+        out.stdout
+    };
+    let payload = b"original signed bytes\0\xff";
+    std::fs::write(f.root.path().join("payload"), payload).unwrap();
+    request(false, &["vault", "create"], None, true);
+    request(false, &["ordinary.lbox", "create"], None, true);
+    request(false, &["ordinary.lbox", "open"], None, true);
+    request(false, &["ordinary.lbox", "add", "payload"], None, true);
+    let cases = [
+        ("owner", "key-pair", "owner.lbox"),
+        ("deploy", "password", "deploy.lbox"),
+    ];
+    for (name, kind, file) in cases {
+        request(
+            false,
+            &[
+                "vault",
+                "profiles",
+                name,
+                "create",
+                "--type",
+                kind,
+                "--protect",
+                "passphrase",
+            ],
+            Some(&factor.repeat(2)),
+            true,
+        );
+        request(
+            false,
+            &[file, "create", "--profile", name],
+            Some(factor),
+            true,
+        );
+        request(
+            false,
+            &[file, "add", "payload", "--profile", name],
+            Some(factor),
+            true,
+        );
+    }
+    request(false, &["vault", "backup", "portable.backup"], None, true);
+    request(false, &["session", "stop"], None, true);
+    request(true, &["vault", "restore", "portable.backup"], None, true);
+    request(true, &["vault", "verify"], None, true);
+    if desktop.is_some() {
+        request(true, &["session", "auto-open", "vault"], None, true);
+        request(true, &["session", "auto-open", "lockboxes"], None, true);
+        request(true, &["session", "stop"], None, true);
+        assert_eq!(
+            request(true, &["ordinary.lbox", "cat", "payload"], None, true),
+            payload
+        );
+    }
+    for (name, _, file) in cases {
+        let read = [file, "cat", "payload", "--profile", name];
+        request(true, &[file, "cat", "payload"], None, false);
+        request(true, &read, None, false);
+        request(true, &read, Some("incorrect synthetic approval\n"), false);
+        assert_eq!(request(true, &read, Some(factor), true), payload);
+        request(true, &["ordinary.lbox", "open"], None, true);
+        assert_eq!(
+            request(true, &["ordinary.lbox", "cat", "payload"], None, true),
+            payload
+        );
+        request(true, &[file, "remove", "payload"], None, false);
+        request(
+            true,
+            &[file, "remove", "payload", "--profile", name],
+            None,
+            false,
+        );
+        request(true, &["session", "stop"], None, true);
+        request(true, &read, None, false);
+        assert_eq!(request(true, &read, Some(factor), true), payload);
+    }
+    // Grant independent read access, then copy into a new signed archive using
+    // a fresh protected owner. The old recipient can still read the old copy.
+    request(
+        true,
+        &[
+            "owner.lbox",
+            "access",
+            "grant",
+            "default",
+            "--profile",
+            "owner",
+        ],
+        Some(factor),
+        true,
+    );
+    let previous = ["owner.lbox", "cat", "payload", "--profile", "default"];
+    assert_eq!(request(true, &previous, None, true), payload);
+    request(
+        true,
+        &["owner.lbox", "cat", "payload", "--profile", "owner"],
+        None,
+        false,
+    );
+    request(
+        true,
+        &["vault", "profiles", "fresh", "create", "--passphrase"],
+        Some(&factor.repeat(2)),
+        true,
+    );
+    request(
+        true,
+        &["fresh.lbox", "create", "--profile", "fresh"],
+        Some(factor),
+        true,
+    );
+    request(
+        true,
+        &["fresh.lbox", "add", "payload", "--profile", "fresh"],
+        Some(factor),
+        true,
+    );
+    for old in ["default", "owner"] {
+        request(
+            true,
+            &["fresh.lbox", "cat", "payload", "--profile", old],
+            if old == "owner" { Some(factor) } else { None },
+            false,
+        );
+    }
+    assert_eq!(
+        request(
+            true,
+            &["fresh.lbox", "cat", "payload", "--profile", "fresh"],
+            Some(factor),
+            true
+        ),
+        payload
+    );
+    assert_eq!(request(true, &previous, None, true), payload);
 }

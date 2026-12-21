@@ -2,6 +2,10 @@
 
 ## 0.7.4
 
+- Import JSON, YAML and TOML as secret variables with `variables import` or
+  paste a configuration into the variable editor. Review paths before saving.
+- Show independent access routes when creating or sharing a Lockbox and
+  clarify pending PIN verification in the Linux security key dialog.
 - Run `lbx setup` for initial Vault creation, shell completion and offline agent skills.
 - Replace `vault init` with `vault create` and `vault init --verify` with `vault verify`.
   Use `setup --vault` in scripts that may run more than once.

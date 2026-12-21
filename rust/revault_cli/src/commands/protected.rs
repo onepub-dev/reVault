@@ -37,6 +37,9 @@ pub(super) fn writes_lockbox(command: &str, args: &ArgMatches) -> bool {
         "variables" | "forms" if sub.ends_with("description") => args
             .subcommand()
             .is_some_and(|(_, nested)| matches!(nested.subcommand_name(), Some("set" | "clear"))),
+        "variables" if sub == "import" => args
+            .subcommand_matches("import")
+            .is_some_and(|m| !m.get_flag("dry-run")),
         "variables" | "forms" => matches!(
             sub,
             "set" | "generate" | "edit" | "remove" | "move" | "define" | "use" | "add"
@@ -710,6 +713,7 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
                 }
                 revault_vault_api::forget_all()?;
                 println!("Profile {name} protection changed. Existing sessions cleared.");
+                println!("Other recipients, issued handles and earlier backups retain their access. Review each Lockbox with access list.");
                 return Ok(());
             }
             let downgrade = action == "protect" && method(args) == "vault";
@@ -722,6 +726,7 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
             if downgrade {
                 vault.protect_with_vault(old)?;
                 println!("Profile {name} now uses Vault protection only.");
+                println!("Opening the Vault now permits use of this Profile without independent approval.");
                 return Ok(());
             }
             if action == "protect" {
@@ -735,6 +740,7 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
                 }
             }
             vault.replace_profile_factors(old, enrollment(name, args)?)?;
+            println!("Other recipients and prior backups retain their access. Review each Lockbox with access list.");
         }
         "verify" => unlock(&vault, name, args, "Verify Profile only", false)?.lock(),
         "devices" | "keys" => return manage_devices(&vault, name, args),

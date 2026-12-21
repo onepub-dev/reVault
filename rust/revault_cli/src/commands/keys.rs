@@ -70,6 +70,18 @@ pub(crate) fn create_matches(matches: &ArgMatches, access: &Access) -> CliResult
     }
     let machine = vault.is_some() && super::machine::configured()?;
     create_without_alias(matches, access, vault.as_ref())?;
+    if let Ok(info) = Lockbox::inspect_file(&path) {
+        if info
+            .format_options
+            .is_some_and(|f| f.encryption == revault_lockbox_api::EncryptionMode::None)
+        {
+            println!("Access: unencrypted. Anyone with the file can read it.");
+        } else if info.key_slots.is_empty() {
+            println!("Access: content key only. Keep the key separately.");
+        } else {
+            report_access(info.key_slots.iter().map(|slot| slot.protection));
+        }
+    }
     if machine {
         eprintln!("Machine Vault: ensure an independently recoverable owner can open this Lockbox before relying on it.");
     }
@@ -790,6 +802,18 @@ pub(crate) fn access_matches(matches: &ArgMatches, access: &Access) -> CliResult
     }
 }
 
+fn report_access(slots: impl Iterator<Item = LockboxKeySlotProtection>) {
+    let (mut contacts, mut passwords) = (0, 0);
+    for slot in slots {
+        match slot {
+            LockboxKeySlotProtection::Contact => contacts += 1,
+            LockboxKeySlotProtection::Password => passwords += 1,
+            _ => continue,
+        }
+    }
+    println!("Access: {contacts} contact-key slots, {passwords} password slots. Each can independently grant reads. Profile approval covers only that Profile.");
+}
+
 fn grant_access(options: &ArgMatches, args: &[String], access: &Access) -> CliResult<()> {
     let lockbox_path = require_arg(args, 0, "lockbox")?;
     let contact_arg = require_arg(args, 1, "profile or contact")?;
@@ -817,6 +841,7 @@ fn grant_access(options: &ArgMatches, args: &[String], access: &Access) -> CliRe
             mirror_key_directory_with_vault(&lb, lockbox_path, &vault)?;
             vault.remember_access_slot_label(lb.lockbox_id(), slot_id, contact_arg)?;
             println!("Access granted: slot {slot_id}");
+            report_access(lb.list_key_slots().into_iter().map(|slot| slot.protection));
             return Ok(());
         }
     }
@@ -841,6 +866,7 @@ fn grant_access(options: &ArgMatches, args: &[String], access: &Access) -> CliRe
     mirror_key_directory(&lb, lockbox_path)?;
     default_vault()?.remember_access_slot_label(lb.lockbox_id(), slot_id, name)?;
     println!("Access granted: slot {slot_id}");
+    report_access(lb.list_key_slots().into_iter().map(|slot| slot.protection));
     Ok(())
 }
 
@@ -971,6 +997,8 @@ fn revoke_access(options: &ArgMatches, args: &[String], access: &Access) -> CliR
             "entries"
         }
     );
+    report_access(lb.list_key_slots().into_iter().map(|slot| slot.protection));
+    println!("Earlier copies retain their previous access.");
     Ok(())
 }
 

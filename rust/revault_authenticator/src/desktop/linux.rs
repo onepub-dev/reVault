@@ -358,7 +358,7 @@ fn render(
             line(area, &message);
             line(
                 area,
-                c"Wait for the key to flash, then touch it each time it flashes.",
+                c"If you entered a PIN, verification may still be pending. Touch only when the key flashes.",
             );
             show(window);
             sync(display(window));

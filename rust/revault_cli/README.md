@@ -223,3 +223,12 @@ they cannot make a compromised source directory trustworthy.
 ## License
 
 See the repository license for licensing terms.
+
+## Import structured configuration
+
+Preview `lbx app.lbox variables import config.yaml --prefix /app --dry-run`.
+Remove `--dry-run` to commit all leaves as secret variables. JSON, YAML and
+TOML share one path mapping. For example, `{"hosts":["local"]}` produces
+`/app/hosts/_0`. In the variable editor press **I** to import a paste.
+The native Rust API uses `set_secret_variable` and a single `commit` for the
+batch. Parsing and conflict policies belong to the CLI.
