@@ -842,6 +842,7 @@ fn is_command_name(value: &OsStr) -> bool {
                 | "setup"
                 | "doctor"
                 | "vault"
+                | "vaults"
                 | "access"
                 | "visualize"
                 | "visualise"

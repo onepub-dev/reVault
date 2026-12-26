@@ -127,7 +127,7 @@ fn device_labels(current: &OsStr) -> Vec<CompletionCandidate> {
     let name = words
         .windows(3)
         .find_map(|w| match w {
-            ["vault", "profile" | "profiles", name] => Some(*name),
+            ["vault" | "vaults", "profile" | "profiles", name] => Some(*name),
             _ => None,
         })
         .or_else(|| {

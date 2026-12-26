@@ -555,6 +555,51 @@ impl ReadOnlyVaultDirectory {
 }
 
 impl VaultDirectory {
+    /// Return the verified signer recorded for this identity.
+    /// This is a display hint, never proof about the file currently at a path.
+    pub fn remembered_owner_fingerprint(&self, id: LockboxId) -> Result<Option<String>> {
+        let path = signer_path(id)?;
+        if self.lockbox.borrow().stat(&path).is_none() {
+            return Ok(None);
+        }
+        String::from_utf8(self.get_record(&path)?)
+            .map(Some)
+            .map_err(|_| Error::CorruptVaultRecord("invalid owner fingerprint".into()))
+    }
+
+    /// Existing signing fingerprints and local Profile names, including retired
+    /// generations. Never initialise missing keys, history or unlock a Profile.
+    pub fn profile_signing_fingerprints(&self) -> Result<Vec<(String, String)>> {
+        let mut entries = Vec::new();
+        for name in self.list_private_keys()? {
+            match self.load_owner_signing_key_existing(&name) {
+                Ok(key) => entries.push((key.fingerprint()?, name.clone())),
+                Err(Error::NotFound(_)) => {}
+                Err(e) => return Err(e),
+            }
+            if let Some(history) = self.read_profile_history(&name)? {
+                for generation in history.generations {
+                    if generation.index == history.active_generation {
+                        continue;
+                    }
+                    match self.load_owner_signing_key_generation(&name, generation.index) {
+                        Ok(key) => entries.push((key.fingerprint()?, name.clone())),
+                        Err(Error::NotFound(_)) => {}
+                        Err(e) => return Err(e),
+                    }
+                }
+            }
+        }
+        for name in self.list_protected_profiles()? {
+            let info = self.protected_unlock_info(&name)?;
+            if info.contact.is_some() {
+                let key = OwnerSigningPublicKey::from_bytes(&info.signing)?;
+                entries.push((key.fingerprint()?, name));
+            }
+        }
+        Ok(entries)
+    }
+
     /// Remember only the public fingerprint from an authenticated, opened Lockbox.
     pub fn remember_verified_owner<State>(&self, lb: &Lockbox<State>) -> Result<()> {
         if let Some(fingerprint) = lb.owner_inspection()?.fingerprint {

@@ -1000,6 +1000,10 @@ fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
     assert!(!public.is_empty());
     for file in ["first.lbox", "second.lbox"] {
         run(&[file, "create", "--profile", "prod"], old, true);
+        let owners = f.ok(false, &["vaults", "lockboxes", "ls", "--format", "json"]);
+        assert!(String::from_utf8_lossy(&owners)
+            .lines()
+            .any(|row| row.contains(file) && row.contains("\"owner_profile\":\"prod\"")));
         run(&[file, "add", "payload"], old, true);
         let alias = file.strip_suffix(".lbox").unwrap();
         let open = f.run(false, &[alias, "open"]);

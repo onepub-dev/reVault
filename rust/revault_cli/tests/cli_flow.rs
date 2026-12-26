@@ -4286,8 +4286,47 @@ fn access_subcommands_manage_lockbox_access() {
     assert!(access_json.contains("\"owner\":\""));
     assert!(!access_json.contains("\"owner\":\"-\""));
     assert!(access_json.contains("\"owner_signed\":\"yes\""));
+    assert!(access_json.contains("\"owner_profile\":\"default\""));
+    let record: serde_json::Value =
+        serde_json::from_str(access_json.lines().next().unwrap()).unwrap();
+    let fingerprint = record["owner"].as_str().unwrap();
+    for verbose in [false, true] {
+        let mut args = vec![lockbox.to_str().unwrap(), "access", "ls"];
+        if verbose {
+            args.push("--verbose");
+        }
+        let listing = run_output_in(bin, &args, &vault_root, &agent_root);
+        assert_success(&listing);
+        let table = String::from_utf8_lossy(&listing.stdout);
+        assert_eq!(table.contains(fingerprint), verbose);
+        assert!(table
+            .lines()
+            .any(|line| line.contains("profile:sharee") && line.contains("default")));
+    }
     assert!(access_json.contains("\"created\":\""));
     assert!(access_json.contains("\"updated\":\""));
+
+    // The same archive opened with its original content key in a fresh Vault
+    // has no matching local signing Profile or remembered recipient labels.
+    let other = dir.join("other-vault");
+    let other_agent = dir.join("other-agent");
+    run_in(bin, &["vaults", "create"], &other, &other_agent);
+    let foreign = run_output_in(
+        bin,
+        &[
+            lockbox.to_str().unwrap(),
+            "access",
+            "ls",
+            "--format",
+            "json",
+        ],
+        &other,
+        &other_agent,
+    );
+    assert_success(&foreign);
+    let foreign = String::from_utf8_lossy(&foreign.stdout);
+    assert!(foreign.contains("\"owner_profile\":\"(unknown)\""));
+    assert!(foreign.contains("\"name\":\"-\""));
 
     let ambiguous = run_output_in(
         bin,
@@ -4855,7 +4894,7 @@ fn vault_lockbox_list_reports_owner_size_and_path() {
     let columns = row.split_whitespace().collect::<Vec<_>>();
     assert_eq!(columns[0], "listed.lbox");
     assert_eq!(columns[1], "present");
-    assert_eq!(columns[2], "signed");
+    assert_eq!(columns[2], "default");
     let size_digits = columns[3]
         .chars()
         .take_while(|character| character.is_ascii_digit() || *character == '.')
@@ -4878,6 +4917,19 @@ fn vault_lockbox_list_reports_owner_size_and_path() {
     let json = String::from_utf8_lossy(&json.stdout);
     assert!(json.contains("\"name\":\"listed.lbox\""));
     assert!(json.contains("\"owner\":\"signed\""));
+    assert!(json.contains("\"owner_profile\":\"default\""));
+    let verbose = run_output_without_content_key(
+        bin,
+        &["vaults", "lockboxes", "ls", "--verbose"],
+        &vault_root,
+        &agent_root,
+    );
+    assert_success(&verbose);
+    let record: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let fingerprint = record["owner_fingerprint"].as_str().unwrap();
+    assert_ne!(fingerprint, "-");
+    assert!(String::from_utf8_lossy(&verbose.stdout).contains(fingerprint));
+    assert!(!table.contains(fingerprint));
     assert!(json.contains("\"size\":\""));
     assert!(json.contains("\"path\":\""));
 
@@ -4907,6 +4959,14 @@ fn vault_lockbox_list_reports_owner_size_and_path() {
     assert_success(&tsv);
     let tsv = String::from_utf8_lossy(&tsv.stdout);
     assert!(tsv.contains("listed.lbox\tmissing\t-\t-\t"));
+    let missing = run_output_without_content_key(
+        bin,
+        &["vaults", "lockboxes", "ls"],
+        &vault_root,
+        &agent_root,
+    );
+    assert_success(&missing);
+    assert!(String::from_utf8_lossy(&missing.stdout).contains("(unavailable)"));
 
     // Password-only creation is intentionally unsigned unless requested.
     // Verify through separate public invocations, not archive internals.
@@ -4938,6 +4998,7 @@ fn vault_lockbox_list_reports_owner_size_and_path() {
         .find(|line| line.contains("unsigned-password.lbox"))
         .expect("unsigned archive listed");
     assert!(unsigned_row.contains("\"owner\":\"unsigned\""));
+    assert!(unsigned_row.contains("\"owner_profile\":\"(unsigned)\""));
 }
 
 #[test]
@@ -8451,7 +8512,10 @@ fn vault_profile_rename_preserves_credentials_history_and_access() {
     assert_success(&command(&[
         "vault", "profiles", "rename", "default", "work",
     ]));
-    assert_success(&command(&["vault", "profiles", "rename", "work", "work"]));
+    assert_success(&command(&["vaults", "profile", "work", "rename", "work"]));
+    let owners = command(&["vaults", "lockboxes", "ls", "--format", "json"]);
+    assert_success(&owners);
+    assert!(String::from_utf8_lossy(&owners.stdout).contains("\"owner_profile\":\"work\""));
     let after = command(&["vault", "profiles", "history", "work", "--format", "tsv"]);
     assert_success(&after);
     assert_eq!(

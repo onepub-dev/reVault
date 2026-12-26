@@ -314,7 +314,7 @@ pub(super) fn commands() -> [Command; 5] {
 pub(super) fn target_first(args: &mut Vec<String>) {
     let start = usize::from(args.first().is_some_and(|v| v == "--verbose"));
     if args.len() < start + 4
-        || args[start] != "vault"
+        || !matches!(args[start].as_str(), "vault" | "vaults")
         || !matches!(args[start + 1].as_str(), "profile" | "profiles")
     {
         return;

@@ -21,7 +21,7 @@ pub(super) fn completion_tree() -> Command {
         vault.mut_subcommand("profiles", |profiles| {
             let words = completion::completion_words();
             let targeted = words.windows(3).any(|w| {
-                w[0] == "vault"
+                (w[0] == "vault" || w[0] == "vaults")
                     && (w[1] == "profile" || w[1] == "profiles")
                     && w[2].to_str().is_some_and(|name| {
                         !name.is_empty()
@@ -1730,7 +1730,7 @@ fn access_command(verbose: bool) -> Command {
                 .after_help(verbose_help(
                     verbose,
                     "Examples:\n  lockbox secrets.lbox access list\n  lockbox secrets.lbox access list --format json",
-                    "Context:\n  Access list shows the access slots currently attached to a lockbox, plus verified owner-signing status and host created/updated times. Contact names are not stored in lockbox metadata, so this output cannot identify or correlate the same contact across lockboxes. Use slot ids from this output when revoking access.",
+                    "Context:\n  Owner shows the local Profile matching the verified signature. Use --verbose to see its fingerprint. Name is a separate local label for each recipient. Contact names are not stored in lockbox metadata, so this output cannot identify or correlate the same contact across lockboxes. Use slot ids from this output when revoking access.",
                 ))
                 .arg(output_format_arg()),
         )
@@ -1789,6 +1789,7 @@ fn access_command(verbose: bool) -> Command {
 
 fn vault_command(verbose: bool) -> Command {
     base_command("vault", "Manage profiles, contacts, and reusable forms.")
+        .alias("vaults")
         .subcommand_required(true)
         .arg_required_else_help(true)
         .subcommand(
@@ -2071,7 +2072,7 @@ fn vault_command(verbose: bool) -> Command {
                         .after_help(verbose_help(
                             verbose,
                             "Examples:\n  lockbox vault lockboxes list\n  lockbox vault lockboxes list --with-description\n  lockbox vault lockboxes list --format json",
-                            "Context:\n  If a lockbox has several aliases, the first in case-sensitive alphabetical order determines its position. Lockboxes without an alias follow in path order. The list includes file state, signed-owner status, compact file size, lockbox id, and path. --with-description attempts to open each lockbox and includes its encrypted description when available.",
+                            "Context:\n  If a lockbox has several aliases, the first in case-sensitive alphabetical order determines its position. Lockboxes without an alias follow in path order. Owner uses the verified signer remembered by the Vault. Use --verbose for fingerprints or access list to verify the current file. --with-description attempts to open each lockbox and includes its encrypted description when available.",
                         ))
                         .arg(output_format_arg())
                         .arg(
