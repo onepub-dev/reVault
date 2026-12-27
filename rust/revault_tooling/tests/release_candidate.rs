@@ -46,8 +46,10 @@ impl Fixture {
         git(root, &["add", "source"]);
         git(root, &["commit", "-m", "Reviewed source"]);
         let sha = git(root, &["rev-parse", "HEAD"]);
-        let artifacts =
-            json!([{"id":1,"name":"native-linux","digest":format!("sha256:{}","b".repeat(64))}]);
+        let artifacts = json!([
+            {"id":1,"name":"native-linux","digest":format!("sha256:{}","b".repeat(64))},
+            {"id":2,"name":"crate-identity-verification","digest":format!("sha256:{}","c".repeat(64))}
+        ]);
         write(
             root,
             "candidate.json",
@@ -56,7 +58,10 @@ impl Fixture {
         write(
             root,
             "artifacts.json",
-            json!({"artifacts":[{"id":1,"name":"native-linux","digest":format!("sha256:{}","b".repeat(64)),"expired":false}]}),
+            json!({"artifacts":[
+                {"id":1,"name":"native-linux","digest":format!("sha256:{}","b".repeat(64)),"expired":false},
+                {"id":2,"name":"crate-identity-verification","digest":format!("sha256:{}","c".repeat(64)),"expired":false}
+            ]}),
         );
         write(
             root,
@@ -389,6 +394,27 @@ fn crate_publication_refuses_wrong_scope_and_unsealed_or_changed_candidate() {
         );
         assert!(!f.calls().contains("--method POST"));
     }
+}
+
+#[test]
+fn publication_refuses_pre_identity_gate_candidate_even_when_artifacts_match() {
+    let f = Fixture::new();
+    let mut c: Value =
+        serde_json::from_slice(&fs::read(f.dir.path().join("candidate.json")).unwrap()).unwrap();
+    c["artifacts"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|a| a["name"] != "crate-identity-verification");
+    write(f.dir.path(), "candidate.json", c);
+    write(
+        f.dir.path(),
+        "artifacts.json",
+        json!({"artifacts":[{"id":1,"name":"native-linux","digest":format!("sha256:{}","b".repeat(64)),"expired":false}]}),
+    );
+    let r = f.run(&["publish"]);
+    assert!(!r.status.success());
+    assert!(String::from_utf8_lossy(&r.stderr).contains("crate identity verification report"));
+    assert!(!f.calls().contains("POST"));
 }
 
 #[test]
