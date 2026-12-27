@@ -437,11 +437,22 @@ impl<'a> FileEntryReader<'a> {
                 written: 0,
             });
         }
-        if entry.chunks.is_empty() {
-            return Err(Error::CorruptRecord);
-        }
         let mut chunks = entry.chunks.clone();
         chunks.sort_by_key(|chunk| chunk.file_offset);
+        // The authenticated TOC length includes implicit zero ranges. Empty
+        // chunk lists and gaps are valid; overlapping, overflowing, or
+        // out-of-bounds ranges are not.
+        let mut previous_end = 0;
+        for chunk in &chunks {
+            let end = chunk
+                .file_offset
+                .checked_add(chunk.len)
+                .ok_or(Error::CorruptRecord)?;
+            if chunk.file_offset < previous_end || end > entry.len {
+                return Err(Error::CorruptRecord);
+            }
+            previous_end = end;
+        }
         Ok(Self {
             lockbox,
             entry,
@@ -455,10 +466,38 @@ impl<'a> FileEntryReader<'a> {
 
 impl Read for FileEntryReader<'_> {
     fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        // An empty caller buffer is not an end-of-frame signal.
+        if out.is_empty() {
+            return Ok(0);
+        }
         loop {
             let read = self.current.read(out)?;
             if read != 0 {
-                self.written = self.written.saturating_add(read as u64);
+                self.written = self.written.checked_add(read as u64).ok_or_else(|| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "lockbox file length overflow during compaction",
+                    )
+                })?;
+                if self.written > self.entry.len {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "lockbox file length mismatch during compaction",
+                    ));
+                }
+                return Ok(read);
+            }
+            // File handles represent leading, trailing and interior all-zero
+            // ranges as holes. Stream them into the output buffer; never
+            // allocate an entire hole, even for wholly sparse files.
+            let next_offset = self
+                .chunks
+                .get(self.next_chunk)
+                .map_or(self.entry.len, |chunk| chunk.file_offset);
+            if next_offset > self.written {
+                let read = (next_offset - self.written).min(out.len() as u64) as usize;
+                out[..read].fill(0);
+                self.written += read as u64;
                 return Ok(read);
             }
             if self.next_chunk >= self.chunks.len() {
@@ -482,6 +521,12 @@ impl Read for FileEntryReader<'_> {
                 .lockbox
                 .read_file_chunk_compression_frame(self.entry.len, chunk)
                 .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
+            if decoded.len() as u64 != chunk.len {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "lockbox file chunk length mismatch during compaction",
+                ));
+            }
             self.current = Cursor::new(decoded);
         }
     }
@@ -557,6 +602,134 @@ mod compaction_tests {
     use super::*;
     use crate::storage::Storage;
     use std::io::{BufRead, Write};
+
+    #[test]
+    fn compaction_reopens_sparse_files_with_identical_logical_bytes() {
+        use crate::OpenFileOptions;
+        use std::io::{Seek, SeekFrom};
+
+        let directory = std::env::temp_dir().join(format!(
+            "revault-compact-sparse-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let path = directory.join("sparse.lbox");
+        let mut lb = Lockbox::create_path(&path, "sparse compaction fixture").unwrap();
+        let signer = lb.owner_signing_key.as_ref().unwrap().try_clone().unwrap();
+        let frame = super::super::files::FILE_COMPRESSION_FRAME_BYTES;
+        let mut separated = vec![0; 2 * frame + 5];
+        separated[1..4].copy_from_slice(b"one");
+        separated[2 * frame..2 * frame + 3].copy_from_slice(b"two");
+        let files = [
+            ("/a-trailing", b"payload\0".to_vec()),
+            ("/b-leading", b"\0payload".to_vec()),
+            ("/c-all-zero", vec![0; frame + 1]),
+            ("/separated", separated),
+            ("/empty", Vec::new()),
+        ];
+
+        for (name, bytes) in &files {
+            let entry_path = LockboxPath::new(*name).unwrap();
+            let mut handle = lb
+                .open_file_for_write(
+                    &entry_path,
+                    OpenFileOptions {
+                        create: true,
+                        truncate: true,
+                        permissions: Some(0o600),
+                    },
+                )
+                .unwrap();
+            if *name == "/separated" {
+                handle.seek(SeekFrom::Start(1)).unwrap();
+                handle.write_all(b"one").unwrap();
+                handle.seek(SeekFrom::Start((2 * frame) as u64)).unwrap();
+                handle.write_all(b"two\0\0").unwrap();
+            } else {
+                handle.write_all(bytes).unwrap();
+            }
+            handle.flush().unwrap();
+        }
+        lb.commit().unwrap();
+        for (name, expected) in &files {
+            let path = LockboxPath::new(*name).unwrap();
+            assert_eq!(&lb.get_file(&path).unwrap(), expected);
+        }
+        // The preceding normal reads already establish that these are valid
+        // sparse files. Compaction must preserve them rather than reject holes.
+        lb.compact().unwrap();
+        drop(lb);
+
+        let opened = Lockbox::open_path(&path, "sparse compaction fixture").unwrap();
+        assert!(opened.owner_signing_key_matches(&signer).unwrap());
+        opened.inspector().verify_storage().unwrap();
+        for (name, expected) in files {
+            let path = LockboxPath::new(name).unwrap();
+            assert_eq!(opened.get_file(&path).unwrap(), expected);
+            assert_eq!(opened.permissions(&path), Some(0o600));
+        }
+        drop(opened);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn compaction_reader_streams_large_sparse_holes_in_caller_buffer() {
+        let mut lb = Lockbox::create("sparse reader fixture");
+        let path = LockboxPath::new("/hole").unwrap();
+        lb.add_file(&path, b"", false).unwrap();
+        lb.commit().unwrap();
+        // Authenticated TOC metadata can describe a logical hole far larger
+        // than physical storage or memory. Exercise the stream, not a TiB
+        // allocation or a full compaction of that logical address space.
+        let mut entry = lb.toc_entries.get(&path).unwrap().clone();
+        entry.chunks.clear();
+        entry.len = 1 << 40;
+        let mut reader = FileEntryReader::new(&lb, &entry).unwrap();
+        let mut out = [0xff; 256];
+        assert_eq!(reader.read(&mut []).unwrap(), 0);
+        assert_eq!(reader.read(&mut out).unwrap(), out.len());
+        assert_eq!(out, [0; 256]);
+        assert_eq!(reader.written, 256);
+        reader.written = entry.len - 3;
+        out.fill(0xff);
+        assert_eq!(reader.read(&mut out).unwrap(), 3);
+        assert_eq!(&out[..3], &[0; 3]);
+        assert_eq!(out[3], 0xff);
+        assert_eq!(reader.read(&mut out).unwrap(), 0);
+    }
+
+    #[test]
+    fn compaction_reader_rejects_malformed_chunk_ranges() {
+        let mut lb = Lockbox::create("malformed compaction fixture");
+        let path = LockboxPath::new("/file").unwrap();
+        lb.add_file(&path, b"content", false).unwrap();
+        lb.commit().unwrap();
+        let entry = lb.toc_entries.get(&path).unwrap().clone();
+        for invalid in [entry.len, u64::MAX] {
+            let mut malformed = entry.clone();
+            malformed.chunks[0].file_offset = invalid;
+            assert!(matches!(
+                FileEntryReader::new(&lb, &malformed),
+                Err(Error::CorruptRecord)
+            ));
+        }
+        let mut malformed = entry.clone();
+        malformed.chunks.push(malformed.chunks[0].clone());
+        assert!(matches!(
+            FileEntryReader::new(&lb, &malformed),
+            Err(Error::CorruptRecord)
+        ));
+
+        let mut reader = FileEntryReader::new(&lb, &entry).unwrap();
+        assert_eq!(reader.read(&mut []).unwrap(), 0);
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, b"content");
+    }
 
     #[cfg(unix)]
     #[test]
