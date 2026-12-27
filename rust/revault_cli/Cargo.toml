@@ -83,8 +83,8 @@ revault_migration = { version = "0.0.67", path = "../revault_migration" }
 
 getrandom = "0.4"
 revault_authenticator = { version = "0.1.9", path = "../revault_authenticator" }
-serde_json = "1"
-toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+serde_json = { version = "1", features = ["raw_value"] }
+toml_edit = { version = "0.25", default-features = false, features = ["parse"] }
 saphyr-parser = "0.0.6"
 serde = { version = "1", features = ["derive"] }
 zeroize = { version = "1.9", features = ["serde"] }
