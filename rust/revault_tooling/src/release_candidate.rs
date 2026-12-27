@@ -783,6 +783,14 @@ fn validate(c: &Candidate, repo: &str, id: u64, sha: &str, artifacts: &[Artifact
     if c.artifacts.is_empty() || c.artifacts != artifacts {
         return Err("Candidate artifacts are missing or changed; prepare a new candidate".into());
     }
+    if c.artifacts
+        .iter()
+        .filter(|artifact| artifact.name == "crate-identity-verification")
+        .count()
+        != 1
+    {
+        return Err("Candidate lacks a unique sealed crate identity verification report; prepare a fresh candidate".into());
+    }
     if !c.source_ref.starts_with("release-candidates/") {
         return Err("Invalid candidate ref".into());
     }
@@ -2300,12 +2308,27 @@ mod tests {
             scope: Scope::All,
             cli_version: "0.7.0".into(),
             bindings_version: "0.7.0".into(),
-            artifacts: vec![Artifact {
-                id: 1,
-                name: "native-linux".into(),
-                digest: format!("sha256:{}", "b".repeat(64)),
-            }],
+            artifacts: vec![
+                Artifact {
+                    id: 1,
+                    name: "native-linux".into(),
+                    digest: format!("sha256:{}", "b".repeat(64)),
+                },
+                Artifact {
+                    id: 2,
+                    name: "crate-identity-verification".into(),
+                    digest: format!("sha256:{}", "c".repeat(64)),
+                },
+            ],
         }
+    }
+    #[test]
+    fn candidate_requires_unique_crate_identity_report() {
+        let mut c = candidate();
+        let report = c.artifacts.pop().unwrap();
+        assert!(validate(&c, &c.repository, 42, &c.source_sha, &c.artifacts).is_err());
+        c.artifacts.extend([report.clone(), report]);
+        assert!(validate(&c, &c.repository, 42, &c.source_sha, &c.artifacts).is_err());
     }
     #[test]
     fn completed_jobs_collapse_with_elapsed_time_across_midnight() {
