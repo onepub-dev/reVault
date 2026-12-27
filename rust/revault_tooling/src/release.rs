@@ -34,6 +34,9 @@ pub enum ReleaseCommand {
     Logs(crate::release_candidate::Selection),
     /// Cancel the remembered or explicitly selected CI run.
     Cancel(crate::release_candidate::Selection),
+    /// Run human-operated qualification against exact retained candidate binaries.
+    #[command(subcommand)]
+    Hardware(crate::release_candidate::hardware_gate::operator::Operator),
 }
 
 #[derive(Subcommand)]
@@ -206,6 +209,9 @@ pub fn run(command: ReleaseCommand) -> Result {
         ReleaseCommand::Status(args) => crate::release_candidate::status(args),
         ReleaseCommand::Logs(args) => crate::release_candidate::logs(args),
         ReleaseCommand::Cancel(args) => crate::release_candidate::cancel(args),
+        ReleaseCommand::Hardware(args) => {
+            crate::release_candidate::hardware_gate::operator::run(args)
+        }
     }
 }
 

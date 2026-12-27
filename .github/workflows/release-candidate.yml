@@ -266,6 +266,7 @@ jobs:
           chmod +x driver/revault-tool
           driver/revault-tool internal candidate seal --scope "$SCOPE" --cli-version "$CLI_VERSION" --bindings-version "$BINDINGS_VERSION"
           echo "Candidate: $GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
+          echo "Publication requires verified human hardware qualification or a qualifying unchanged ancestor; see docs/profile-qualification.md." >> "$GITHUB_STEP_SUMMARY"
           echo "Publish: revault-tool release publish --candidate $GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:

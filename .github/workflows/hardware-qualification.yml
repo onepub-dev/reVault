@@ -1,0 +1,101 @@
+name: Hardware qualification
+run-name: qualify hardware candidate ${{ inputs.candidate }} ${{ inputs.platform }}
+
+# Human submits a non-secret report after real tests of an immutable candidate.
+# A separate, protected environment reviewer approves the report SHA-256. A
+# dispatch without a review is not qualification, even if GitHub lets it run.
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: Successful sealed release-candidate run ID
+        required: true
+        type: string
+      platform:
+        description: Actual physical platform tested
+        required: true
+        type: choice
+        options: [linux, macos, windows]
+      report:
+        description: Non-secret hardware report JSON from the local qualification tool
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check authenticated dispatch identity
+        env:
+          ACTOR_ID: ${{ github.actor_id }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          set -euo pipefail
+          test "$ACTOR_ID" = 900408
+          test "$TRIGGERING_ACTOR" = bsutton
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          [[ "$CANDIDATE" =~ ^[0-9]+$ ]]
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Install verification tool dependencies
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+      - name: Validate non-secret report against the sealed candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ inputs.candidate }}
+          PLATFORM: ${{ inputs.platform }}
+          REPORT_JSON: ${{ inputs.report }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$REPORT_JSON" > hardware-report.json
+          test "$(jq -r .platform hardware-report.json)" = "$PLATFORM"
+          cargo run --locked --manifest-path rust/Cargo.toml -p revault_tooling -- \
+            internal candidate check-hardware-report --candidate "$CANDIDATE" \
+            --report hardware-report.json >> "$GITHUB_STEP_SUMMARY"
+          echo "Download the validated report and inspect the real test checklist before approving." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hardware-report-pending
+          path: hardware-report.json
+          if-no-files-found: error
+          retention-days: 90
+
+  qualify:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: hardware-qualification
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: hardware-report-pending
+          path: report
+      - name: Require the exact human environment review before recording a receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          digest=$(sha256sum report/hardware-report.json | cut -d' ' -f1)
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" |
+            jq -e --arg comment "QUALIFY $digest" '
+              [.[] | select(any(.environments[]?; .name == "hardware-qualification"))]
+              | length == 1 and .[0].state == "approved" and .[0].comment == $comment
+                and .[0].user.id == 900408 and .[0].user.type == "User"
+            '
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hardware-qualification
+          path: report/hardware-report.json
+          if-no-files-found: error
+          retention-days: 90

@@ -16,6 +16,8 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+pub(crate) mod hardware_gate;
+
 const WORKFLOW: &str = "release-candidate.yml";
 const MANIFEST: &str = "release-candidate";
 
@@ -83,7 +85,7 @@ pub struct StatusSelection {
 }
 #[derive(Args)]
 pub struct Ci {
-    #[arg(value_parser = ["seal", "verify", "tags", "promote-cli", "promote-bindings", "promote-crates-cli", "promote-crates-bindings", "verify-crates-cli", "verify-crates-bindings"])]
+    #[arg(value_parser = ["seal", "verify", "tags", "promote-cli", "promote-bindings", "promote-crates-cli", "promote-crates-bindings", "verify-crates-cli", "verify-crates-bindings", "check-hardware-report", "verify-hardware"])]
     action: String,
     #[arg(long)]
     candidate: Option<u64>,
@@ -95,6 +97,8 @@ pub struct Ci {
     bindings_version: String,
     #[arg(long, default_value = ".")]
     repository: PathBuf,
+    #[arg(long)]
+    report: Option<PathBuf>,
     #[arg(long, default_value = "candidate.json")]
     output: PathBuf,
 }
@@ -893,6 +897,7 @@ pub(crate) fn verified_exporter_report(repository: &Path, id: u64) -> Result<Vec
     {
         return Err("Exporter evidence must belong to this exact CLI candidate source".into());
     }
+    hardware_gate::require(&gh, &candidate)?;
     let name = "migration-exporter-verification";
     if candidate
         .artifacts
@@ -1460,6 +1465,31 @@ fn ensure_dart_publication_tag(gh: &GitHub, candidate: &Candidate) -> Result<()>
     if candidate.scope == Scope::Cli {
         return Ok(());
     }
+    // The pub.dev trusted workflow is triggered by this lightweight tag.
+    // Its tag event contains the source SHA, not our requested run ID.
+    // Do not create a tag when multiple successful prepares could match it.
+    let runs = gh.api(&format!(
+        "actions/workflows/{WORKFLOW}/runs?event=workflow_dispatch&status=success&head_sha={}&per_page=100&page=1",
+        candidate.source_sha
+    ))?;
+    let matches = runs["workflow_runs"]
+        .as_array()
+        .ok_or("Missing candidate runs")?;
+    let ids: Vec<_> = matches
+        .iter()
+        .filter(|run| {
+            run["head_sha"] == candidate.source_sha
+                && run["display_title"].as_str().is_some_and(|title| {
+                    title.starts_with("prepare bindings ") || title.starts_with("prepare all ")
+                })
+        })
+        .filter_map(|run| run["id"].as_u64())
+        .collect();
+    // A full page may conceal additional candidates. Fail closed rather than
+    // create a tag that would be ambiguous on the remote publication path.
+    if matches.len() >= 100 || ids != [candidate.run_id] {
+        return Err("Dart tag does not uniquely select the requested sealed candidate; prepare a new unique source/version before creating a tag".into());
+    }
     let commit = gh.api(&format!("git/commits/{}", candidate.source_sha))?;
     require_tag_push_enabled(
         commit["message"]
@@ -1505,7 +1535,6 @@ pub fn publish(options: PublishSelection) -> Result<()> {
     if remote["object"]["sha"] != c.source_sha {
         return Err("Candidate branch moved; prepare a new candidate".into());
     }
-    ensure_dart_publication_tag(&gh, &c)?;
     display(&c);
     // Recover the same publication run on any machine, including after an interrupted dispatch.
     let title = format!("publish {} {id}", c.scope.name());
@@ -1517,6 +1546,13 @@ pub fn publish(options: PublishSelection) -> Result<()> {
         .ok_or("missing runs")?
         .iter()
         .find(|r| r["display_title"] == title && r["head_sha"] == c.source_sha);
+    // An already completed publication is idempotent; missing or expired
+    // hardware evidence must block new/partial publication, not reporting an
+    // already-published release. Check before the user-credential Dart tag.
+    if previous.is_none_or(|run| run["conclusion"] != "success") {
+        hardware_gate::require(&gh, &c)?;
+        ensure_dart_publication_tag(&gh, &c)?;
+    }
     let run_id = if let Some(run) = previous {
         let run_id = run["id"].as_u64().ok_or("invalid run ID")?;
         if run["conclusion"] == "success" {
@@ -1575,19 +1611,45 @@ pub fn ci(args: Ci) -> Result<()> {
         };
         let candidate_id = match (args.candidate, crates_target) {
             (Some(id), _) => id,
-            (None, Some(_)) if args.action.starts_with("promote-") => {
-                // Tag-triggered CLI releases must use the sealed candidate for
-                // this exact source, just like explicit promotions and retries.
+            (None, Some(target)) if args.action.starts_with("promote-") => {
+                // Legacy tag/retry entry points can only select an unambiguous
+                // sealed prepare of this exact source and target. Never walk
+                // back to an older or differently qualified artifact run.
                 let sha = std::env::var("GITHUB_SHA")?;
                 let runs = gh.api(&format!("actions/workflows/{WORKFLOW}/runs?event=workflow_dispatch&status=success&head_sha={sha}&per_page=100"))?;
-                runs["workflow_runs"].as_array().ok_or("missing runs")?
-                    .iter().find(|run| run["head_sha"] == sha)
-                    .and_then(|run| run["id"].as_u64())
-                    .ok_or("No successful release candidate for this source; prepare a candidate before publication")?
+                let rows = runs["workflow_runs"].as_array().ok_or("missing runs")?;
+                let prefix = format!("prepare {} ", target.name());
+                let ids: Vec<_> = rows
+                    .iter()
+                    .filter(|run| {
+                        run["head_sha"] == sha
+                            && run["display_title"].as_str().is_some_and(|title| {
+                                title.starts_with(&prefix) || title.starts_with("prepare all ")
+                            })
+                    })
+                    .filter_map(|run| run["id"].as_u64())
+                    .collect();
+                if rows.len() >= 100 || ids.len() != 1 {
+                    return Err("No unique sealed release candidate for this exact source; supply --candidate explicitly".into());
+                }
+                ids[0]
             }
             _ => return Err("--candidate is required".into()),
         };
         let c = gh.load(candidate_id)?;
+        if args.action == "check-hardware-report" {
+            return hardware_gate::check_report(
+                &gh,
+                &c,
+                args.report.as_deref().ok_or("--report is required")?,
+            );
+        }
+        if args.action == "verify-hardware" {
+            if c.source_sha != std::env::var("REVAULT_EXPECTED_SOURCE_SHA")? {
+                return Err("Publication SHA differs from the sealed candidate".into());
+            }
+            return hardware_gate::require(&gh, &c);
+        }
         if c.source_sha != std::env::var("GITHUB_SHA")?
             || ((!args.action.starts_with("promote-crates-"))
                 && (c.scope != args.scope
@@ -1602,9 +1664,10 @@ pub fn ci(args: Ci) -> Result<()> {
                     "Crate publication target is outside the validated candidate scope".into(),
                 );
             }
-            if args.action.starts_with("verify-") {
-                return Ok(());
-            }
+        }
+        hardware_gate::require(&gh, &c)?;
+        if crates_target.is_some() && args.action.starts_with("verify-") {
+            return Ok(());
         }
         if crates_target.is_some()
             || matches!(args.action.as_str(), "promote-cli" | "promote-bindings")

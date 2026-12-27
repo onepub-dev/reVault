@@ -126,6 +126,9 @@ jobs:
       actions: read
       contents: read
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Locate the matching successful preflight
         id: find
         env:
@@ -179,24 +182,45 @@ jobs:
               echo "Release tag resolves to $tag_object, not $expected_sha" >&2
               exit 1
             }
+            [[ "$REQUESTED_RUN_ID" =~ ^[0-9]+$ ]] || {
+              echo "Expected exactly one numeric candidate run ID" >&2
+              exit 1
+            }
             run_ids="$REQUESTED_RUN_ID"
           else
-            # Candidates now run the bindings preflight as a reusable workflow
-            # inside release-candidate.yml; keep standalone preflights supported.
+            # Official publication requires the sealed release candidate.
+            # Standalone binding preflights remain diagnostic only.
             run_ids=""
-            for workflow in release-candidate.yml bindings-native-release.yml; do
-              ids=$(gh run list \
+            for workflow in release-candidate.yml; do
+              runs=$(gh run list \
                 --repo "$GITHUB_REPOSITORY" \
                 --workflow "$workflow" \
                 --event workflow_dispatch \
                 --status success \
                 --commit "$expected_sha" \
-                --limit 20 \
-                --json databaseId --jq '.[].databaseId')
-              run_ids="$run_ids $ids"
+                --limit 100 \
+                --json databaseId,displayTitle)
+              if [[ "$(jq length <<< "$runs")" -ge 100 ]]; then
+                echo "Too many candidate matches to establish unique sealed provenance" >&2
+                exit 1
+              fi
+              ids=$(jq -r '.[] | select(.displayTitle | startswith("prepare bindings ") or startswith("prepare all ")) | .databaseId' <<< "$runs")
+              # A lightweight tag only identifies source, not a prepare run.
+              # Reject any ambiguous same-source prepares, even when one has
+              # expired artifacts; never silently fall back.
+              [[ "$ids" =~ ^[0-9]+$ ]] || {
+                echo "Tag does not uniquely select one successful sealed prepare run" >&2
+                exit 1
+              }
+              run_ids="$ids"
             done
           fi
+          # An explicit run ID is the only acceptable candidate for dispatch.
+          # A tag push carries only source SHA/version: require one matching
+          # prepare, not whichever candidate happens to pass first.
+          matched_ids=""
           for run_id in $run_ids; do
+            [[ "$run_id" =~ ^[0-9]+$ ]] || continue
             metadata=$(gh run view "$run_id" --repo "$GITHUB_REPOSITORY" \
               --json conclusion,event,headSha)
             test "$(jq -r '.conclusion' <<< "$metadata")" = success || continue
@@ -215,12 +239,23 @@ jobs:
               --name revault-api-publication-trees --dir "$candidate/tree"; then
               continue
             fi
-            echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
-            echo "source-sha=$expected_sha" >> "$GITHUB_OUTPUT"
-            exit 0
+            matched_ids="$matched_ids $run_id"
           done
-          echo "No successful preflight matched SHA $expected_sha and version $expected_version" >&2
-          exit 1
+          read -r -a matches <<< "$matched_ids"
+          if [[ ${#matches[@]} != 1 ]]; then
+            echo "Publication SHA/version does not uniquely select one sealed candidate; refusing an implicit fallback" >&2
+            exit 1
+          fi
+          run_id="${matches[0]}"
+          [[ "$run_id" =~ ^[0-9]+$ ]]
+          run_metadata=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id")
+          jq -e --arg sha "$expected_sha" '.conclusion == "success" and .event == "workflow_dispatch" and .head_sha == $sha and .path == ".github/workflows/release-candidate.yml"' <<< "$run_metadata"
+          driver_dir="$RUNNER_TEMP/hardware-driver-$run_id"
+          gh run download "$run_id" --name candidate-driver --dir "$driver_dir"
+          chmod +x "$driver_dir/revault-tool"
+          REVAULT_EXPECTED_SOURCE_SHA="$expected_sha" "$driver_dir/revault-tool" internal candidate verify-hardware --candidate "$run_id"
+          echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "source-sha=$expected_sha" >> "$GITHUB_OUTPUT"
 
   preflight-artifacts:
     if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish)

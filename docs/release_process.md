@@ -58,6 +58,7 @@ their artifacts or regenerate retained fixtures.
 | Cross-language and within-line compatibility | Validate persisted archive/Vault interoperability, including older readers consuming newer output. |
 | Historical migrations and recovery | Run each supported source path with packaged exporters. Reopen migrated or recovered artifacts through public commands and verify contents, credentials, metadata, backups, and source preservation. |
 | Exact public exporter dependencies | Install the exact CLI-selected package versions from crates.io in an isolated environment and verify their capability contracts. Local builds and mocked installers are insufficient. |
+| Physical security-key qualification | Required before publication when no valid ancestor qualification exists or code/dependencies/build behavior changed. A human tests retained platform CLI artifacts; the release gate checks candidate-bound reports and digest-bound maintainer review. See [the operator runbook](profile-qualification.md#candidate-bound-human-release-gate). Routine CI retains its automated hardware simulations. |
 | Focused benchmark/resource checks | Run when relevant storage, allocation, compression, concurrency, dependencies, or platform behavior changes. Verify output correctness outside timed measurements. |
 | Full performance observation campaigns | Explicit qualification or performance work. Repeated ZIP/PGP sampling, bootstrap analyses, profiling and broad RSS campaigns are not routine requirements for every release. |
 
@@ -111,10 +112,14 @@ or RSS results.
 3. Prepare the exact candidate, run its required checks, and retain its driver,
    packages, source identity, and artifact hashes. Dependency-only publication
    does not imply that the CLI or bindings are qualified.
-4. Promote the successful candidate's immutable artifacts. Verify the retained
+4. Complete required human hardware qualification against the sealed candidate
+   as described in the operator runbook. Missing, partial, expired or unapproved
+   qualification blocks promotion. The initial policy requires Linux, macOS and
+   Windows physical results, not only automated simulations.
+5. Promote the successful candidate's immutable artifacts. Verify the retained
    source and artifact provenance; do not rebuild or repeat the preflight during
    promotion. A code change requires a new candidate.
-5. Verify the registry versions and installed products. For a partial failure,
+6. Verify the registry versions and installed products. For a partial failure,
    retry only unpublished work or an identical artifact where the registry
    permits it. Never overwrite an already-public version.
 

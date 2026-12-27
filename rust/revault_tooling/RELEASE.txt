@@ -34,6 +34,24 @@ Preparation waits for CI and prints the candidate run ID, source commit,
 versions, CI link and a copyable publish command. The ID is also saved in this
 worktree's Git metadata, outside the source tree.
 
+Human security-key qualification
+--------------------------------
+
+Before publishing, complete docs/profile-qualification.md for the sealed
+candidate whenever the hardware gate requires it. The local operator tool
+verifies/downloads the packaged CLI and records separate real device and
+clean-account recovery results without handling production keys or PINs:
+
+    revault-tool release hardware fetch 12345678 ./qualification-12345678
+
+The maintainer must personally submit the completed report and approve each
+Linux, macOS and Windows qualification via the hardware-qualification
+environment, with the exact report SHA-256 in the approval comment. The
+pipeline verifies the run, candidate, artifact digests, approval identity
+and every required test. It refuses missing or skipped results. Only a
+demonstrably unchanged qualified ancestor permits reusing evidence; routine
+CI itself does not need physical hardware.
+
 Publish the remembered candidate:
 
     revault-tool release publish
@@ -48,7 +66,9 @@ main's history. A changed checkout requires preparing again
 or explicitly selecting the old candidate. Expired/deleted/changed artifacts
 require preparing again. A moved candidate branch is refused. No source tests
 or platform build matrix run during promotion. Registry-specific packaging and
-upload commands still run against the retained publication trees.
+upload commands still run against the retained publication trees. A lightweight
+Dart tag only identifies source SHA/version; a same-source ambiguous prepare
+is refused before tag creation. Do not resolve it by moving an existing tag.
 
 For scope all, the existing CLI publication workflow must complete successfully
 before the existing binding publication workflow is dispatched. This preserves
@@ -111,8 +131,9 @@ The installed package exercise uses that lock with --locked.
 
 The dispatcher reattaches to active runs, reuses successful runs and reruns
 failed jobs. Verification-only runs have different names and cannot satisfy
-a publication request. Tag-triggered CLI publication requires a sealed candidate
-for that exact source. Candidates prepared before this consolidation retain
+a publication request. Tag-triggered CLI crate publication requires a sealed and qualified
+candidate for that exact source. A CLI release tag push may not rebuild or
+host fresh artifacts; use release publish to promote the retained binaries. Candidates prepared before this consolidation retain
 their original workflows; prepare a new candidate to use the new publisher.
 
 Bootstrap and terminal retirement packages use the same publisher, but remain
