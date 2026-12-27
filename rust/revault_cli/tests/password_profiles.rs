@@ -939,22 +939,17 @@ fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
     std::fs::write(root.join("payload"), content).unwrap();
 
     let run = |args: &[&str], input: &str, success: bool| {
-        let mut child = f
+        let out = f
             .command(false, args)
             .arg("--profile-stdin")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
+            .test_output_with_input(input.as_bytes())
             .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(input.as_bytes())
-            .unwrap();
-        let out = child.wait_with_output().unwrap();
-        assert_eq!(out.status.success(), success, "{args:?} {out:?}");
+        assert_eq!(
+            out.status.success(),
+            success,
+            "{args:?}, status {:?}",
+            out.status.code()
+        );
         out.stdout
     };
     let old = "fresh independent unlock\n";
@@ -999,7 +994,10 @@ fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
     assert_eq!(public, std::fs::read(root.join("initial.pub")).unwrap());
     assert!(!public.is_empty());
     for file in ["first.lbox", "second.lbox"] {
-        run(&[file, "create", "--profile", "prod"], old, true);
+        let created = run(&[file, "create", "--profile", "prod"], old, true);
+        let created = String::from_utf8(created).unwrap();
+        assert!(created.contains("1 contact-key slots, 0 password slots"));
+        assert!(created.contains("Each can independently grant reads"));
         let owners = f.ok(false, &["vaults", "lockboxes", "ls", "--format", "json"]);
         assert!(String::from_utf8_lossy(&owners)
             .lines()
@@ -1108,7 +1106,7 @@ fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
         true,
     );
     assert_eq!(run(&get_key, old, true), original);
-    run(
+    let granted = run(
         &[
             "first.lbox",
             "access",
@@ -1120,6 +1118,9 @@ fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
         old,
         true,
     );
+    assert!(String::from_utf8(granted)
+        .unwrap()
+        .contains("2 contact-key slots, 0 password slots"));
     f.ok(false, &["first.lbox", "open"]);
     f.fail(false, &["first.lbox", "cat", "payload"]);
     assert_eq!(
@@ -1129,7 +1130,29 @@ fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
         ),
         content
     );
-    run(
+    // A separate recipient has content access, not the signed owner's
+    // authority. Even with a warm ordinary session a write must fail unchanged.
+    let before = std::fs::read(root.join("first.lbox")).unwrap();
+    let denied = f.run(
+        false,
+        &[
+            "first.lbox",
+            "remove",
+            "payload",
+            "--profile",
+            "ordinary",
+            "--force",
+        ],
+    );
+    assert!(
+        !denied.status.success(),
+        "non-owner signed removal must fail"
+    );
+    assert!(String::from_utf8_lossy(&denied.stderr)
+        .contains("does not match the established lockbox owner"));
+    assert_eq!(std::fs::read(root.join("first.lbox")).unwrap(), before);
+    assert_eq!(run(&read, old, true), content);
+    let revoked = run(
         &[
             "first.lbox",
             "access",
@@ -1141,6 +1164,9 @@ fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
         old,
         true,
     );
+    let report = String::from_utf8(revoked).unwrap();
+    assert!(report.contains("1 contact-key slots, 0 password slots"));
+    assert!(report.contains("Earlier copies retain their previous access"));
     f.fail(false, &["first.lbox", "cat", "payload"]);
     assert_eq!(run(&read, old, true), content);
     // An independent recipient can still read the shared archive. Selecting
@@ -1160,10 +1186,15 @@ fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
     run(&shared, new, false);
     assert_eq!(run(&shared, old, true), content);
 
-    run(
+    let protected = run(
         &["vault", "profiles", "ordinary", "protect", "--passphrase"],
         &old.repeat(2),
         true,
+    );
+    let report = String::from_utf8(protected).unwrap();
+    assert!(report.contains("Existing sessions cleared"));
+    assert!(
+        report.contains("Other recipients, issued handles and earlier backups retain their access")
     );
     run(
         &["vault", "profiles", "ordinary", "rename", "renamed"],
@@ -1171,11 +1202,14 @@ fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
         true,
     );
     run(&["vault", "profiles", "renamed", "verify"], old, true);
-    run(
+    let downgraded = run(
         &["vault", "profiles", "renamed", "protect", "--vault"],
         old,
         true,
     );
+    assert!(String::from_utf8(downgraded).unwrap().contains(
+        "Opening the Vault now permits use of this Profile without independent approval"
+    ));
     f.ok(false, &["vault", "profiles", "renamed", "fingerprint"]);
     // Provision a separate server Vault offline. Only its public key crosses
     // to the owner. The server gets the encrypted archive via a file copy.
@@ -1186,9 +1220,14 @@ fn protected_profile_is_command_scoped_and_survives_factor_replacement() {
                 "LOCKBOX_VAULT_PASSWORD",
                 "independent runner vault password",
             )
-            .output()
+            .test_output()
             .unwrap();
-        assert_eq!(out.status.success(), success, "{args:?} {out:?}");
+        assert_eq!(
+            out.status.success(),
+            success,
+            "{args:?}, status {:?}",
+            out.status.code()
+        );
         out.stdout
     };
     server(&["vault", "create"], true);
@@ -1255,41 +1294,165 @@ fn desktop_policy_covers_warm_reads_without_logging_values() {
     f.ok(false, &["vault", "create"]);
     f.ok(false, &["shared.lbox", "create"]);
     f.ok(false, &["shared.lbox", "open"]);
+    let factor = "synthetic scoped approval credential\n";
+    let scoped = |args: &[&str], input: &str| {
+        f.command(false, args)
+            .arg("--profile-stdin")
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
+            .test_output_with_input(input.as_bytes())
+            .unwrap()
+    };
+    for (args, input) in [
+        (
+            &["vault", "profiles", "scoped", "create", "--passphrase"][..],
+            factor.repeat(2),
+        ),
+        (
+            &["scoped.lbox", "create", "--profile", "scoped"][..],
+            factor.to_owned(),
+        ),
+        (
+            &[
+                "scoped.lbox",
+                "variables",
+                "set",
+                "SCOPED_TOKEN",
+                "scoped-fixture-value",
+                "--profile",
+                "scoped",
+            ][..],
+            factor.to_owned(),
+        ),
+    ] {
+        assert!(
+            scoped(args, &input).status.success(),
+            "scoped fixture setup failed: {args:?}"
+        );
+    }
+    let scoped_read = [
+        "scoped.lbox",
+        "variables",
+        "get",
+        "SCOPED_TOKEN",
+        "--profile",
+        "scoped",
+    ];
     assert!(f.ok(false, &["session", "access", "history"]).is_empty());
     let headless = |args: &[&str]| {
         f.command(false, args)
             .env_remove("DISPLAY")
             .env_remove("WAYLAND_DISPLAY")
-            .output()
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
+            .test_output()
             .unwrap()
     };
     f.ok(false, &["session", "access", "notify"]);
-    let write = headless(&[
+    for (name, marker) in [
+        ("API_TOKEN", "secret-fixture-value"),
+        ("SECOND_TOKEN", "second-fixture-value"),
+    ] {
+        let write = headless(&["shared.lbox", "variables", "set", name, marker]);
+        assert!(write.status.success(), "notify write failed");
+    }
+    std::fs::write(
+        f.root.path().join("synthetic-secret-config.json"),
+        br#"{"IMPORT_TOKEN":"import-fixture-value"}"#,
+    )
+    .unwrap();
+    assert!(headless(&[
         "shared.lbox",
         "variables",
-        "set",
-        "API_TOKEN",
-        "secret-fixture-value",
-    ]);
-    assert!(write.status.success(), "{write:?}");
+        "import",
+        "synthetic-secret-config.json"
+    ])
+    .status
+    .success());
+    let wrong = scoped(&scoped_read, "wrong scoped credential\n");
+    assert!(!wrong.status.success() && wrong.stdout.is_empty());
+    let approved = scoped(&scoped_read, factor);
+    assert!(approved.status.success());
+    assert!(String::from_utf8(approved.stdout)
+        .unwrap()
+        .contains("scoped-fixture-value"));
+    // read_worker_policy rejects an invalid dispatch option after the request
+    // has already started. This used to leave a request without an outcome.
+    std::fs::write(f.root.path().join("payload.txt"), b"synthetic file").unwrap();
+    let failed = headless(&["shared.lbox", "add", "payload.txt", "--jobs", "invalid"]);
+    assert!(!failed.status.success());
+    let previous = f.ok(false, &["session", "access", "history"]);
     f.ok(false, &["session", "access", "silent"]);
     let read = ["shared.lbox", "variables", "get", "API_TOKEN"];
     assert!(String::from_utf8(f.ok(false, &read))
         .unwrap()
         .contains("secret-fixture-value"));
+    assert_eq!(f.ok(false, &["session", "access", "history"]), previous);
+
     f.ok(false, &["session", "access", "approve"]);
-    let denied = headless(&read);
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| headless(&read));
+        let second = scope.spawn(|| headless(&["shared.lbox", "variables", "get", "SECOND_TOKEN"]));
+        for denied in [first.join().unwrap(), second.join().unwrap()] {
+            assert!(!denied.status.success() && denied.stdout.is_empty());
+        }
+    });
     let denied_again = headless(&read);
     assert!(!denied_again.status.success() && denied_again.stdout.is_empty());
-    assert!(
-        !denied.status.success() && denied.stdout.is_empty(),
-        "{denied:?}"
-    );
+    // Ordinary desktop approve remains an additional requirement even with
+    // a correct independent passphrase. A headless request cannot bypass it.
+    let scoped_denied = scoped(&scoped_read, factor);
+    assert!(!scoped_denied.status.success() && scoped_denied.stdout.is_empty());
     let history = String::from_utf8(f.ok(false, &["session", "access", "history"])).unwrap();
-    for field in ["API_TOKEN", "shared.lbox", "completed", "denied", "parents"] {
-        assert!(history.contains(field), "{history}");
-    }
     assert!(!history.contains("secret-fixture-value"));
+    assert!(!history.contains("second-fixture-value"));
+    for omitted in [
+        "scoped-fixture-value",
+        "import-fixture-value",
+        "synthetic-secret-config.json",
+        factor.trim(),
+        "wrong scoped credential",
+    ] {
+        assert!(
+            !history.contains(omitted),
+            "audit history included disallowed synthetic input"
+        );
+    }
+    let mut requests = std::collections::BTreeMap::<u64, Vec<serde_json::Value>>::new();
+    for line in history.lines() {
+        let row: serde_json::Value = serde_json::from_str(line).unwrap();
+        let pid = row["pid"].as_u64().unwrap();
+        requests.entry(pid).or_default().push(row);
+    }
+    // Four completed (two writes, one import, scoped read), two failed
+    // (dispatch and wrong independent factor), four ordinary approval denials.
+    assert_eq!(requests.len(), 10);
+    let mut outcomes = std::collections::BTreeMap::<String, usize>::new();
+    for rows in requests.values() {
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["status"], "requested");
+        assert_eq!(rows[0]["request"], rows[1]["request"]);
+        let request = &rows[0]["request"];
+        let target = request["target"].as_str().unwrap();
+        assert!(target.contains("shared.lbox (ID ") || target.contains("scoped.lbox (ID "));
+        assert!(!request["parents"].is_null());
+        assert!(!request["profile"].is_null());
+        if target.contains("scoped.lbox") {
+            assert_eq!(request["profile"], "scoped");
+        }
+        let outcome = rows[1]["status"].as_str().unwrap();
+        *outcomes.entry(outcome.to_owned()).or_default() += 1;
+        let operation = request["operation"].as_str().unwrap();
+        if outcome == "failed" {
+            assert!(operation.starts_with("add ") || operation.contains("SCOPED_TOKEN"));
+        }
+        if operation.starts_with("variables import") {
+            assert!(operation.contains("[secret values omitted]"));
+        }
+    }
+    assert_eq!(outcomes.get("completed"), Some(&4));
+    assert_eq!(outcomes.get("failed"), Some(&2));
+    assert_eq!(outcomes.get("denied"), Some(&4));
     assert!(!headless(&["session", "access", "silent"]).status.success());
 }
 
@@ -1749,5 +1912,34 @@ fn exercise_restored(desktop: Option<(&std::path::Path, &str)>) {
         ),
         payload
     );
+    let owner_rows = |file: &str, profile: &str| {
+        let rows = request(
+            true,
+            &[
+                file,
+                "access",
+                "ls",
+                "--profile",
+                profile,
+                "--format",
+                "json",
+            ],
+            Some(factor),
+            true,
+        );
+        serde_json::Deserializer::from_slice(&rows)
+            .into_iter::<serde_json::Value>()
+            .map(Result::unwrap)
+            .collect::<Vec<_>>()
+    };
+    let old_owner = owner_rows("owner.lbox", "owner");
+    let new_owner = owner_rows("fresh.lbox", "fresh");
+    assert_eq!(old_owner.len(), 2); // owner and the previously granted ordinary recipient
+    assert_eq!(new_owner.len(), 1);
+    assert_eq!(old_owner[0]["owner_profile"], "owner");
+    assert_eq!(new_owner[0]["owner_profile"], "fresh");
+    assert_eq!(old_owner[0]["owner_signed"], "yes");
+    assert_eq!(new_owner[0]["owner_signed"], "yes");
+    assert_ne!(old_owner[0]["owner"], new_owner[0]["owner"]);
     assert_eq!(request(true, &previous, None, true), payload);
 }
