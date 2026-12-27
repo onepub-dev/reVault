@@ -518,6 +518,12 @@ mod reclamation_tests {
 
     #[test]
     fn pressure_reclaims_only_empty_backing_and_preserves_live_and_stale_identity() {
+        #[cfg(any(unix, windows))]
+        if !crate::tests::run_native_test_in_own_process(
+            "secure_heap::reclamation_tests::pressure_reclaims_only_empty_backing_and_preserves_live_and_stale_identity",
+        ) {
+            return;
+        }
         let mut heap = SecureHeap::new();
         // Distinct classes even on platforms with 16 KiB OS pages.
         let stale_capacity = 8192.max(memory_region::page_size());
@@ -572,6 +578,12 @@ mod reclamation_tests {
 
     #[test]
     fn pressure_retry_is_bounded_and_failed_rehydration_keeps_metadata_reusable() {
+        #[cfg(any(unix, windows))]
+        if !crate::tests::run_native_test_in_own_process(
+            "secure_heap::reclamation_tests::pressure_retry_is_bounded_and_failed_rehydration_keeps_metadata_reusable",
+        ) {
+            return;
+        }
         let mut heap = SecureHeap::new();
         // Distinct classes even on platforms with 16 KiB OS pages.
         let stale_capacity = 8192.max(memory_region::page_size());
@@ -619,6 +631,12 @@ mod reclamation_tests {
 
     #[test]
     fn backed_reuse_precedes_remapping_and_other_errors_do_not_reclaim() {
+        #[cfg(any(unix, windows))]
+        if !crate::tests::run_native_test_in_own_process(
+            "secure_heap::reclamation_tests::backed_reuse_precedes_remapping_and_other_errors_do_not_reclaim",
+        ) {
+            return;
+        }
         let mut heap = SecureHeap::new();
         let first = heap.allocate(65536).unwrap();
         let second = heap.allocate(65536).unwrap();
