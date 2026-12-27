@@ -88,6 +88,27 @@ candidate driver and publication trees. CLI publication also reuses the sealed
 migration-exporter evidence. Existing package versions are never overwritten.
 The CLI release waits for crate publication before hosting binaries.
 
+Before the expensive candidate matrix, the guard packages each already-public
+Rust crate selected by CLI/bindings scope using Cargo's actual .crate output.
+It checks the public archive against the crates.io sparse-index SHA-256 and
+compares every packaged file, including Cargo.toml, Cargo.toml.orig, source,
+build scripts, and other inputs. A different git commit alone is allowed;
+changed packaged files require a new version or restoring the public source.
+Only Cargo-generated .cargo_vcs_info.json is ignored everywhere. Regenerated
+Cargo.lock is also ignored for libraries (their consumers resolve a registry
+lock) and frozen historical migration packages (the dedicated migration gate
+installs the published locked exporters unchanged). Other executable package
+locks are compared. Network/registry errors, yanked versions, and digest
+mismatches fail closed. The identity report is required in the sealed artifact
+set; prepare a new candidate if it predates this gate. Publication retries
+recheck actual package equivalence before skipping a public version.
+For Rust package conformance, unpublished dependency candidates are packed and
+unpacked to their normalized Cargo registry manifests. Only those unpublished
+packages are patched to local paths; all reused dependencies must resolve to
+crates.io at the verified version and checksum in the fresh consumer's lock.
+The installed package exercise uses that lock with --locked.
+
+
 The dispatcher reattaches to active runs, reuses successful runs and reruns
 failed jobs. Verification-only runs have different names and cannot satisfy
 a publication request. Tag-triggered CLI publication requires a sealed candidate
