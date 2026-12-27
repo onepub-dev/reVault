@@ -1356,7 +1356,8 @@ fn format_four_reader_refuses_unicode_format_five_vault_without_mutation() {
         "lockbox 0.5.0"
     );
     for args in [
-        vec!["vault", "create"],
+        // Published 0.5.0 calls this command `init`; `create` is newer.
+        vec!["vault", "init"],
         vec!["vault", "lockbox", "alias", "list"],
     ] {
         let output = control.run(&baseline, &args);
