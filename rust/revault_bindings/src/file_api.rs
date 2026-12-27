@@ -292,6 +292,278 @@ mod tests {
             )
         }
     }
+    fn scoped_credential_file(
+        path: &Path,
+        mode: &str,
+        credential: &str,
+        handle: *const c_void,
+        signer: *const c_void,
+    ) -> *mut c_void {
+        let path = path.to_str().unwrap();
+        unsafe {
+            lockbox_file(
+                path.as_ptr().cast(),
+                path.len(),
+                mode.as_ptr().cast(),
+                mode.len(),
+                credential.as_ptr().cast(),
+                credential.len(),
+                ptr::null(),
+                0,
+                handle,
+                signer,
+                b"disabled".as_ptr().cast(),
+                8,
+                0,
+                b"read-mostly".as_ptr().cast(),
+                11,
+                b"single".as_ptr().cast(),
+                6,
+                0,
+            )
+        }
+    }
+
+    #[test]
+    fn independent_profile_abi_refuses_ordinary_access_and_closes_handle_separately() {
+        struct VaultHandle(*mut c_void);
+        impl Drop for VaultHandle {
+            fn drop(&mut self) {
+                unsafe { vault_directory_free(self.0) };
+            }
+        }
+        struct ProfileHandle(*mut c_void);
+        impl Drop for ProfileHandle {
+            fn drop(&mut self) {
+                unsafe { vault_profile_free(self.0) };
+            }
+        }
+        struct SignerHandle(*mut c_void);
+        impl Drop for SignerHandle {
+            fn drop(&mut self) {
+                unsafe { key_signing_free(self.0) };
+            }
+        }
+        let root = tempfile::tempdir().unwrap();
+        let vault_root = root.path().join("vault");
+        let vault_path = vault_root.to_str().unwrap();
+        let outer = b"synthetic outer vault passphrase";
+        let factor = b"independent synthetic profile credential";
+        let open_vault = || {
+            let raw = unsafe {
+                vault_directory_open(
+                    vault_path.as_ptr().cast(),
+                    vault_path.len(),
+                    outer.as_ptr(),
+                    outer.len(),
+                )
+            };
+            assert!(!raw.is_null(), "{}", diagnostic());
+            VaultHandle(raw)
+        };
+        let signer = SignerHandle(key_signing_generate());
+        assert!(!signer.0.is_null());
+        for (name, operation, owner) in [("keypair", 1, ptr::null_mut()), ("password", 2, signer.0)]
+        {
+            let archive = root.path().join(format!("{name}.lbox"));
+            let vault = open_vault();
+            let unlock = |vault: &VaultHandle, credential: &[u8], operation| unsafe {
+                vault_profile_unlock(
+                    vault.0,
+                    name.as_ptr().cast(),
+                    name.len(),
+                    credential.as_ptr(),
+                    credential.len(),
+                    operation,
+                )
+            };
+            let profile = ProfileHandle(unlock(&vault, factor, operation));
+            assert!(!profile.0.is_null(), "{}", diagnostic());
+            if operation == 2 {
+                // A password profile alone is not an owner's signing identity.
+                let missing_owner = root.path().join("no-owner.lbox");
+                assert!(scoped_credential_file(
+                    &missing_owner,
+                    "create",
+                    "protected-profile",
+                    profile.0,
+                    ptr::null()
+                )
+                .is_null());
+                assert!(!missing_owner.exists());
+            }
+            let create =
+                scoped_credential_file(&archive, "create", "protected-profile", profile.0, owner);
+            assert!(!create.is_null(), "{}", diagnostic());
+            let writer = Handle(create);
+            let content = b"scoped synthetic bytes";
+            assert!(unsafe {
+                lockbox_add_file(
+                    writer.0,
+                    b"/hello".as_ptr().cast(),
+                    6,
+                    content.as_ptr(),
+                    content.len(),
+                    false,
+                )
+            });
+            assert!(unsafe { lockbox_commit(writer.0) });
+            drop(writer);
+            let before = std::fs::read(&archive).unwrap();
+            let ordinary_read = |vault: &VaultHandle| {
+                scoped_credential_file(&archive, "read", "vault", vault.0, ptr::null())
+            };
+            assert!(ordinary_read(&vault).is_null());
+            assert!(scoped_credential_file(
+                &archive,
+                "replace",
+                "protected-profile",
+                profile.0,
+                ptr::null()
+            )
+            .is_null());
+            if operation == 2 {
+                assert!(scoped_credential_file(
+                    &archive,
+                    "write",
+                    "protected-profile",
+                    profile.0,
+                    ptr::null()
+                )
+                .is_null());
+            } else {
+                assert!(scoped_credential_file(
+                    &archive,
+                    "write",
+                    "protected-profile",
+                    profile.0,
+                    signer.0
+                )
+                .is_null());
+            }
+            for mode in ["replace", "read"] {
+                // Replacing a file through the Profile ABI is unsupported;
+                // a read with an explicit owner signer is also not authorised.
+                assert!(scoped_credential_file(
+                    &archive,
+                    mode,
+                    "protected-profile",
+                    profile.0,
+                    signer.0
+                )
+                .is_null());
+            }
+            assert!(unsafe {
+                vault_directory_load_private_key(vault.0, name.as_ptr().cast(), name.len())
+                    .is_null()
+            });
+            assert!(unsafe {
+                vault_directory_load_owner_signing_key(vault.0, name.as_ptr().cast(), name.len())
+                    .is_null()
+            });
+            let reader = Handle(scoped_credential_file(
+                &archive,
+                "read",
+                "protected-profile",
+                profile.0,
+                ptr::null(),
+            ));
+            assert!(!reader.0.is_null(), "{}", diagnostic());
+            contents(&reader, content);
+            assert!(!unsafe {
+                lockbox_add_file(
+                    reader.0,
+                    b"/new".as_ptr().cast(),
+                    4,
+                    b"x".as_ptr(),
+                    1,
+                    false,
+                )
+            });
+            assert!(!unsafe { lockbox_commit(reader.0) });
+            // Freeing the Profile does not revoke already-returned reader
+            // handles. The host must close both; never dereference freed FFI handles.
+            drop(profile);
+            contents(&reader, content);
+            drop(reader);
+            assert_eq!(std::fs::read(&archive).unwrap(), before);
+            assert!(ordinary_read(&vault).is_null());
+            drop(vault);
+            // The read-only Vault path must not expose independent secrets,
+            // even though it holds the outer Vault passphrase.
+            let readonly = unsafe {
+                vault_read_only_open(
+                    vault_path.as_ptr().cast(),
+                    vault_path.len(),
+                    outer.as_ptr(),
+                    outer.len(),
+                )
+            };
+            assert!(!readonly.is_null(), "{}", diagnostic());
+            assert!(unsafe {
+                vault_read_only_load_private_key(readonly, name.as_ptr().cast(), name.len())
+                    .is_null()
+            });
+            assert!(unsafe {
+                vault_read_only_load_owner_signing_key(readonly, name.as_ptr().cast(), name.len())
+                    .is_null()
+            });
+            assert!(unsafe {
+                vault_read_only_load_profile_password(readonly, name.as_ptr().cast(), name.len())
+                    .is_null()
+            });
+            unsafe { vault_read_only_free(readonly) };
+            let vault = open_vault();
+            assert!(unlock(&vault, outer, 0).is_null());
+            assert!(unlock(&vault, b"", 0).is_null());
+            assert!(ordinary_read(&vault).is_null());
+            let profile = ProfileHandle(unlock(&vault, factor, 0));
+            assert!(!profile.0.is_null(), "{}", diagnostic());
+            let writer = Handle(scoped_credential_file(
+                &archive,
+                "write",
+                "protected-profile",
+                profile.0,
+                owner,
+            ));
+            assert!(!writer.0.is_null(), "{}", diagnostic());
+            contents(&writer, content);
+            assert!(unsafe {
+                lockbox_add_file(
+                    writer.0,
+                    b"/new".as_ptr().cast(),
+                    4,
+                    b"y".as_ptr(),
+                    1,
+                    false,
+                )
+            });
+            assert!(unsafe { lockbox_commit(writer.0) });
+            drop(writer);
+            drop(profile);
+            assert!(ordinary_read(&vault).is_null());
+            drop(vault);
+            let vault = open_vault();
+            let profile = ProfileHandle(unlock(&vault, factor, 0));
+            let reader = Handle(scoped_credential_file(
+                &archive,
+                "read",
+                "protected-profile",
+                profile.0,
+                ptr::null(),
+            ));
+            assert!(!reader.0.is_null(), "{}", diagnostic());
+            contents(&reader, content);
+            let new_file = unsafe { lockbox_get_file(reader.0, b"/new".as_ptr().cast(), 4) };
+            assert!(!new_file.ptr.is_null(), "{}", diagnostic());
+            assert_eq!(
+                unsafe { std::slice::from_raw_parts(new_file.ptr, new_file.len) },
+                b"y"
+            );
+            unsafe { buffer_free(new_file) };
+        }
+    }
+
     fn opened(path: &Path, mode: &str, signer: *const c_void) -> Handle {
         let handle = file(path, mode, signer);
         assert!(!handle.is_null(), "{}", diagnostic());
