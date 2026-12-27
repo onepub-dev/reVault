@@ -111,90 +111,129 @@ pub fn run(args: PackageConformance) -> Result {
     })
 }
 
-fn prepare_rust_package(repository: &Path, packages: &Path, work: &Path) -> Result<PathBuf> {
+pub(crate) struct PreparedRustGraph {
+    archive: PathBuf,
+    pub(crate) consumer: PathBuf,
+}
+
+/// Build normalized candidate archives and resolve an independent registry graph
+/// before expensive CI, then reuse this exact preparation path in conformance.
+pub(crate) fn prepare_rust_graph(
+    repository: &Path,
+    packages: &Path,
+    work: &Path,
+) -> Result<PreparedRustGraph> {
+    fs::create_dir_all(work)?;
     let publication = work.join("rust-publication");
     let package = publication.join("cargo/revault-api");
     copy_tree(&packages.join("cargo/revault-api"), &package)?;
+    fs::copy(packages.join("LICENSE"), publication.join("LICENSE"))?;
+    use crate::crate_identity::{self, Package};
+    let mut foundations = Vec::new();
     for dependency in crate::release::RUST_BINDING_SOURCE_PACKAGES {
-        copy_tree(
-            &repository.join("rust").join(dependency),
-            &publication.join("rust").join(dependency),
-        )?;
+        // Qualify the *staged publication* rather than the original checkout.
+        let destination = publication.join("rust").join(dependency);
+        copy_tree(&packages.join("rust").join(dependency), &destination)?;
+        let source = Package::from_manifest(destination.join("Cargo.toml"))?;
+        let registry = crate_identity::lookup(&source)?;
+        foundations.push((source, registry));
     }
+    let candidate_sources = foundations
+        .iter()
+        .filter(|(_, registry)| registry.is_none())
+        .map(|(package, _)| package.clone())
+        .collect::<Vec<_>>();
     let target = work.join("rust-package-target");
-    // Cargo normalizes away path dependencies when packaging. Supply candidate
-    // sources through Cargo configuration until these versions are published.
-    let mut package_command = Command::new("cargo");
-    for dependency in crate::release::RUST_BINDING_SOURCE_PACKAGES {
-        let path = repository.join("rust").join(dependency).canonicalize()?;
-        package_command.arg("--config").arg(format!(
-            "patch.crates-io.{dependency}.path={}",
-            toml_edit::Value::from(path.to_string_lossy().into_owned())
-        ));
-    }
-    run_status(
-        package_command
-            .args(["package", "--allow-dirty", "--no-verify", "--target-dir"])
-            .arg(&target)
-            .current_dir(&package),
-    )?;
-    let archive = find_named_package(&target.join("package"), "revault-api-", ".crate")?;
-    let unpacked_name = archive
-        .file_name()
-        .and_then(|name| name.to_str())
-        .and_then(|name| name.strip_suffix(".crate"))
-        .ok_or("cargo package produced an invalid archive name")?;
     let unpacked = work.join("rust-unpacked");
     fs::create_dir_all(&unpacked)?;
-    let decoder = flate2::read::GzDecoder::new(fs::File::open(&archive)?);
-    let mut tar = tar::Archive::new(decoder);
-    for item in tar.entries()? {
-        let mut entry = item?;
-        let path = entry.path()?.into_owned();
-        if path.is_absolute()
-            || path
-                .components()
-                .any(|component| matches!(component, std::path::Component::ParentDir))
-        {
-            return Err("unsafe path in Rust source package".into());
+    let mut new_packages = Vec::new();
+    for (source, registry) in &foundations {
+        if let Some(public) = registry {
+            crate_identity::verify_reused(source, public)?;
+            continue;
         }
-        let entry_type = entry.header().entry_type();
-        if !entry_type.is_file() && !entry_type.is_dir() {
-            return Err("links and special files are forbidden in Rust source packages".into());
-        }
-        if !entry.unpack_in(&unpacked)? {
-            return Err("Rust source package entry escaped its install root".into());
-        }
+        // Cargo's normalized manifest removes path dependencies. Using the
+        // original checkout as a patch would transitively bypass crates.io
+        // even if the reused dependency were not patched directly.
+        let archive = crate_identity::package_archive(source, &target, &candidate_sources)?;
+        new_packages.push(crate_identity::unpack_candidate(
+            source, &archive, &unpacked,
+        )?);
     }
+    let facade = Package::from_manifest(package.join("Cargo.toml"))?;
+    let facade_registry = crate_identity::lookup(&facade)?;
+    let archive = crate_identity::package_archive(
+        &facade,
+        &target,
+        if facade_registry.is_none() {
+            &candidate_sources
+        } else {
+            &[]
+        },
+    )?;
+    let facade_dependency = if let Some(public) = &facade_registry {
+        crate_identity::verify_reused(&facade, public)?;
+        format!("revault-api = {{ version = \"={}\" }}\n", facade.version)
+    } else {
+        let staged = crate_identity::unpack_candidate(&facade, &archive, &unpacked)?;
+        format!(
+            "revault-api = {{ path = {} }}\n",
+            toml_edit::Value::from(
+                staged
+                    .manifest
+                    .parent()
+                    .ok_or("Missing extracted facade directory")?
+                    .to_string_lossy()
+                    .into_owned()
+            )
+        )
+    };
     let consumer = work.join("rust-consumer");
     fs::create_dir_all(consumer.join("src"))?;
-    let patches = crate::release::RUST_BINDING_SOURCE_PACKAGES
+    let patches = new_packages
         .iter()
         .map(|dependency| {
             format!(
-                "{dependency} = {{ path = {:?} }}\n",
-                repository.join("rust").join(dependency)
+                "{} = {{ path = {} }}\n",
+                dependency.name,
+                toml_edit::Value::from(
+                    dependency
+                        .manifest
+                        .parent()
+                        .expect("normalized package parent")
+                        .to_string_lossy()
+                        .into_owned()
+                )
             )
         })
         .collect::<String>();
-    fs::write(
-        consumer.join("Cargo.toml"),
-        format!(
-            "[package]\nname = \"revault-api-consumer\"\nversion = \"0.0.0\"\nedition = \"2021\"\nrust-version = \"1.95\"\n\n[dependencies]\nrevault-api = {{ path = {:?} }}\n\n[patch.crates-io]\n{patches}",
-            unpacked.join(unpacked_name),
-        ),
-    )?;
+    fs::write(consumer.join("Cargo.toml"), format!(
+        "[package]\nname = \"revault-api-consumer\"\nversion = \"0.0.0\"\nedition = \"2021\"\nrust-version = \"1.95\"\n\n[dependencies]\n{facade_dependency}\n[patch.crates-io]\n{patches}"
+    ))?;
     // Exercise the extracted facade itself; source-workspace suites below are
     // complementary and cannot substitute for installed-package persistence.
     fs::copy(
         repository.join("bindings/e2e/rust/src/main.rs"),
         consumer.join("src/main.rs"),
     )?;
+    run_status(
+        Command::new("cargo")
+            .arg("generate-lockfile")
+            .arg("--manifest-path")
+            .arg(consumer.join("Cargo.toml")),
+    )?;
+    foundations.push((facade, facade_registry));
+    crate_identity::verify_consumer_lock(&consumer.join("Cargo.lock"), &foundations)?;
+    Ok(PreparedRustGraph { archive, consumer })
+}
+
+fn prepare_rust_package(repository: &Path, packages: &Path, work: &Path) -> Result<PathBuf> {
+    let PreparedRustGraph { archive, consumer } = prepare_rust_graph(repository, packages, work)?;
     let artifacts = work.join("rust-installed-consumer-artifacts");
     fs::create_dir(&artifacts)?;
     let consumer_result = run_status(
         Command::new("cargo")
-            .args(["run", "--manifest-path"])
+            .args(["run", "--locked", "--manifest-path"])
             .arg(consumer.join("Cargo.toml"))
             // Keep the consumer independent, but reuse Cargo's fingerprinted
             // build cache restored by the workflow for the source workspace.
