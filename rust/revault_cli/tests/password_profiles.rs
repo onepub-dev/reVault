@@ -1711,6 +1711,12 @@ fn exercise_restored(desktop: Option<(&std::path::Path, &str)>) {
             "{args:?}, status {:?}",
             out.status.code()
         );
+        if !expected && matches!(args.get(1), Some(&"cat") | Some(&"remove")) {
+            assert!(
+                out.stdout.is_empty(),
+                "denied operation returned output: {args:?}"
+            );
+        }
         out.stdout
     };
     let payload = b"original signed bytes\0\xff";
@@ -1754,6 +1760,64 @@ fn exercise_restored(desktop: Option<(&std::path::Path, &str)>) {
     }
     request(false, &["vault", "backup", "portable.backup"], None, true);
     request(false, &["session", "stop"], None, true);
+    // A literal container copy is distinct from the documented backup/restore
+    // path. No CLI creates this adversarial copy, so copy the closed encrypted
+    // file into a second private Vault directory.
+    if desktop.is_none() {
+        let raw_dir = f.root.path().join("raw-copy-vault");
+        std::fs::create_dir(&raw_dir).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&raw_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        std::fs::copy(
+            f.root.path().join("vault/local-vault.lbox"),
+            raw_dir.join("local-vault.lbox"),
+        )
+        .unwrap();
+        let raw = |args: &[&str], input: Option<&str>, expected: bool| {
+            let mut cmd = f.command(true, args);
+            cmd.env("LOCKBOX_VAULT_DIR", &raw_dir)
+                .env("LOCKBOX_VAULT_PASSWORD", "password profile test vault");
+            if input.is_some() {
+                cmd.arg("--profile-stdin");
+            }
+            let result = cmd
+                .test_output_with_input(input.unwrap_or_default().as_bytes())
+                .unwrap();
+            assert_eq!(result.status.success(), expected, "copied Vault: {args:?}");
+            if !expected {
+                assert!(
+                    result.stdout.is_empty(),
+                    "denied copied Vault operation returned output"
+                );
+            }
+            result.stdout
+        };
+        raw(&["vault", "verify"], None, true);
+        raw(&["ordinary.lbox", "open"], None, true);
+        assert_eq!(
+            raw(&["ordinary.lbox", "cat", "payload"], None, true),
+            payload
+        );
+        for (name, _, file) in cases {
+            let original = std::fs::read(f.root.path().join(file)).unwrap();
+            let read = [file, "cat", "payload", "--profile", name];
+            raw(&[file, "cat", "payload"], None, false);
+            raw(&read, None, false);
+            raw(
+                &[file, "remove", "payload", "--profile", name, "--force"],
+                None,
+                false,
+            );
+            assert_eq!(std::fs::read(f.root.path().join(file)).unwrap(), original);
+            assert_eq!(raw(&read, Some(factor), true), payload);
+            raw(&read, None, false);
+        }
+        // Clear the disposable copy's agent before restoring a separate Vault.
+        raw(&["session", "stop"], None, true);
+    }
     request(true, &["vault", "restore", "portable.backup"], None, true);
     request(true, &["vault", "verify"], None, true);
     if desktop.is_some() {
@@ -1767,25 +1831,59 @@ fn exercise_restored(desktop: Option<(&std::path::Path, &str)>) {
     }
     for (name, _, file) in cases {
         let read = [file, "cat", "payload", "--profile", name];
-        request(true, &[file, "cat", "payload"], None, false);
-        request(true, &read, None, false);
-        request(true, &read, Some("incorrect synthetic approval\n"), false);
-        assert_eq!(request(true, &read, Some(factor), true), payload);
+        let path = f.root.path().join(file);
+        let original = std::fs::read(&path).unwrap();
+        let assert_denied = |args: &[&str], input: Option<&str>| {
+            request(true, args, input, false);
+            assert_eq!(std::fs::read(&path).unwrap(), original);
+            assert_eq!(request(true, &read, Some(factor), true), payload);
+        };
+
+        assert_denied(&[file, "cat", "payload"], None);
+        assert_denied(&read, None);
+        assert_denied(&read, Some("incorrect synthetic approval\n"));
+        assert_denied(&read, Some("")); // cancelled/EOF credential pipe
         request(true, &["ordinary.lbox", "open"], None, true);
         assert_eq!(
             request(true, &["ordinary.lbox", "cat", "payload"], None, true),
             payload
         );
-        request(true, &[file, "remove", "payload"], None, false);
-        request(
-            true,
-            &[file, "remove", "payload", "--profile", name],
-            None,
-            false,
+        assert_denied(&[file, "remove", "payload", "--force"], None);
+        let write = [file, "remove", "payload", "--profile", name, "--force"];
+        assert_denied(&write, None);
+        assert_denied(&write, Some("incorrect synthetic approval\n"));
+        assert_denied(&write, Some(""));
+        let sessions = request(true, &["session", "--format", "json"], None, true);
+        let sessions = String::from_utf8(sessions).unwrap();
+        assert!(
+            sessions.contains("ordinary.lbox"),
+            "warm ordinary session absent"
+        );
+        assert!(
+            !sessions.contains(file),
+            "protected access populated a session"
+        );
+
+        request(true, &["session", "close-all"], None, true);
+        assert_denied(&read, None);
+        assert_denied(&write, None);
+        if desktop.is_none() {
+            request(true, &["ordinary.lbox", "open"], None, true);
+        }
+        assert_eq!(
+            request(true, &["ordinary.lbox", "cat", "payload"], None, true),
+            payload
         );
         request(true, &["session", "stop"], None, true);
-        request(true, &read, None, false);
-        assert_eq!(request(true, &read, Some(factor), true), payload);
+        assert_denied(&read, None);
+        assert_denied(&write, None);
+        if desktop.is_none() {
+            request(true, &["ordinary.lbox", "open"], None, true);
+        }
+        assert_eq!(
+            request(true, &["ordinary.lbox", "cat", "payload"], None, true),
+            payload
+        );
     }
     // Grant independent read access, then copy into a new signed archive using
     // a fresh protected owner. The old recipient can still read the old copy.

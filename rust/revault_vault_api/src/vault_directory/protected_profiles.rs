@@ -1591,12 +1591,36 @@ mod tests {
         lb.add_file(&path, b"signed content", false)?;
         lb.commit()?;
         drop(lb);
+        let reader = unlocked.open(&archive)?;
+        // Advance only the test handle's deadline, not the system clock.
         unlocked.expires = std::time::Instant::now();
+        let absent = root.path().join("expired-creation.lbox");
         assert!(matches!(
             unlocked.open(&archive),
             Err(Error::VaultUnavailable(_))
         ));
+        assert!(matches!(
+            unlocked.open_for_write(&archive),
+            Err(Error::VaultUnavailable(_))
+        ));
+        assert!(matches!(
+            unlocked.create(&absent),
+            Err(Error::VaultUnavailable(_))
+        ));
+        assert!(matches!(
+            unlocked.password(),
+            Err(Error::VaultUnavailable(_))
+        ));
+        assert!(matches!(
+            unlocked.is_password(),
+            Err(Error::VaultUnavailable(_))
+        ));
+        assert!(!absent.exists());
         unlocked.lock();
+        // Lock consumes the Profile but cannot recall a reader previously
+        // issued to the host application. Close derived handles separately.
+        assert_eq!(reader.get_file(&path)?, b"signed content");
+        drop(reader);
         drop(vault);
         let copy = root.path().join("restored.lbox");
         fs::copy(&file, &copy).unwrap();
