@@ -178,7 +178,7 @@ jobs:
           - group: secure APIs
             cache: secure-apis
             command: |
-              cargo test --locked -p "$(cargo pkgid --manifest-path revault_secure_memory/Cargo.toml)"
+              cargo xtask internal-dev test-secure-memory-isolated
               cargo test --locked -p revault_authenticator
               test_api revault_lockbox_api public_api_suite
           - group: secure APIs external-source
@@ -293,7 +293,7 @@ jobs:
       - name: Test platform-sensitive APIs
         shell: bash
         run: |
-          cargo test --locked -p revault_secure_memory
+          cargo xtask internal-dev test-secure-memory-isolated
           cargo test --locked -p revault_authenticator
           cargo test --locked -p revault_vault_api --lib
 

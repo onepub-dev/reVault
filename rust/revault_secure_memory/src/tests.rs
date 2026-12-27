@@ -170,12 +170,6 @@ fn allocation_chunk_defaults_match_platform_budget() {
 
 #[test]
 fn weakened_allocation_is_explicit_opt_in() {
-    // The production opt-in is process-wide. Do not allow parallel native
-    // tests to accidentally inherit it while allocating their own memory.
-    #[cfg(any(unix, windows))]
-    if !run_native_test_in_own_process("tests::weakened_allocation_is_explicit_opt_in") {
-        return;
-    }
     let original = weakened_allocation_allowed();
     set_weakened_allocation_allowed(true);
     assert!(weakened_allocation_allowed());
@@ -314,47 +308,6 @@ fn guard_page_fault_child() {
     unsafe {
         std::ptr::read_volatile(ptr);
     }
-}
-
-// The OS limits locked pages per process, not per SecureHeap. Fresh native
-// test processes keep private reclamation heaps separate from each other and
-// from the global heap, and isolate tests that change the process-wide opt-in.
-// A child must actually execute the exact named test and exit successfully;
-// starting a child with an unavailable lock budget is a test failure.
-#[cfg(any(unix, windows))]
-pub(crate) fn run_native_test_in_own_process(test_name: &str) -> bool {
-    const CHILD_ENV: &str = "REVAULT_SECURE_MEMORY_TEST_CHILD";
-    const MARKER: &str = "secure-memory isolated test";
-    if env::var(CHILD_ENV).as_deref() == Ok(test_name) {
-        assert!(
-            !weakened_allocation_allowed(),
-            "native isolation child must start with strict memory allocation"
-        );
-        println!("{MARKER}: {test_name} pid={}", std::process::id());
-        return true;
-    }
-
-    let child = Command::new(env::current_exe().expect("current test binary"))
-        .args(["--exact", test_name, "--test-threads=1", "--nocapture"])
-        .env(CHILD_ENV, test_name)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("isolated native test child process");
-    let child_pid = child.id();
-    assert_ne!(child_pid, std::process::id());
-    let output = child
-        .wait_with_output()
-        .expect("isolated native test output");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        output.status.success()
-            && stdout.contains(&format!("{MARKER}: {test_name} pid={child_pid}")),
-        "isolated native test {test_name} did not execute successfully: {:?}\n{stdout}\n{stderr}",
-        output.status
-    );
-    false
 }
 
 #[cfg(any(unix, windows))]
