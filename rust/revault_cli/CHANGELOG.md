@@ -20,6 +20,8 @@
 
 ## Unreleased
 
+- Preserve exact configuration-import numeric text and require explicit acknowledgement
+  before importing secret variables into an unencrypted Lockbox.
 - Target compatibility line 0.6.x and archive format 5. Upgrade the CLI and all
   bindings together; use `doctor migrate` for historical archives and Vaults,
   retaining migration backups. Older compatibility lines cannot read format 5.

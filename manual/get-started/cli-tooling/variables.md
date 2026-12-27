@@ -40,7 +40,7 @@ lbx secrets.lbox var import config.yaml --prefix /application
 lbx secrets.lbox variables import settings.conf --format toml --skip
 ```
 
-The preview prints paths and conflicts. Treat path names as potentially sensitive. Every imported value becomes a secret. Existing names stop the import unless you choose `--skip` to retain them or `--overwrite` to replace them as secrets. Other entries remain intact. A variable cannot also be a directory. The CLI validates the whole input before committing once.
+The preview prints paths and conflicts. Treat path names as potentially sensitive. Every imported value is marked secret. Secret classification does not encrypt an archive: imports into an unencrypted Lockbox are refused unless you explicitly supply `--allow-unencrypted`. Dry-run warns without writing. Anyone with an unencrypted file can read the imported values. Existing names stop the import unless you choose `--skip` to retain them or `--overwrite` to replace them as secrets. Other entries remain intact. A variable cannot also be a directory. The CLI validates the whole input before committing once.
 
 Choose JSON, YAML or TOML by extension (including `.yml`) or with `--format json|yaml|toml`. No interpolation or code execution occurs. Convert dotenv or INI explicitly first. Their quoting, expansion, duplicate and section rules differ across implementations.
 
@@ -50,9 +50,9 @@ For example, this JSON produces `/application/servers/_0/host` and `/application
 {"servers":[{"host":"localhost","ports":[443]}]}
 ```
 
-Use ordinary variable components (ASCII letters, digits and underscores, starting with a letter or underscore). Names such as `_0` are reserved for zero-based array indexes. Strings preserve decoded Unicode and line breaks. JSON and TOML use decimal integers, finite floating-point numbers and lowercase booleans. Quote precision-sensitive numbers and dates. YAML retains scalar text after YAML decoding. Nulls, empty collections, duplicate keys, hidden paths, tags, anchors and aliases are rejected. Limits are 1 MiB of UTF-8, 32 levels and 1,024 variables.
+Use ordinary variable components (ASCII letters, digits and underscores, starting with a letter or underscore). Names such as `_0` are reserved for zero-based array indexes. Strings preserve decoded Unicode and line breaks. JSON number text is preserved exactly, including large integers and decimal or exponent notation, without conversion to floating point. TOML integers are converted exactly to decimal within the supported signed 64-bit range; finite TOML floats retain their source spelling. Quote out-of-range TOML numbers and dates. Booleans use lowercase text. YAML retains scalar text after YAML decoding. Nulls, empty collections, duplicate keys, hidden paths, tags, anchors and aliases are rejected. Limits are 1 MiB of UTF-8, 32 levels and 1,024 variables.
 
-In `variables edit`, press **I** in the list, then paste a single block in a terminal with bracketed paste. Check the suggested format or choose **J**, **T** or **Y**. Use **P** to change the prefix. Review the paths and conflicts before staging. **Ctrl+S** in the list saves all staged edits. Quit and discard to cancel. Pasting into a single value still inserts literal text.
+In `variables edit`, press **I** in the list, then paste a single block in a terminal with bracketed paste. For an unencrypted Lockbox, explicitly acknowledge the warning before paste. Check the suggested format or choose **J**, **T** or **Y**. Use **P** to change the prefix. Review the paths and conflicts before staging. **Ctrl+S** in the list saves all staged edits. Quit and discard to cancel. Pasting into a single value still inserts literal text.
 
 The editor masks the input. Clipboard managers, terminal recording and the originating application can retain it. reVault does not read or clear the clipboard automatically. Parsers can allocate temporary text outside protected memory.
 

@@ -1527,6 +1527,102 @@ fn configuration_import_is_atomic_and_secret_by_default() {
 }
 
 #[test]
+fn configuration_import_exact_numbers_and_unencrypted_acknowledgement() {
+    let f = Fixture::new();
+    f.ok(false, &["vault", "create"]);
+    f.ok(
+        false,
+        &[
+            "plain.lbox",
+            "create",
+            "--encryption",
+            "none",
+            "--signing",
+            "none",
+        ],
+    );
+    let root = f.root.path();
+    let archive = root.join("plain.lbox");
+    let before = std::fs::read(&archive).unwrap();
+    let marker = "DisposableImportMarker";
+    std::fs::write(root.join("precise.json"), format!(r#"{{"sample":"{marker}","big":18446744073709551616,"precise":12345678901234567890.123456789,"exponent":1.23456789e+500,"quoted":"18446744073709551616"}}"#)).unwrap();
+    let dry_run = f.run(
+        false,
+        &[
+            "plain.lbox",
+            "variables",
+            "import",
+            "precise.json",
+            "--dry-run",
+        ],
+    );
+    assert!(dry_run.status.success());
+    assert!(String::from_utf8_lossy(&dry_run.stderr).contains("unencrypted"));
+    assert!(!String::from_utf8_lossy(&dry_run.stdout).contains(marker));
+    assert_eq!(std::fs::read(&archive).unwrap(), before);
+    let refused = f.run(
+        false,
+        &["plain.lbox", "variables", "import", "precise.json"],
+    );
+    assert!(!refused.status.success());
+    let err = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        err.contains("unencrypted") && err.contains("--allow-unencrypted") && !err.contains(marker)
+    );
+    assert_eq!(std::fs::read(&archive).unwrap(), before);
+    let accepted = f.run(
+        false,
+        &[
+            "plain.lbox",
+            "variables",
+            "import",
+            "precise.json",
+            "--allow-unencrypted",
+        ],
+    );
+    assert!(accepted.status.success());
+    assert!(String::from_utf8_lossy(&accepted.stderr).contains("Anyone with the file can read"));
+    assert!(!String::from_utf8_lossy(&accepted.stdout).contains(marker));
+    for (name, expected) in [
+        ("big", "18446744073709551616\n"),
+        ("precise", "12345678901234567890.123456789\n"),
+        ("exponent", "1.23456789e+500\n"),
+        ("quoted", "18446744073709551616\n"),
+    ] {
+        assert_eq!(
+            f.ok(false, &["plain.lbox", "var", "get", "--secret", name]),
+            expected.as_bytes()
+        );
+    }
+    assert_eq!(
+        f.ok(false, &["plain.lbox", "var", "get", "--secret", "sample"]),
+        format!("{marker}\n").as_bytes()
+    );
+    // Even explicit consent for plaintext cannot permit a partial/rounded write.
+    let before_invalid = std::fs::read(&archive).unwrap();
+    std::fs::write(
+        root.join("invalid.toml"),
+        "extra = 1\nbig = 18446744073709551616\n",
+    )
+    .unwrap();
+    let invalid = f.run(
+        false,
+        &[
+            "plain.lbox",
+            "var",
+            "import",
+            "invalid.toml",
+            "--allow-unencrypted",
+            "--overwrite",
+        ],
+    );
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("Quote unsupported numeric values"));
+    assert_eq!(std::fs::read(&archive).unwrap(), before_invalid);
+    f.ok(false, &["session", "stop"]);
+}
+
+#[test]
 fn restored_vault_does_not_unlock_independent_profiles() {
     exercise_restored(None);
 }
