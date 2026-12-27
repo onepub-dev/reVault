@@ -399,7 +399,7 @@ jobs:
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config dbus gnome-keyring
 
       # The Linux E2E driver prepares exporters before starting its parallel
       # shards. Windows runs the migration tests directly, so prime their
@@ -416,6 +416,11 @@ jobs:
 
       - name: Run realistic CLI E2E contract
         run: ${{ matrix.command }}
+
+      - name: Qualify protected Profile Auto Open with a private Secret Service
+        if: runner.os == 'Linux'
+        # Test starts a disposable bus and keyring, not the runner's login store.
+        run: cargo test --locked -p revault_cli --test password_profiles isolated_secret_service_auto_open -- --ignored --exact
 
       - uses: dart-lang/setup-dart@v1
         if: runner.os == 'Linux'
@@ -491,6 +496,9 @@ jobs:
         run: cargo test --locked -p revault_vault_api --test desktop_pin -- --ignored
       - name: Check unattended Profile PIN setup
         run: cargo test --locked -p revault_cli --test password_profiles profile_pin_rejects_unattended_setup_without_changing_access -- --exact --nocapture
+      - name: Qualify copied and restored Profile isolation
+        # Synthetic passphrases and disabled platform store: no physical-key claim.
+        run: cargo test --locked -p revault_cli --test password_profiles restored_vault_does_not_unlock_independent_profiles -- --exact
       - name: Test Windows console input conversion
         if: runner.os == 'Windows'
         run: cargo test --locked -p revault_cli --bin lockbox variable_editor::terminal::tests
