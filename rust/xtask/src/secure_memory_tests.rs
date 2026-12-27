@@ -92,9 +92,11 @@ fn test_names(listing: &str) -> TaskResult<BTreeSet<String>> {
 }
 
 fn execute_test(mut child: Command, name: &str) -> TaskResult<Output> {
-    // Keep libtest's default output capture: the named pass line must be
-    // distinct from anything a test itself writes to stdout.
+    // Keep libtest's default output capture even when CI sets
+    // RUST_TEST_NOCAPTURE=1: named results must remain distinct from a test
+    // writing to stdout or stderr. Do not change the parent environment.
     child
+        .env_remove("RUST_TEST_NOCAPTURE")
         .args([
             name,
             "--exact",
@@ -131,23 +133,32 @@ fn require_pass(result: &Output, name: &str) -> TaskResult {
 #[cfg(target_os = "linux")]
 fn require_lock_refusal(result: &Output, name: &str) -> TaskResult {
     let stdout = String::from_utf8_lossy(&result.stdout);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    if is_lock_refusal(result.status.code(), &stdout, &stderr, name) {
+        Ok(())
+    } else {
+        Err(format!(
+            "zero-lock-quota child did not demonstrate strict allocation refusal ({}):\n{stdout}\n{stderr}",
+            result.status,
+        ))
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn is_lock_refusal(code: Option<i32>, stdout: &str, stderr: &str, name: &str) -> bool {
     let expected = format!("test {name} ... FAILED");
-    if !result.status.success()
+    // libtest puts the named result and summary on stdout. The exact panic
+    // diagnostic may be on stdout (captured) or stderr (nocapture).
+    let refusal = "called `Result::unwrap()` on an `Err` value: WeakAllocationDisabled";
+    code == Some(101)
         && stdout.lines().any(|line| line == "running 1 test")
         && stdout.lines().filter(|line| *line == expected).count() == 1
         && stdout
             .lines()
             .any(|line| line.starts_with("test result: FAILED. 0 passed; 1 failed; 0 ignored;"))
-        && stdout.contains("Err` value: WeakAllocationDisabled")
-    {
-        Ok(())
-    } else {
-        Err(format!(
-            "zero-lock-quota child did not demonstrate strict allocation refusal ({}):\n{stdout}\n{}",
-            result.status,
-            String::from_utf8_lossy(&result.stderr)
-        ))
-    }
+        && [stdout, stderr]
+            .iter()
+            .any(|stream| stream.lines().any(|line| line == refusal))
 }
 
 #[cfg(test)]
@@ -176,5 +187,43 @@ mod tests {
         );
         assert!(test_executables(messages, "missing").is_err());
         assert!(test_executables("not JSON", "local").is_err());
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn strict_refusal_requires_named_failure_and_exact_panic_in_either_stream() {
+        const NAME: &str = "tests::secure_string_round_trips_utf8";
+        const SUMMARY: &str = "running 1 test\ntest tests::secure_string_round_trips_utf8 ... FAILED\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 22 filtered out";
+        const PANIC: &str = "called `Result::unwrap()` on an `Err` value: WeakAllocationDisabled";
+        let captured = format!("{SUMMARY}\n{PANIC}");
+        assert!(is_lock_refusal(Some(101), &captured, "", NAME));
+        assert!(is_lock_refusal(Some(101), SUMMARY, PANIC, NAME));
+        assert!(!is_lock_refusal(
+            Some(101),
+            SUMMARY,
+            "unrelated panic",
+            NAME
+        ));
+        assert!(!is_lock_refusal(
+            Some(101),
+            SUMMARY,
+            &format!("{PANIC}Extra"),
+            NAME
+        ));
+        assert!(!is_lock_refusal(Some(0), SUMMARY, PANIC, NAME));
+        assert!(!is_lock_refusal(None, SUMMARY, PANIC, NAME));
+        assert!(!is_lock_refusal(Some(1), SUMMARY, PANIC, NAME));
+        assert!(!is_lock_refusal(Some(101), SUMMARY, PANIC, "wrong::test"));
+        assert!(!is_lock_refusal(
+            Some(101),
+            &SUMMARY.replace("running 1 test", "running 0 tests"),
+            PANIC,
+            NAME
+        ));
+        assert!(!is_lock_refusal(
+            Some(101),
+            &SUMMARY.replace("0 ignored", "1 ignored"),
+            PANIC,
+            NAME
+        ));
     }
 }
