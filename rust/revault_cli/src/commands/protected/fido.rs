@@ -111,13 +111,10 @@ pub(super) fn enrol_passkey(
     // CLI terminal; this binds the visible browser to the initiating user.
     require_enrolment_terminal()?;
     let browser = browser_choice::prompt()?;
-    let (key, output, confirmation) = authenticator::browser::enrol_with_browser(
-        browser, salt, &exclude, name, label,
-    )
-    .inspect_err(|_| {
-        eprintln!(
-            "To try a different PRF-capable browser or open the URL manually, repeat enrolment."
-        )
+    let registration =
+        authenticator::browser::enrol_with_browser(browser, salt, &exclude, name, label);
+    let (key, output, confirmation) = registration.inspect_err(|_| {
+        eprintln!("Repeat enrolment with a PRF-capable browser or open the URL manually.");
     })?;
     confirm_browser_enrolment(&confirmation)?;
     if let Err(err) = browser_choice::save(&key.id, browser) {
