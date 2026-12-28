@@ -11,6 +11,18 @@ use std::{
     sync::OnceLock,
 };
 use tempfile::{tempdir, TempDir};
+
+// Model a candidate on the current public line, even when the migration
+// source is a published CLI from an older line.
+fn candidate_version() -> &'static str {
+    static DECLARATION: OnceLock<Value> = OnceLock::new();
+    DECLARATION.get_or_init(|| {
+        serde_json::from_str(include_str!("../../release-compatibility.json")).unwrap()
+    })["public_line"]
+        .as_str()
+        .unwrap()
+}
+
 fn mock() -> &'static Path {
     static MOCK: OnceLock<(TempDir, PathBuf)> = OnceLock::new();
     &MOCK
@@ -94,8 +106,8 @@ impl Fixture {
             source_sha: &sha,
             source_ref: "release-candidates/test",
             scope: "all",
-            cli_version: "0.7.0",
-            bindings_version: "0.7.0",
+            cli_version: candidate_version(),
+            bindings_version: candidate_version(),
             artifacts,
         };
         let raw = serde_json::to_vec_pretty(&candidate).unwrap();
@@ -186,7 +198,7 @@ impl Fixture {
         write(
             root,
             "tag-refs.json",
-            json!([{"ref":"refs/tags/revault-dart-v0.7.0","object":{"type":"commit","sha":sha}}]),
+            json!([{"ref":format!("refs/tags/revault-dart-v{}", candidate_version()),"object":{"type":"commit","sha":sha}}]),
         );
         write(
             root,
@@ -404,9 +416,9 @@ fn coordinator_preserves_independent_cli_and_binding_release_entry_points() {
             "--scope",
             "all",
             "--cli-version",
-            "0.7.0",
+            candidate_version(),
             "--bindings-version",
-            "0.7.0",
+            candidate_version(),
         ]));
         assert!(f
             .calls()
@@ -443,7 +455,7 @@ fn both_crate_targets_dispatch_one_publisher_with_frozen_inputs() {
             body,
             json!({"ref":"release-candidates/test","inputs":{
                 "target":target,"candidate":"42","candidate_scope":"all",
-                "cli_version":"0.7.0","bindings_version":"0.7.0","publish":true
+                "cli_version":candidate_version(),"bindings_version":candidate_version(),"publish":true
             }})
         );
         assert!(f
@@ -540,7 +552,10 @@ fn publication_refuses_pre_identity_gate_candidate_even_when_artifacts_match() {
 
 #[test]
 fn central_publisher_verifies_versions_without_dispatching_or_publishing() {
-    for version in ["0.7.0", "0.7.99"] {
+    let mut other = semver::Version::parse(candidate_version()).unwrap();
+    other.patch += 1;
+    let other = other.to_string();
+    for version in [candidate_version(), other.as_str()] {
         let f = Fixture::new();
         let result = f.run(&[
             "candidate",
@@ -552,11 +567,11 @@ fn central_publisher_verifies_versions_without_dispatching_or_publishing() {
             "--cli-version",
             version,
             "--bindings-version",
-            "0.7.0",
+            candidate_version(),
         ]);
         assert_eq!(
             result.status.success(),
-            version == "0.7.0",
+            version == candidate_version(),
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
@@ -792,9 +807,9 @@ fn missing_or_tampered_hardware_receipt_prevents_every_publication_entry_point()
                 "--scope",
                 "all",
                 "--cli-version",
-                "0.7.0",
+                candidate_version(),
                 "--bindings-version",
-                "0.7.0",
+                candidate_version(),
             ],
             vec!["candidate", "promote-crates-cli", "--candidate", "42"],
             vec!["candidate", "verify-hardware", "--candidate", "42"],
@@ -806,9 +821,9 @@ fn missing_or_tampered_hardware_receipt_prevents_every_publication_entry_point()
                 "--scope",
                 "all",
                 "--cli-version",
-                "0.7.0",
+                candidate_version(),
                 "--bindings-version",
-                "0.7.0",
+                candidate_version(),
             ],
         ] {
             let result = f.run(&args);
