@@ -1,7 +1,25 @@
-Release cli
-CLI: 0.7.4
-Bindings: 
+Release all
+CLI: 0.8.0
+Bindings: 0.8.0
 
+- Exercise named Vault selection and FIDO2 provider changes in the CLI E2E contract
+- Exercise named Vault listing through both supported command spellings
+- Keep browser enrolment formatting stable across rustfmt passes
+- Choose browsers per credential and route FIDO2 security keys and platform passkeys across CLI and bindings (#407, #408)
+- Reopen unchanged format-6 Lockbox after migrating the previous Vault
+- Derive release candidate fixtures from the declared compatibility line
+- Merge passkey CI diagnostics and 0.8.0 pre-release metadata
+- Align pre-release metadata and diagnose isolated browser startup
+- Use fido2 for Vault and Profile commands and require explicit FIDO2 protection
+- Select named Vaults per terminal, isolate sessions and support mixed credential removal
+- Merge browser FIDO2 passkeys with Vault 4 device management
+- Integrate the 0.7.4 release changes and hardware qualification checks
+- Manage hardware keys across Profiles and upgrade Vault structure 3 through doctor migrate
+- Assert hidden Vault commands independently of option help
+- Handle disposable Chromium profile shutdown cleanup races
+- Use randomized browser test salts and typed CDP inputs
+- Fix #405: Add authenticated local browser PRF passkey enrolments
+- [release candidate] Prepare cli release: CLI 0.7.4, bindings
 - Make strict memory refusal verification independent of libtest capture
 - Keep published secure-memory source immutable and isolate native tests externally
 - Merge pull request #397 from onepub-dev/issue-383-profile-access-audit
