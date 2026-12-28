@@ -70,6 +70,7 @@ pub(crate) fn command(verbose: bool) -> Command {
             "Run \"lockbox [LOCKBOX] <command> --help\" for more information about a command.",
         )
         .next_help_heading("Global options")
+        .arg(super::vault_selection::argument())
         .arg(
             Arg::new("command-lockbox")
                 .value_name("LOCKBOX")
@@ -425,6 +426,7 @@ Usage: lockbox [LOCKBOX] <command> [arguments]
 
 Global options:
     --verbose        Show detailed command forms and advanced options.
+    --vault NAME     Select a Vault by name or directory for one command.
     --profile NAME  Select a key-pair Profile for one command.
     --authorise-with LABEL  Require this enrolled device or browser passkey to unlock the Profile. Required when eligible providers are mixed.
 -h, --help           Print this usage information.
@@ -1611,8 +1613,8 @@ fn session_command(verbose: bool) -> Command {
             .subcommand_required(true)
             .subcommand(Command::new("status").about("Show configured settings, environment overrides, and agent state."))
             .subcommand(Command::new("prevent-sleep")
-                .about("Request sleep inhibition during secret operations.")
-                .arg(Arg::new("value").required(true).value_parser(["on", "off"]))
+                .about("Prevent sleep during secret operations. Auto (Linux default) tolerates a request for interactive authorization. On requires inhibition.")
+                .arg(Arg::new("value").required(true).value_parser(["auto", "on", "off"]))
                 .arg(Arg::new("yes").long("yes").action(ArgAction::SetTrue)
                     .help("Confirm disabling only sleep inhibition without a prompt.")))
             .subcommand(Command::new("terminate-on-suspend")
@@ -1622,11 +1624,16 @@ fn session_command(verbose: bool) -> Command {
                     .help("Confirm disabling only termination-on-suspend without a prompt."))))
         .subcommand(
             Command::new("default")
-                .about("Set or clear the default lockbox.")
+                .about("Set this terminal's Vault or the selected Vault's default Lockbox.")
+                .arg(Arg::new("default-vault").long("vault").value_name("NAME|PATH")
+                    .conflicts_with_all(["clear", "clear-vault", "lockbox"])
+                    .help("Switch Vaults and close this terminal's previous Vault session."))
+                .arg(Arg::new("clear-vault").long("clear-vault").action(ArgAction::SetTrue)
+                    .conflicts_with_all(["clear", "lockbox"]).help("Return to the original default Vault."))
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lockbox session default secrets.lbox\n  lockbox session default --clear",
-                    "Context:\n  Default sets the Lockbox path used by commands that can safely omit a Lockbox argument. Clearing the default only removes that path; it does not clear cached Lockbox keys or change Auto Open credentials.",
+                    "Examples:\n  lbx session default --vault work\n  lbx session default @config\n  lbx --vault personal @config open\n  lbx session default --clear\n  lbx session default --clear-vault",
+                    "Context:\n  Each terminal remembers one default Lockbox per Vault. Switching Vaults closes the previous Vault's cached keys in this terminal. Switching back restores the path. Use --clear to forget a Lockbox path or --clear-vault to return to the original Vault. A leading --vault overrides the selection for just one command.",
                 ))
                 .arg(
                     Arg::new("clear")
@@ -1635,7 +1642,7 @@ fn session_command(verbose: bool) -> Command {
                         .conflicts_with("lockbox")
                         .help("Clear the default lockbox."),
                 )
-                .arg(optional("lockbox", "Lockbox filename, bare alias or a@alias.").required_unless_present("clear")),
+                .arg(optional("lockbox", "Lockbox filename, bare alias or a@alias.").required_unless_present_any(["clear", "default-vault", "clear-vault"])),
         )
         .subcommand(
             Command::new("close-all")
@@ -1790,11 +1797,14 @@ fn access_command(verbose: bool) -> Command {
 fn vault_command(verbose: bool) -> Command {
     base_command("vault", "Manage profiles, contacts, and reusable forms.")
         .alias("vaults")
+        .after_help("Examples:\n  lbx vault ls\n  lbx vault create work\n  lbx session default --vault work\n  lbx --vault personal vault profiles ls\n  sudo lbx vault create handyman --machine --system\n  sudo lbx --vault system:handyman vault profiles ls\n\nUse user:NAME or system:NAME for identical names. Existing unnamed Vaults are available as user:default and system:default.")
+        .subcommand(Command::new("list").visible_alias("ls").about("List Vaults and file access without unlocking them. * marks this terminal's default."))
         .subcommand_required(true)
         .arg_required_else_help(true)
         .subcommand(
             Command::new("create")
                 .about("Create the local Vault and its default Profile.")
+                .arg(Arg::new("vault-name").value_name("NAME").help("Create a named Vault without changing the terminal default."))
                 .arg(Arg::new("system").long("system").requires("machine").action(ArgAction::SetTrue)
                     .help("Provision a Linux host + TPM2 service Vault as root in /etc/revault/vault (override with LOCKBOX_VAULT_DIR)."))
                 .arg(Arg::new("machine").long("machine").action(ArgAction::SetTrue)
@@ -2179,6 +2189,8 @@ fn vault_profile_command(verbose: bool) -> Command {
             Command::new("list")
                 .override_usage("lbx vault profiles list [OPTIONS]")
                 .about("List local profiles.")
+                .arg(Arg::new("system").long("system").action(ArgAction::SetTrue)
+                    .help("List Profiles in the Linux system machine Vault at /etc/revault/vault."))
                 .visible_alias("ls")
                 .after_help(verbose_help(
                     verbose,

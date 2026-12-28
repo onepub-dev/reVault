@@ -122,6 +122,45 @@ pub use vault_directory::{
     CURRENT_VAULT_STRUCTURE_VERSION,
 };
 
+// The CLI selects both paths once, before starting any worker threads. Library
+// callers that don't opt in retain the existing platform defaults.
+static SELECTION: std::sync::OnceLock<(std::path::PathBuf, std::path::PathBuf)> =
+    std::sync::OnceLock::new();
+
+/// Select a Vault and its isolated Session Agent directory for this process.
+/// Must be called once, before opening Vaults or connecting to an agent.
+pub fn select_vault_session(
+    vault: std::path::PathBuf,
+    agent: std::path::PathBuf,
+) -> std::io::Result<()> {
+    SELECTION
+        .set((vault, agent))
+        .map_err(|_| std::io::Error::other("Vault session already selected"))
+}
+
+#[cfg(any(unix, windows))]
+fn agent_command(exe: std::path::PathBuf) -> std::process::Command {
+    let mut command = std::process::Command::new(exe);
+    if let Some((vault, agent)) = SELECTION.get() {
+        command
+            .env("LOCKBOX_VAULT_DIR", vault)
+            .env("LOCKBOX_SESSION_AGENT_DIR", agent);
+    }
+    command
+}
+
+/// Validate ownership and restrict access before writing terminal defaults.
+pub fn prepare_session_directory() -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        unix::prepare_socket_dir()
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(session_agent_dir())
+    }
+}
+
 /// Returns the platform-specific directory used for Session Agent state.
 ///
 /// `LOCKBOX_SESSION_AGENT_DIR` overrides the platform default.

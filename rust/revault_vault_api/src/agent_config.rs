@@ -4,15 +4,45 @@ use std::io;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PreventSleep {
+    Auto,
+    On,
+    Off,
+}
+
+impl PreventSleep {
+    fn parse(value: &str) -> io::Result<Option<Self>> {
+        if value.trim().eq_ignore_ascii_case("auto") {
+            return Ok(Some(Self::Auto));
+        }
+        Ok(parse_bool(value)?.map(|v| if v { Self::On } else { Self::Off }))
+    }
+}
+
+impl std::fmt::Display for PreventSleep {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Auto => "auto",
+            Self::On => "true",
+            Self::Off => "false",
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct AgentConfig {
-    pub(crate) prevent_sleep: bool,
+    pub(crate) prevent_sleep: PreventSleep,
     pub(crate) terminate_on_suspend: bool,
 }
 
 impl Default for AgentConfig {
     fn default() -> Self {
         Self {
-            prevent_sleep: true,
+            prevent_sleep: if cfg!(target_os = "linux") {
+                PreventSleep::Auto
+            } else {
+                PreventSleep::On
+            },
             terminate_on_suspend: true,
         }
     }
@@ -35,12 +65,14 @@ impl AgentConfig {
             let Some((key, value)) = parse_assignment(raw_line) else {
                 continue;
             };
-            let Some(value) = parse_bool(value)? else {
-                continue;
-            };
             match key {
-                "agent.prevent_sleep" | "agent.suspend_inhibit" => self.prevent_sleep = value,
-                "agent.terminate_on_suspend" => self.terminate_on_suspend = value,
+                "agent.prevent_sleep" | "agent.suspend_inhibit" => {
+                    self.prevent_sleep = PreventSleep::parse(value)?.unwrap_or(self.prevent_sleep);
+                }
+                "agent.terminate_on_suspend" => {
+                    self.terminate_on_suspend =
+                        parse_bool(value)?.unwrap_or(self.terminate_on_suspend);
+                }
                 _ => {}
             }
         }
@@ -49,7 +81,7 @@ impl AgentConfig {
 
     fn apply_env(&mut self) {
         if let Ok(value) = env::var("LOCKBOX_AGENT_PREVENT_SLEEP") {
-            if let Ok(Some(value)) = parse_bool(&value) {
+            if let Ok(Some(value)) = PreventSleep::parse(&value) {
                 self.prevent_sleep = value;
             }
         }
@@ -144,7 +176,11 @@ mod tests {
                 "#,
             )
             .unwrap();
-        assert!(!config.prevent_sleep);
+        assert_eq!(config.prevent_sleep, PreventSleep::Off);
+        config.apply_text("agent.suspend_inhibit = true").unwrap();
+        assert_eq!(config.prevent_sleep, PreventSleep::On);
+        config.apply_text("agent.prevent_sleep = \"auto\"").unwrap();
+        assert_eq!(config.prevent_sleep, PreventSleep::Auto);
         assert!(config.terminate_on_suspend);
     }
 }

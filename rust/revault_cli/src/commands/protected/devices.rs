@@ -193,7 +193,13 @@ pub(crate) fn run(args: &ArgMatches) -> CliResult<()> {
         }
         "remove" => {
             dir.identity(name)?;
-            remove(&vault, &rows, name, sub.get_flag("confirm"))?;
+            remove(
+                &vault,
+                &rows,
+                name,
+                sub.get_flag("confirm"),
+                key_selector(sub),
+            )?;
         }
         _ => return Err(cli_error("Unknown device command")),
     }
@@ -201,7 +207,13 @@ pub(crate) fn run(args: &ArgMatches) -> CliResult<()> {
     Ok(())
 }
 
-fn remove(vault: &VaultDirectory, rows: &[Coverage], name: &str, confirm: bool) -> CliResult<()> {
+fn remove(
+    vault: &VaultDirectory,
+    rows: &[Coverage],
+    name: &str,
+    confirm: bool,
+    authoriser: Option<&str>,
+) -> CliResult<()> {
     let mut affected = Vec::new();
     let mut blocked = false;
     for row in rows {
@@ -239,7 +251,7 @@ fn remove(vault: &VaultDirectory, rows: &[Coverage], name: &str, confirm: bool) 
         let proof = fido::unlock(
             profile,
             &info,
-            None,
+            authoriser.map(|s| resolve(vault, &info, s)).transpose()?,
             Some(label),
             &format!("Remove lost device {name} ({label})"),
             false,

@@ -2759,6 +2759,9 @@ fn unix_ms(time: SystemTime) -> u64 {
 /// `LOCKBOX_VAULT_DIR` overrides the platform default. Without an override,
 /// the path follows the operating system's application-data conventions.
 pub fn default_vault_dir() -> Result<PathBuf> {
+    if let Some((vault, _)) = crate::SELECTION.get() {
+        return Ok(vault.clone());
+    }
     if let Ok(path) = env::var("LOCKBOX_VAULT_DIR") {
         return Ok(PathBuf::from(path));
     }

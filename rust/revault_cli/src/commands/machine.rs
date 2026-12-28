@@ -7,40 +7,6 @@ use std::{fs, io::Write, path::PathBuf};
 #[cfg(target_os = "linux")]
 const SYSTEM_VAULT_DIR: &str = "/etc/revault/vault";
 
-pub(super) fn select_system_vault(vault: &clap::ArgMatches) -> CliResult<()> {
-    let mut leaf = vault;
-    while let Some((_, sub)) = leaf.subcommand() {
-        leaf = sub;
-    }
-    if leaf.try_get_one::<bool>("system").ok().flatten() != Some(&true) {
-        return Ok(());
-    }
-    if !cfg!(target_os = "linux") {
-        return Err(cli_error("system machine Vaults require Linux"));
-    }
-    if let Some(path) = std::env::var_os("LOCKBOX_VAULT_DIR") {
-        if path.is_empty() || path.to_str().is_none() {
-            return Err(cli_error("LOCKBOX_VAULT_DIR must be a nonempty UTF-8 path"));
-        }
-        return Ok(());
-    }
-    // Restart this same binary before opening any Vault or starting the session
-    // agent. All Vault APIs and helpers then see one directory, without mutating
-    // the running process environment or resolving the executable through PATH.
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::process::CommandExt;
-        Err(std::process::Command::new("/proc/self/exe")
-            .arg0(std::env::args_os().next().unwrap_or_default())
-            .args(std::env::args_os().skip(1))
-            .env("LOCKBOX_VAULT_DIR", SYSTEM_VAULT_DIR)
-            .exec()
-            .into())
-    }
-    #[cfg(not(target_os = "linux"))]
-    unreachable!()
-}
-
 fn envelope() -> CliResult<PathBuf> {
     Ok(default_vault_path()?.with_extension("machine"))
 }
@@ -95,13 +61,17 @@ pub(super) fn create(system: bool) -> CliResult<VaultDirectory> {
         builder.mode(0o700);
     }
     #[cfg(target_os = "linux")]
-    if system && dir == std::path::Path::new(SYSTEM_VAULT_DIR) {
-        // The public export lives beside the private Vault. Leave existing permissions intact.
+    if system
+        && (dir == std::path::Path::new(SYSTEM_VAULT_DIR)
+            || dir.parent() == Some(std::path::Path::new("/etc/revault/vaults")))
+    {
+        // Allow discovery of names only. Each Vault below stays private.
+        // DirBuilder leaves permissions on existing directories intact.
         use std::os::unix::fs::DirBuilderExt;
         fs::DirBuilder::new()
             .mode(0o755)
             .recursive(true)
-            .create("/etc/revault")?;
+            .create(dir.parent().expect("system Vault has a parent"))?;
     }
     builder.recursive(true).create(dir)?;
     let mut pending = tempfile::NamedTempFile::new_in(dir)?;

@@ -145,7 +145,7 @@ fn sealed_074_reader_rejects_browser_profile_without_modify(
     let browser_response = SecretString::try_from_slice(&[2; 32])?;
     // Use the old outer format so the test exercises the nested RPP2
     // rejection instead of stopping at the Vault 4 version check.
-    let init = fixture.invoke(&["vault", "init"]);
+    let init = fixture.invoke(&["vault", "create"]);
     assert!(init.status.success(), "{init:?}");
     let _ = fixture.invoke(&["session", "stop"]);
     let vault = VaultDirectory::open_staged_v3(&vault_dir, &outer)?;

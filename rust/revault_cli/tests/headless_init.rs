@@ -99,12 +99,12 @@ fn verify_persistence(dir: &Path) {
 }
 
 #[test]
-fn noninteractive_defaults_refuse_without_creating_a_vault_or_changing_policy() {
+fn auto_still_refuses_missing_bus_without_creating_a_vault_or_changing_policy() {
     let temp = TestTempDir::new("headless-init-defaults");
     let dir = temp.path();
     let status = text(&success(run(dir, &["session", "protection", "status"])));
     assert!(
-        status.contains("prevent-sleep: configured=true, next-start=true"),
+        status.contains("prevent-sleep: configured=auto, next-start=auto"),
         "{status}"
     );
     assert!(
@@ -197,6 +197,16 @@ fn persisted_controls_are_independent_and_explicit_in_automation() {
     ));
     let status = text(&success(run(dir, &["session", "protection", "status"])));
     assert!(status.contains("terminate-on-suspend: configured=true, next-start=true"));
+    success(run(
+        dir,
+        &["session", "protection", "prevent-sleep", "auto"],
+    ));
+    let status = text(&success(run(dir, &["session", "protection", "status"])));
+    assert!(status.contains("prevent-sleep: configured=auto, next-start=auto"));
+    assert!(status.contains("terminate-on-suspend: configured=true, next-start=true"));
+    assert!(fs::read_to_string(dir.join("config.toml"))
+        .unwrap()
+        .contains("agent.prevent_sleep = \"auto\""));
 }
 
 #[test]

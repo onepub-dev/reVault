@@ -171,3 +171,18 @@ profile_signing_fingerprints	CLI-only local Vault metadata for resolving signing
 open_machine	Native service provisioning and platform credential access. The ABI has no machine credential provider contract.
 provider	Native service provisioning and platform credential access. The ABI has no machine credential provider contract.
 system_directive	Native service provisioning and platform credential access. The ABI has no machine credential provider contract.
+identity	Native Vault device administration requires local FIDO2 enrolment and approval outside the file access ABI.
+owner	Native Vault device administration requires local FIDO2 enrolment and approval outside the file access ABI.
+entries	Native Vault device administration requires local FIDO2 enrolment and approval outside the file access ABI.
+credential	Native Vault device administration requires local FIDO2 enrolment and approval outside the file access ABI.
+device_directory	Native Vault device administration requires local FIDO2 enrolment and approval outside the file access ABI.
+register_touch_credential	Native Vault device administration requires local FIDO2 enrolment and approval outside the file access ABI.
+register_device	Native Vault device administration requires local FIDO2 enrolment and approval outside the file access ABI.
+rename_device	Native Vault device administration requires local FIDO2 enrolment and approval outside the file access ABI.
+migrate_device_slot	Native Vault device administration requires local FIDO2 enrolment and approval outside the file access ABI.
+remove_device	Native Vault device administration requires local FIDO2 enrolment and approval outside the file access ABI.
+open_staged_v3	Staging and verification for the native CLI Vault 3 to 4 migration.
+finish_device_migration	Staging and verification for the native CLI Vault 3 to 4 migration.
+verify_device_migration	Staging and verification for the native CLI Vault 3 to 4 migration.
+select_vault_session	CLI terminal selection and local Session Agent directory management.
+prepare_session_directory	CLI terminal selection and local Session Agent directory management.

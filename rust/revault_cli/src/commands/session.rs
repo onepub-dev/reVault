@@ -92,7 +92,15 @@ fn list_sessions(format: super::output::OutputFormat) -> CliResult<()> {
         !super::machine::configured()? && platform_vault_pass_phrase_stored();
     if !matches!(format, super::output::OutputFormat::Table) {
         let default = default_lockbox_path_value()?;
-        let mut rows = Vec::new();
+        let mut rows = vec![vec![
+            "vault".to_owned(),
+            "selected".to_owned(),
+            String::new(),
+            revault_vault_api::default_vault_dir()?
+                .display()
+                .to_string(),
+            String::new(),
+        ]];
         rows.push(vec![
             "agent".to_string(),
             "cache suspend clearing".to_string(),
@@ -153,6 +161,20 @@ fn list_sessions(format: super::output::OutputFormat) -> CliResult<()> {
         return Ok(());
     }
 
+    println!(
+        "Selected Vault: {}",
+        revault_vault_api::default_vault_dir()?.display()
+    );
+    println!(
+        "  protection: {}",
+        if super::machine::configured()? {
+            "machine"
+        } else if revault_vault_api::default_vault_path()?.is_file() {
+            "passphrase"
+        } else {
+            "not initialized"
+        }
+    );
     println!("Session Agent:");
     println!("  enabled: {}", yes_no(agent_enabled));
     println!("  running: {}", yes_no(agent_running));
@@ -323,6 +345,7 @@ pub(crate) fn clear_default_lockbox() -> CliResult<()> {
 }
 
 fn write_default_lockbox(lockbox_path: &str) -> CliResult<()> {
+    revault_vault_api::prepare_session_directory()?;
     let path = default_lockbox_path()?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;

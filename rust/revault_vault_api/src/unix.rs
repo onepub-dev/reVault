@@ -21,7 +21,7 @@ use std::io::{self, Read, Write};
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -426,7 +426,7 @@ fn ensure_agent() -> io::Result<()> {
         stop_incompatible_agent()?;
     }
     let exe = env::current_exe()?;
-    Command::new(exe)
+    crate::agent_command(exe)
         .arg("__agent")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -977,7 +977,7 @@ fn read_secure_payload(
     Ok(())
 }
 
-fn prepare_socket_dir() -> io::Result<()> {
+pub(crate) fn prepare_socket_dir() -> io::Result<()> {
     let dir = socket_dir();
     match fs::symlink_metadata(&dir) {
         Ok(_) => {}
@@ -1083,6 +1083,9 @@ fn socket_path() -> PathBuf {
 }
 
 fn socket_dir() -> PathBuf {
+    if let Some((_, agent)) = crate::SELECTION.get() {
+        return agent.clone();
+    }
     if let Ok(dir) = env::var("LOCKBOX_SESSION_AGENT_DIR") {
         return PathBuf::from(dir);
     }

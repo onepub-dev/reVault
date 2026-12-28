@@ -27,6 +27,17 @@ Verification actually opens and locks each associated Profile. Missing
 coverage returns a nonzero exit status. An authentication failure stops
 the operation to avoid further PIN attempts.
 
+## Browser passkeys
+
+Use `--provider browser` with Profile creation or device addition. A browser
+passkey belongs to the Profile and may sync between devices. Status lists
+these labels separately. They do not count as verified physical backups.
+Migration retains the browser provider and credential without prompting
+for a physical key for that slot. When the remaining devices use different
+providers, select one explicitly, for example
+`lbx vault devices remove lost --confirm --authorise-with backup`.
+The selected credential must be available on every affected Profile.
+
 ## Upgrade an existing Vault
 
 Vault structure 4 introduces the device directory. Use the ordinary

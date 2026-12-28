@@ -90,7 +90,7 @@ fn resolve_selection(
     policy: TargetPolicy,
     noninteractive: bool,
 ) -> CliResult<(String, Option<LockboxId>)> {
-    let explicit_alias = value.strip_prefix("a@");
+    let explicit_alias = value.strip_prefix("a@").or_else(|| value.strip_prefix('@'));
     if explicit_alias.is_none() && !is_bare_name(value) {
         if policy == TargetPolicy::MustBeMissing {
             validate_target(value, None, policy)?;

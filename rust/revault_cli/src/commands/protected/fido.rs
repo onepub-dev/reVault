@@ -59,7 +59,7 @@ pub(super) fn register_identity(
     })
 }
 
-pub(super) fn enrol(
+pub(super) fn enrol_browser(
     name: &str,
     policy: FidoPolicy,
     salt: &[u8; 32],
@@ -67,17 +67,12 @@ pub(super) fn enrol(
     existing: &[FidoCredential],
     provider: &FidoProvider,
 ) -> CliResult<(FidoCredential, SecretString)> {
-    let browser = checked_browser_provider(provider)?;
-    if browser && policy != FidoPolicy::Pin {
+    if !checked_browser_provider(provider)? || policy != FidoPolicy::Pin {
         return Err(cli_error("Browser passkeys require user verification."));
     }
     #[cfg(all(test, target_os = "linux"))]
     if crate::commands::hardware_fixture::active() {
-        let id = if browser {
-            format!("browser:{label}")
-        } else {
-            label.to_string()
-        };
+        let id = format!("browser:{label}");
         let response = crate::commands::hardware_fixture::response(&id, salt)?;
         return Ok((
             FidoCredential {
@@ -88,29 +83,12 @@ pub(super) fn enrol(
         ));
     }
     let exclude = existing.iter().map(native_key).collect::<Vec<_>>();
-    if browser {
-        // A successful browser assertion is insufficient to commit a new
-        // enrolment. Confirm the public code from this browser at the private
-        // CLI terminal; this binds the visible browser to the initiating user.
-        require_enrolment_terminal()?;
-        let (key, output, confirmation) = native::browser::enrol(salt, &exclude, name, label)?;
-        confirm_browser_enrolment(&confirmation)?;
-        return Ok((
-            FidoCredential {
-                id: key.id,
-                public_key: key.public_key,
-            },
-            SecretString::try_from_slice(&*output)?,
-        ));
-    }
-    let action = if existing.is_empty() {
-        format!("Register and test key {label}")
-    } else {
-        format!("Register new device {label}")
-    };
-    let (key, output) = request(name, &action, None, policy, |v| {
-        native::enrol_excluding(v, salt, &exclude)
-    })?;
+    // A successful browser assertion is insufficient to commit a new
+    // enrolment. Confirm the public code from this browser at the private
+    // CLI terminal; this binds the visible browser to the initiating user.
+    require_enrolment_terminal()?;
+    let (key, output, confirmation) = native::browser::enrol(salt, &exclude, name, label)?;
+    confirm_browser_enrolment(&confirmation)?;
     Ok((
         FidoCredential {
             id: key.id,

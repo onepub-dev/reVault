@@ -1469,6 +1469,7 @@ fn invalid_machine_envelope_refuses_password_fallback() {
         ],
     );
     assert!(!f.root.path().join("user.pub").exists());
+    f.fail(false, &["vault", "profiles", "list", "--system"]);
     f.fail(false, &["vault", "create", "--machine", "--system"]);
     f.ok(false, &["vault", "profiles", "list"]);
     // No public command creates a corrupted binding.
@@ -1531,6 +1532,14 @@ fn system_export_uses_the_machine_vault_and_hashes_the_written_file() {
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
+    let listing = f
+        .command(true, &["vault", "profiles", "ls", "--system"])
+        .env("CREDENTIALS_DIRECTORY", root)
+        .output()
+        .unwrap();
+    assert!(listing.status.success(), "{listing:?}");
+    assert!(String::from_utf8_lossy(&listing.stderr).contains("server-vault"));
+    assert!(String::from_utf8_lossy(&listing.stdout).contains("default"));
     let bytes = std::fs::read(root.join("server.pub")).unwrap();
     let legacy = f
         .command(

@@ -76,7 +76,7 @@ pub(crate) struct LocalSecretActivity(Arc<Mutex<State>>);
 impl LocalSecretActivity {
     pub(crate) fn begin() -> io::Result<Self> {
         let state = WATCHER.get_or_init(start).as_ref().map_err(|message| io::Error::other(format!(
-            "requested suspend protection is unavailable: {message}; for an explicitly unprotected headless session set LOCKBOX_AGENT_TERMINATE_ON_SUSPEND=false and LOCKBOX_AGENT_PREVENT_SLEEP=false before starting the Session Agent"
+            "requested suspend protection is unavailable: {message}. Check the system suspend notification service. To explicitly allow secret operations to survive suspend, run `lbx session protection terminate-on-suspend off`."
         )))?;
         state
             .lock()

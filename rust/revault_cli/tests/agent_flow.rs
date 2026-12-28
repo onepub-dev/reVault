@@ -24,7 +24,7 @@ fn open_populates_cache_and_close_clears_it() {
     let agent_dir = agent_temp.path().to_path_buf();
     let vault_dir = dir.join("vault");
     fs::create_dir_all(&agent_dir).unwrap();
-    fs::create_dir_all(&vault_dir).unwrap();
+    // Let Vault creation set private directory permissions even with umask 002.
     fs::write(&source, "alpha").unwrap();
 
     run(bin, &agent_dir, &vault_dir, &["vault", "create"]);
@@ -169,7 +169,7 @@ fn open_and_open_key_complete_real_session_flows() {
     let agent_dir = agent_temp.path().to_path_buf();
     let vault_dir = dir.join("vault");
     fs::create_dir_all(&agent_dir).unwrap();
-    fs::create_dir_all(&vault_dir).unwrap();
+    // Let Vault creation set private directory permissions even with umask 002.
     fs::write(&password_file, "agent-flow-test-password\n").unwrap();
 
     let mut agent = command(bin, &agent_dir, &vault_dir, &["__agent"])

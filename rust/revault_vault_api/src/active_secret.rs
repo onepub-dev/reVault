@@ -1,6 +1,7 @@
-use crate::agent_config::AgentConfig;
+use crate::agent_config::{AgentConfig, PreventSleep};
 use crate::agent_log::log_agent_event;
 use crate::agent_protocol::SecretActivityKind;
+use crate::sleep_watcher::InteractiveAuthorizationRequired;
 use crate::sleep_watcher::SleepInhibitor;
 use std::collections::BTreeMap;
 use std::io;
@@ -57,15 +58,42 @@ impl ActiveSecretRegistry {
     }
 
     fn ensure_inhibitor(&mut self) -> io::Result<()> {
-        if self.sleep_inhibitor.is_none() && self.config.prevent_sleep {
-            match SleepInhibitor::acquire_active("reVault secret operation in progress") {
+        self.ensure_inhibitor_with(|| {
+            SleepInhibitor::acquire_active("reVault secret operation in progress")
+        })
+    }
+
+    fn ensure_inhibitor_with(
+        &mut self,
+        acquire: impl FnOnce() -> io::Result<SleepInhibitor>,
+    ) -> io::Result<()> {
+        if self.sleep_inhibitor.is_none() && self.config.prevent_sleep != PreventSleep::Off {
+            match acquire() {
                 Ok(inhibitor) => {
                     self.sleep_inhibitor = Some(inhibitor);
                     log_agent_event("active secret suspend inhibitor acquired");
                 }
-                Err(err) => return Err(io::Error::other(format!(
-                    "requested sleep inhibition unavailable: {err}; explicitly set LOCKBOX_AGENT_PREVENT_SLEEP=false for an unprotected headless session"
-                ))),
+                Err(err)
+                    if self.config.prevent_sleep == PreventSleep::Auto
+                        && err
+                            .get_ref()
+                            .is_some_and(|e| e.is::<InteractiveAuthorizationRequired>()) =>
+                {
+                    log_agent_event("Warning: sleep inhibition requires interactive authorization; continuing without inhibition in auto mode");
+                }
+                Err(err) => {
+                    let guidance = if err
+                        .get_ref()
+                        .is_some_and(|e| e.is::<InteractiveAuthorizationRequired>())
+                    {
+                        "Use `lbx session protection prevent-sleep auto` to allow this operation when interactive authorization is unavailable."
+                    } else {
+                        "Check `lbx session protection status` and the system sleep service. To explicitly allow sleep, run `lbx session protection prevent-sleep off`."
+                    };
+                    return Err(io::Error::other(format!(
+                        "requested sleep inhibition unavailable: {err}. {guidance}"
+                    )));
+                }
             }
         }
         Ok(())
@@ -160,7 +188,7 @@ mod tests {
     #[test]
     fn registration_validates_individual_pid_before_state_changes() {
         let config = AgentConfig {
-            prevent_sleep: false,
+            prevent_sleep: PreventSleep::Off,
             terminate_on_suspend: false,
         };
         let mut registry = ActiveSecretRegistry::new(config);
@@ -181,7 +209,7 @@ mod tests {
     #[test]
     fn registry_registers_and_unregisters_without_inhibitor() {
         let config = AgentConfig {
-            prevent_sleep: false,
+            prevent_sleep: PreventSleep::Off,
             terminate_on_suspend: false,
         };
         let mut registry = ActiveSecretRegistry::new(config);
@@ -194,7 +222,7 @@ mod tests {
     #[test]
     fn suspend_clears_registry_when_termination_disabled() {
         let config = AgentConfig {
-            prevent_sleep: false,
+            prevent_sleep: PreventSleep::Off,
             terminate_on_suspend: false,
         };
         let mut registry = ActiveSecretRegistry::new(config);
@@ -203,6 +231,31 @@ mod tests {
             .unwrap();
         registry.suspend_requested();
         assert!(!registry.is_empty());
+    }
+
+    #[test]
+    fn auto_retries_only_interactive_authorization_and_respects_explicit_policy() {
+        let mut registry = ActiveSecretRegistry::new(AgentConfig {
+            prevent_sleep: PreventSleep::Auto,
+            terminate_on_suspend: true,
+        });
+        let denied = || {
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                InteractiveAuthorizationRequired,
+            ))
+        };
+        registry.ensure_inhibitor_with(denied).unwrap();
+        assert!(registry.terminate_on_suspend());
+        assert!(registry
+            .ensure_inhibitor_with(|| Err(io::ErrorKind::PermissionDenied.into()))
+            .is_err());
+        registry.config.prevent_sleep = PreventSleep::On;
+        assert!(registry.ensure_inhibitor_with(denied).is_err());
+        registry.config.prevent_sleep = PreventSleep::Off;
+        registry
+            .ensure_inhibitor_with(|| panic!("unexpected inhibitor request"))
+            .unwrap();
     }
 
     #[test]

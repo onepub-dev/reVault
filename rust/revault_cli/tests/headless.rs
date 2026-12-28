@@ -167,8 +167,12 @@ fn explicit_credentials_work_without_desktop_or_bus_and_missing_credentials_fail
 #[test]
 fn requested_suspend_protection_is_not_silently_disabled_without_bus() {
     for (terminate, inhibit, expected) in [
-        (true, false, "LOCKBOX_AGENT_TERMINATE_ON_SUSPEND=false"),
-        (false, true, "LOCKBOX_AGENT_PREVENT_SLEEP=false"),
+        (
+            true,
+            false,
+            "lbx session protection terminate-on-suspend off",
+        ),
+        (false, true, "lbx session protection prevent-sleep off"),
     ] {
         let temp = TestTempDir::new("headless-protection");
         let dir = temp.path();

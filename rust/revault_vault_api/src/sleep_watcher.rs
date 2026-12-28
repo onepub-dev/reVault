@@ -54,6 +54,17 @@ pub fn agent_sleep_support() -> AgentSleepSupport {
     platform::agent_sleep_support()
 }
 
+#[derive(Debug)]
+pub(crate) struct InteractiveAuthorizationRequired;
+
+impl std::fmt::Display for InteractiveAuthorizationRequired {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("sleep inhibition requires interactive authorization")
+    }
+}
+
+impl std::error::Error for InteractiveAuthorizationRequired {}
+
 impl SleepInhibitor {
     pub(crate) fn acquire_active(reason: &str) -> io::Result<Self> {
         platform::SleepInhibitor::acquire_active(reason).map(|inner| Self { _inner: inner })
@@ -162,7 +173,27 @@ mod platform {
             let connection = system_connection().map_err(io_error)?;
             acquire_logind_inhibitor(&connection, reason, "block")
                 .map(|fd| Self { _fd: fd })
-                .map_err(io_error)
+                .map_err(inhibit_error)
+        }
+    }
+
+    fn inhibit_error(error: zbus::Error) -> io::Error {
+        let interactive = match &error {
+            zbus::Error::MethodError(name, _, _) => {
+                name.as_str() == "org.freedesktop.DBus.Error.InteractiveAuthorizationRequired"
+            }
+            zbus::Error::FDO(e) => {
+                matches!(**e, zbus::fdo::Error::InteractiveAuthorizationRequired(_))
+            }
+            _ => false,
+        };
+        if interactive {
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                super::InteractiveAuthorizationRequired,
+            )
+        } else {
+            io_error(error)
         }
     }
 
@@ -248,7 +279,18 @@ mod platform {
         }
         #[zbus::interface(name = "org.freedesktop.login1.Manager")]
         impl Logind {
-            fn inhibit(&self, what: &str, who: &str, reason: &str, mode: &str) -> OwnedFd {
+            fn inhibit(
+                &self,
+                what: &str,
+                who: &str,
+                reason: &str,
+                mode: &str,
+            ) -> zbus::fdo::Result<OwnedFd> {
+                if reason == "requires authorization" {
+                    return Err(zbus::fdo::Error::InteractiveAuthorizationRequired(
+                        "denied".into(),
+                    ));
+                }
                 assert_eq!(what, "sleep");
                 assert_eq!(who, "lockbox");
                 assert!(!reason.is_empty());
@@ -258,7 +300,7 @@ mod platform {
                     .unwrap()
                     .send((mode.to_owned(), read))
                     .unwrap();
-                OwnedFd::from(std::os::fd::OwnedFd::from(write))
+                Ok(OwnedFd::from(std::os::fd::OwnedFd::from(write)))
             }
         }
 
@@ -390,6 +432,12 @@ mod platform {
             );
             let (mode, _held) = acquired.recv_timeout(Duration::from_secs(5)).unwrap();
             assert_eq!(mode, "delay");
+            let denied =
+                acquire_logind_inhibitor(&client, "requires authorization", "block").unwrap_err();
+            assert!(inhibit_error(denied)
+                .get_ref()
+                .unwrap()
+                .is::<InteractiveAuthorizationRequired>());
             let active = acquire_logind_inhibitor(&client, "test activity", "block").unwrap();
             let (mode, mut active_peer) = acquired.recv_timeout(Duration::from_secs(5)).unwrap();
             assert_eq!(mode, "block");

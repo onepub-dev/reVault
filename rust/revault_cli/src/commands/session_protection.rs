@@ -47,6 +47,13 @@ fn bool_value(value: &str) -> Option<bool> {
     }
 }
 
+fn policy_value(setting: &str, value: &str) -> Option<&'static str> {
+    if setting == "prevent-sleep" && value.eq_ignore_ascii_case("auto") {
+        return Some("auto");
+    }
+    bool_value(value).map(|on| if on { "true" } else { "false" })
+}
+
 fn key(setting: &str) -> &'static str {
     if setting == "prevent-sleep" {
         "agent.prevent_sleep"
@@ -59,7 +66,7 @@ fn selects(candidate: &str, setting: &str) -> bool {
     candidate == key(setting) || setting == "prevent-sleep" && candidate == "agent.suspend_inhibit"
 }
 
-fn edited(text: &str, setting: &str, enabled: bool) -> String {
+fn edited(text: &str, setting: &str, enabled: &str) -> String {
     let mut result = format!("{} = {enabled}\n", key(setting));
     for line in text.lines() {
         if assignment(line).is_some_and(|(name, _)| selects(name, setting)) {
@@ -97,7 +104,7 @@ fn confirm(setting: &str) -> CliResult<bool> {
     ))
 }
 
-fn save(setting: &str, enabled: bool) -> CliResult<()> {
+fn save(setting: &str, enabled: &str) -> CliResult<()> {
     let path = path()?;
     if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
         return Err(cli_error(
@@ -138,12 +145,16 @@ pub(crate) fn run(matches: &ArgMatches) -> CliResult<()> {
                 .lines()
                 .filter_map(assignment)
                 .filter(|(name, _)| selects(name, setting))
-                .filter_map(|(_, value)| bool_value(value))
+                .filter_map(|(_, value)| policy_value(setting, value))
                 .next_back()
-                .unwrap_or(true);
+                .unwrap_or(if cfg!(target_os = "linux") && setting == "prevent-sleep" {
+                    "auto"
+                } else {
+                    "true"
+                });
             let override_value = std::env::var(variable)
                 .ok()
-                .and_then(|value| bool_value(&value));
+                .and_then(|value| policy_value(setting, &value));
             println!(
                 "{setting}: configured={}, next-start={}{}",
                 configured,
@@ -164,8 +175,13 @@ pub(crate) fn run(matches: &ArgMatches) -> CliResult<()> {
         );
         return Ok(());
     }
-    let enabled = sub.get_one::<String>("value").map(String::as_str) == Some("on");
-    if !enabled {
+    let enabled = match sub.get_one::<String>("value").map(String::as_str) {
+        Some("on") => "true",
+        Some("off") => "false",
+        Some("auto") if setting == "prevent-sleep" => "\"auto\"",
+        _ => return Err(cli_error("invalid protection setting")),
+    };
+    if enabled == "false" {
         if sub.get_flag("yes") {
             eprintln!("Warning: {} Applying the change stops the Session Agent and closes cached Lockbox sessions.", warning(setting));
         } else if !confirm(setting)? {
@@ -192,7 +208,7 @@ pub(crate) fn begin(kind: SecretActivityKind, offer_setup: bool) -> CliResult<Se
                     "Initialization cancelled; configuration unchanged.",
                 ));
             }
-            save("prevent-sleep", false)?;
+            save("prevent-sleep", "false")?;
             revault_vault_api::begin_secret_activity(kind).map_err(Into::into)
         }
     }
@@ -204,14 +220,14 @@ mod tests {
     #[test]
     fn editing_one_setting_preserves_other_policy_and_unrelated_configuration() {
         let initial = "# user settings\nagent.terminate_on_suspend = true\nagent.prevent_sleep = true # desktop\nagent.suspend_inhibit: yes\npublish.server = 'https://example.test'\n";
-        let changed = edited(initial, "prevent-sleep", false);
+        let changed = edited(initial, "prevent-sleep", "false");
         assert!(changed.starts_with("agent.prevent_sleep = false\n"));
         assert!(changed.contains("agent.terminate_on_suspend = true"));
         assert!(changed.contains("publish.server = 'https://example.test'"));
         assert!(changed.contains("# desktop"));
         assert!(!changed.contains("agent.suspend_inhibit"));
-        assert_eq!(edited(&changed, "prevent-sleep", false), changed);
-        let independent = edited(&changed, "terminate-on-suspend", false);
+        assert_eq!(edited(&changed, "prevent-sleep", "false"), changed);
+        let independent = edited(&changed, "terminate-on-suspend", "false");
         assert!(independent.contains("agent.prevent_sleep = false"));
         assert!(independent.contains("agent.terminate_on_suspend = false"));
     }

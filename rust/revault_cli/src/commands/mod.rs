@@ -33,6 +33,7 @@ mod variable_editor;
 mod variable_import;
 mod variables;
 mod vault;
+mod vault_selection;
 mod visualize;
 
 use clap::ArgMatches;
@@ -76,6 +77,16 @@ pub(crate) fn run() -> CliResult<()> {
                 .map(|name| name.to_string_lossy().into_owned())
         })
         .unwrap_or_else(|| "lockbox".to_string());
+    if std_env::var_os("COMPLETE").is_some() {
+        let words = completion::completion_words();
+        let selector = words
+            .windows(2)
+            .find(|pair| pair[0] == "--vault")
+            .and_then(|pair| pair[1].to_str());
+        if vault_selection::select(selector, false, false).is_err() {
+            return Ok(());
+        }
+    }
     if binary_name == "lbxv" || binary_name == "lbxx" {
         return helpers::run(&binary_name);
     }
@@ -111,6 +122,15 @@ fn run_args(args: Vec<String>) -> CliResult<()> {
     let (command, command_matches) = matches
         .subcommand()
         .ok_or_else(|| Error::InvalidInput("missing command".to_string()))?;
+    let command_lockbox = matches.get_one::<String>("command-lockbox").cloned();
+    if command_lockbox.is_some() && !command_accepts_lockbox(command) {
+        return Err(cli_error(format!(
+            "{command} is not a lockbox-scoped command; place the command immediately after `lockbox`"
+        )));
+    }
+    if vault_selection::dispatch(&matches, command, command_matches)? {
+        return Ok(());
+    }
     if command == "vault" {
         // Discovery needs neither a Vault credential nor a session agent.
         if let Some(devices) = command_matches
@@ -125,7 +145,6 @@ fn run_args(args: Vec<String>) -> CliResult<()> {
             record_e2e_invocation(command, command_matches, result.is_ok());
             return result;
         }
-        machine::select_system_vault(command_matches)?;
     }
     let explicit = command_matches
         .try_get_one::<String>("selected-profile")
@@ -133,12 +152,6 @@ fn run_args(args: Vec<String>) -> CliResult<()> {
         .flatten()
         .cloned();
     PROFILE_INPUT.set(matches.get_flag("profile-stdin") || explicit.is_some());
-    let command_lockbox = matches.get_one::<String>("command-lockbox").cloned();
-    if command_lockbox.is_some() && !command_accepts_lockbox(command) {
-        return Err(cli_error(format!(
-            "{command} is not a lockbox-scoped command; place the command immediately after `lockbox`"
-        )));
-    }
     if command == "doctor"
         && command_matches.subcommand_name().is_none()
         && command_lockbox.is_some()
@@ -160,7 +173,7 @@ fn run_args(args: Vec<String>) -> CliResult<()> {
     COMMAND_LOCKBOX_REFERENCE.with(|reference| {
         *reference.borrow_mut() = command_lockbox
             .as_ref()
-            .is_some_and(|path| path.starts_with("a@"))
+            .is_some_and(|path| path.starts_with("a@") || path.starts_with('@'))
     });
     let policy = if command == "create" {
         aliases::TargetPolicy::MustBeMissing
@@ -250,7 +263,13 @@ fn run_args(args: Vec<String>) -> CliResult<()> {
                     _ => false,
                 }
         });
+    let removing_device = command == "vault"
+        && command_matches
+            .subcommand_matches("devices")
+            .is_some_and(|args| args.subcommand_name() == Some("remove"))
+        && !matches.get_flag("profile-stdin");
     if !managing
+        && !removing_device
         && !migrating_archive
         && !recipient_operation
         && selected.is_none()
@@ -561,7 +580,8 @@ fn top_level_candidate(args: &[String]) -> Option<(usize, &str)> {
     while let Some(arg) = args.get(index) {
         match arg.as_str() {
             "--verbose" => index += 1,
-            "--key" => index += 2,
+            "--key" | "--vault" => index += 2,
+            value if value.starts_with("--vault=") => index += 1,
             value if value.starts_with("--key=") => index += 1,
             value if value.starts_with('-') => return None,
             value => return Some((index, value)),
@@ -680,6 +700,7 @@ pub(crate) fn default_lockbox_for_command() -> CliResult<String> {
 
 pub(crate) fn looks_like_lockbox_path(value: &str) -> bool {
     value.starts_with("a@")
+        || value.starts_with('@')
         || value.ends_with(".lbox")
         || Path::new(value)
             .extension()

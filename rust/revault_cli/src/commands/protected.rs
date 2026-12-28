@@ -327,7 +327,7 @@ pub(super) fn commands() -> [Command; 5] {
             "Replace the unlock methods while preserving the Profile’s keys or generated password.",
         )
         .override_usage("lbx vault profiles <NAME> protect <METHOD> [OPTIONS]")
-        .after_help("Examples:\n  lbx vault profiles production protect device --label everyday\n  lbx vault profiles production protect device --label everyday --label backup\n  lbx vault profiles production protect device --provider browser --label laptop\n\nChoose the labels yourself. One device includes an offline recovery code. Two native devices replace that code; browser enrolment always starts with offline recovery. Changing protection replaces all existing unlock methods.")
+        .after_help("Examples:\n  lbx vault profiles production protect device --label everyday\n  lbx vault profiles production protect device --label everyday --label backup\n  lbx vault profiles production protect device --provider browser --label laptop\n\nRegister native devices first with lbx vault devices add. Choose a local label for a browser passkey. One device includes an offline recovery code. Two native devices replace that code; browser enrolment always starts with offline recovery. Changing protection replaces all existing unlock methods.")
         .arg(
             Arg::new("protection")
                 .value_name("METHOD")
@@ -354,7 +354,15 @@ pub(super) fn commands() -> [Command; 5] {
 // Retain the original action-first parser, including names that match a verb.
 // Export and restore take --name; backup takes an optional positional Profile.
 pub(super) fn target_first(args: &mut Vec<String>) {
-    let start = usize::from(args.first().is_some_and(|v| v == "--verbose"));
+    let mut start = 0;
+    while let Some(option) = args.get(start) {
+        match option.as_str() {
+            "--verbose" => start += 1,
+            "--vault" => start += 2,
+            s if s.starts_with("--vault=") => start += 1,
+            _ => break,
+        }
+    }
     if args.len() < start + 4
         || !matches!(args[start].as_str(), "vault" | "vaults")
         || !matches!(args[start + 1].as_str(), "profile" | "profiles")
@@ -501,7 +509,7 @@ fn enrollment(
         let (label, second) = enrolment_labels(args)?;
         if provider.is_browser() {
             let (key, response) =
-                fido::enrol(name, policy, factors.challenge(), label, &[], &provider)?;
+                fido::enrol_browser(name, policy, factors.challenge(), label, &[], &provider)?;
             factors.add_named_device_with_provider(label, key, response, provider)?;
         } else {
             let directory = vault.device_directory()?;
@@ -793,7 +801,7 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
                 .map(|(key, _)| key.clone())
                 .collect::<Vec<_>>();
             let (key, response) =
-                fido::enrol(name, policy, &info.salt, label, &existing, &provider)?;
+                fido::enrol_browser(name, policy, &info.salt, label, &existing, &provider)?;
             vault.add_profile_key_with_provider(name, &current, label, key, &response, provider)?;
         } else {
             swap_key(label)?;

@@ -65,6 +65,7 @@ pub(crate) fn form_selector(value: &str) -> CliResult<(&str, &str)> {
 
 pub(crate) fn command(exec: bool) -> Command {
     let command = Command::new(if exec { "lbxx" } else { "lbxv" })
+        .arg(super::vault_selection::argument())
         .version(env!("CARGO_PKG_VERSION"))
         .about(if exec { "Run a command with lockbox values as environment variables." } else { "Write a lockbox variable or form field value to standard output for use\nin shell commands and scripts, without adding a newline." })
         .override_usage(if exec { "lbxx [OPTIONS] [LOCKBOX] <VAR|FORM_FIELD>... -- <COMMAND>..." } else { "lbxv [OPTIONS] [LOCKBOX] <VAR|FORM_FIELD>" })
@@ -138,6 +139,7 @@ lbxv never asks for a password. Unencrypted lockboxes need no key."#
 pub(crate) fn is_lockbox_argument(value: &str) -> bool {
     !value.contains('=')
         && (value.starts_with("a@")
+            || value.starts_with('@')
             || ((!value.contains('@') || value.starts_with("./") || value.starts_with("../"))
                 && (super::looks_like_lockbox_path(value)
                     || value.starts_with("./")
@@ -217,6 +219,13 @@ pub(crate) fn run(binary: &str) -> CliResult<()> {
         return Ok(());
     }
     let matches = command(exec).try_get_matches()?;
+    super::vault_selection::select(
+        matches
+            .get_one::<String>("vault-selector")
+            .map(String::as_str),
+        false,
+        false,
+    )?;
     let mut selections = matches
         .get_many::<String>("selection")
         .expect("required")

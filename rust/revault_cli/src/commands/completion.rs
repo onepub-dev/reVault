@@ -366,7 +366,7 @@ fn candidates(
 
 pub(crate) fn lockbox_path_candidates(current: &OsStr) -> Vec<CompletionCandidate> {
     let aliases = vault_lockbox_candidates(current);
-    if current.to_string_lossy().starts_with("a@") {
+    if current.to_string_lossy().starts_with("a@") || current.to_string_lossy().starts_with('@') {
         return aliases;
     }
     let value = Path::new(current);
@@ -428,7 +428,7 @@ pub(crate) fn lockbox_path_candidates(current: &OsStr) -> Vec<CompletionCandidat
 pub(crate) fn lockbox_destination_candidates(current: &OsStr) -> Vec<CompletionCandidate> {
     use clap_complete::engine::{PathCompleter, ValueCompleter};
     let mut values = vault_lockbox_candidates(current);
-    if !current.to_string_lossy().starts_with("a@") {
+    if !current.to_string_lossy().starts_with("a@") && !current.to_string_lossy().starts_with('@') {
         values.extend(PathCompleter::any().complete(current));
     }
     values.sort();
@@ -490,6 +490,9 @@ fn vault_lockbox_candidates(current: &OsStr) -> Vec<CompletionCandidate> {
         current,
         aliases.iter().flat_map(|alias| {
             let mut selectors = vec![format!("a@{}", alias.name)];
+            if current.to_string_lossy().starts_with('@') {
+                selectors.push(format!("@{}", alias.name));
+            }
             if super::aliases::is_bare_name(&alias.name) {
                 selectors.push(alias.name.clone());
             }

@@ -159,7 +159,23 @@ fn vault_profile_matches(matches: &ArgMatches) -> CliResult<()> {
             super::protected::manage(command, sub)
         }
         "devices" | "keys" | "verify" | "protect" | "passphrase" => super::protected::manage(command, sub),
-        "list" | "ls" => list_profiles_with_format(output_format_from_matches(sub)?),
+        "list" | "ls" => {
+            let system = sub.get_flag("system");
+            let root = default_vault_dir()?;
+            if system {
+                revault_vault_api::machine::system_directive(&root).map_err(|err| {
+                    cli_error(format!("Cannot read the system machine Vault at {root:?}. Check the directory and service account permissions. {err}"))
+                })?;
+            }
+            let format = output_format_from_matches(sub)?;
+            if format == OutputFormat::Table {
+                eprintln!("Vault directory: {root:?}");
+                if cfg!(target_os = "linux") && !system && !super::machine::configured()? {
+                    eprintln!("To list the system machine Vault instead, run `sudo lbx vault profiles ls --system`.");
+                }
+            }
+            list_profiles_with_format(format)
+        }
         "create" if super::protected::password_type(sub) => {
             let name = optional_value(sub, "name")
                 .ok_or_else(|| cli_error("password profiles require an explicit name"))?;
@@ -1554,6 +1570,10 @@ fn list_profiles_with_format(format: OutputFormat) -> CliResult<()> {
         };
         rows.push(vec![name, email, kind.to_owned(), protection]);
     }
+    if rows.is_empty() && format == OutputFormat::Table {
+        println!("No Profiles in this Vault.");
+        return Ok(());
+    }
     print_records(&["name", "email", "type", "protection"], rows, format)?;
     Ok(())
 }
@@ -1894,7 +1914,10 @@ fn forget_known_lockbox_path(target: &str) -> CliResult<()> {
     let vault = default_vault()?;
     let known = vault.list_known_lockboxes()?;
     let mut selected = Vec::new();
-    if let Some(name) = target.strip_prefix("a@") {
+    if let Some(name) = target
+        .strip_prefix("a@")
+        .or_else(|| target.strip_prefix('@'))
+    {
         let alias = vault.resolve_lockbox_alias(name)?;
         selected.extend(known.iter().filter(|item| item.path == alias.path));
     } else if target.contains(['/', '\\']) || Path::new(target).is_absolute() {

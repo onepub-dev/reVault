@@ -842,9 +842,13 @@ pub(crate) fn remember_default_vault_password(password: &SecretString) -> Result
 pub(crate) fn remember_default_vault_password_with_warning(password: &SecretString, success: &str) {
     if let Err(err) = remember_default_vault_password(password) {
         eprintln!(
-            "WARNING: {success}, but its passphrase could not be stored in the platform credential store. You will be prompted again."
+            "Warning: {success}. The Vault passphrase could not be saved for future sessions."
         );
-        eprintln!("Platform credential store error: {err}");
+        if cfg!(target_os = "linux") && err.to_string().contains("org.freedesktop.secrets") {
+            eprintln!("The desktop Secret Service is unavailable in this login session. You may be prompted again. System machine Vaults use the TPM instead.");
+        } else {
+            eprintln!("Platform credential store error: {err}");
+        }
     }
 }
 
@@ -900,7 +904,7 @@ fn default_vault_inner(allow_prompt: bool) -> CliResult<VaultDirectory> {
         // remember it. Store it before opening so a required format migration
         // does not cause every subsequent command, including migration, to
         // prompt for the same passphrase again.
-        remember_default_vault_password_with_warning(&password, "the passphrase was entered");
+        remember_default_vault_password_with_warning(&password, "you entered the Vault passphrase");
     }
     open_default_vault_with_password(&password)
 }

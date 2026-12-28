@@ -22,7 +22,7 @@ use std::hash::{Hash, Hasher};
 use std::io;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::ptr::{null, null_mut};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -389,7 +389,7 @@ fn start_agent() -> io::Result<()> {
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
     let exe = env::current_exe()?;
-    Command::new(exe)
+    crate::agent_command(exe)
         .arg("__agent")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -1280,6 +1280,12 @@ fn wide_mutex_name() -> Vec<u16> {
 
 fn pipe_scope() -> String {
     let user = sanitize_name(&current_user());
+    if let Some((_, agent)) = crate::SELECTION.get() {
+        return format!(
+            "{user}-{:016x}",
+            hash_value(&agent.to_string_lossy().into_owned())
+        );
+    }
     let Ok(agent_dir) = env::var("LOCKBOX_SESSION_AGENT_DIR") else {
         return user;
     };
@@ -1287,6 +1293,9 @@ fn pipe_scope() -> String {
 }
 
 pub(crate) fn session_agent_dir() -> PathBuf {
+    if let Some((_, agent)) = crate::SELECTION.get() {
+        return agent.clone();
+    }
     if let Ok(dir) = env::var("LOCKBOX_SESSION_AGENT_DIR") {
         return PathBuf::from(dir);
     }

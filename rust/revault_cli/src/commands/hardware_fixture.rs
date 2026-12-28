@@ -233,7 +233,8 @@ fn hardware_cli_lifecycle() {
     profile("cloud devices remove usb --authorise-with usb", false);
     let status = global("status", true);
     assert!(status.contains("cloud  linked [usb]") && status.contains("browser [renamed]"));
-    global("remove usb --confirm", true);
+    global("remove usb --confirm --authorise-with usb", false);
+    global("remove usb --confirm --authorise-with renamed", true);
     profile("cloud devices verify usb", false);
     profile("cloud rename cloud2 --authorise-with renamed", true);
     profile("cloud2 devices verify renamed", true);
