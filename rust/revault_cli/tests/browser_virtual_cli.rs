@@ -371,7 +371,7 @@ ln -- "$tmp" "$REVAULT_TEST_VIRTUAL_CLI/request.ready"
             "vault",
             "profiles",
             PROFILE,
-            "devices",
+            "fido2",
             "add",
             "second",
             "--provider",
@@ -384,7 +384,7 @@ ln -- "$tmp" "$REVAULT_TEST_VIRTUAL_CLI/request.ready"
         None,
     );
     cli(
-        &["vault", "profiles", PROFILE, "devices", "verify", "second"],
+        &["vault", "profiles", PROFILE, "fido2", "verify", "second"],
         &[(1, Confirmation::None)],
         true,
         None,
@@ -397,7 +397,7 @@ ln -- "$tmp" "$REVAULT_TEST_VIRTUAL_CLI/request.ready"
             "vault",
             "profiles",
             PROFILE,
-            "devices",
+            "fido2",
             "add",
             "rejected",
             "--provider",

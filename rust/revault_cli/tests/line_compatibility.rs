@@ -453,8 +453,8 @@ fn published_previous_line_migrates(
             b"original\n"
         );
         assert!(
-            String::from_utf8_lossy(&success(candidate, &["vault", "devices", "list"]))
-                .contains("No registered devices")
+            String::from_utf8_lossy(&success(candidate, &["vault", "fido2", "list"]))
+                .contains("No registered FIDO2 keys")
         );
         assert!(std::fs::read_dir(root.path())
             .unwrap()

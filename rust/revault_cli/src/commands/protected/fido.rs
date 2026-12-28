@@ -44,11 +44,11 @@ pub(super) fn register_identity(
         });
     }
     let mut salt = [0; 32];
-    getrandom::fill(&mut salt).map_err(|_| cli_error("Cannot generate device salt"))?;
+    getrandom::fill(&mut salt).map_err(|_| cli_error("Cannot generate FIDO2 salt"))?;
     let exclude = existing.iter().map(native_key).collect::<Vec<_>>();
     let (key, _) = request(
-        "Vault devices",
-        &format!("Register Vault device {label} without granting Profile access"),
+        "Vault FIDO2 keys",
+        &format!("Register Vault FIDO2 key {label} without granting Profile access"),
         None,
         FidoPolicy::Pin,
         |v| native::enrol_excluding(v, &salt, &exclude),
@@ -183,14 +183,14 @@ fn eligible_keys(
         }
         let route = checked_browser_provider(provider)?;
         if browser.is_some_and(|previous| previous != route) {
-            return Err(cli_error("Multiple enrolment providers are eligible. Use --authorise-with LABEL to select a browser passkey or native device."));
+            return Err(cli_error("Multiple enrolment providers are eligible. Use --authorise-with LABEL to select a browser passkey or native key."));
         }
         browser = Some(route);
         eligible_names.push(label.clone());
         keys.push(native_key(key));
     }
     let browser = browser.ok_or_else(|| {
-        cli_error("no eligible key. Use devices list and authorise with a different enrolled key")
+        cli_error("no eligible key. Use fido2 list and authorise with a different enrolled key")
     })?;
     Ok(EligibleKeys {
         browser,
@@ -265,14 +265,17 @@ fn browser_enrolment_confirmation_must_match_exactly() {
 }
 
 fn approval_operation(operation: &str, names: &[String], selected: Option<&str>) -> String {
-    if operation.starts_with("Authorise adding device ") {
+    if operation.starts_with("Authorise adding FIDO2 credential ") {
         let eligible = match selected {
             Some(label) => label.to_owned(),
             None => names.join(", "),
         };
         // Leave room for the Profile operation in the desktop label limit.
         if eligible.len() > 160 {
-            return format!("{operation} using any of {} enrolled devices", names.len());
+            return format!(
+                "{operation} using any of {} enrolled credentials",
+                names.len()
+            );
         }
         return format!("{operation} using {eligible}");
     }
@@ -285,18 +288,18 @@ fn approval_operation(operation: &str, names: &[String], selected: Option<&str>)
 #[test]
 fn adding_device_names_only_eligible_authorisers() {
     let names = ["primary".to_owned(), "travel".to_owned()];
-    let op = "Authorise adding device backup";
+    let op = "Authorise adding FIDO2 credential backup";
     assert_eq!(
         approval_operation(op, &names, None),
-        "Authorise adding device backup using primary, travel"
+        "Authorise adding FIDO2 credential backup using primary, travel"
     );
     assert_eq!(
         approval_operation(op, &names, Some("travel")),
-        "Authorise adding device backup using travel"
+        "Authorise adding FIDO2 credential backup using travel"
     );
     assert_eq!(
         approval_operation(op, &names[..1], None),
-        "Authorise adding device backup using primary"
+        "Authorise adding FIDO2 credential backup using primary"
     );
 }
 

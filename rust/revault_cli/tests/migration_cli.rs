@@ -2653,7 +2653,7 @@ fn vault_v3_current_container_upgrades_to_device_directory() {
         original.as_slice()
     );
     let probe = fixture
-        .command(&["vault", "devices", "list"])
+        .command(&["vault", "fido2", "list"])
         .env("LOCKBOX_VAULT_DIR", &output)
         .env(
             "LOCKBOX_VAULT_PASSWORD",
@@ -2662,7 +2662,7 @@ fn vault_v3_current_container_upgrades_to_device_directory() {
         .test_output()
         .unwrap();
     assert_success(&probe);
-    assert!(String::from_utf8_lossy(&probe.stdout).contains("No registered devices"));
+    assert!(String::from_utf8_lossy(&probe.stdout).contains("No registered FIDO2 keys"));
     assert_success(&run(&["doctor", "migrate", "vault", "--replace"]));
     let profiles = run(&["vault", "profiles", "list"]);
     assert_success(&profiles);

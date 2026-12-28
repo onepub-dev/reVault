@@ -92,7 +92,7 @@ pub(crate) fn command(verbose: bool) -> Command {
         )
         .arg(
             Arg::new("fido-key").long("authorise-with").alias("fido-key").global(true).value_name("EXISTING_LABEL")
-                .help("Require this enrolled device or browser passkey to unlock the Profile. Required when eligible providers are mixed. If only one provider is eligible, any of its eligible credentials may approve."),
+                .help("Require this enrolled security key or browser passkey to unlock the Profile. Required when eligible providers are mixed. If only one provider is eligible, any of its eligible credentials may approve."),
         )
         .arg(
             Arg::new("key")
@@ -428,7 +428,7 @@ Global options:
     --verbose        Show detailed command forms and advanced options.
     --vault NAME     Select a Vault by name or directory for one command.
     --profile NAME  Select a key-pair Profile for one command.
-    --authorise-with LABEL  Require this enrolled device or browser passkey to unlock the Profile. Required when eligible providers are mixed.
+    --authorise-with LABEL  Require this enrolled security key or browser passkey to unlock the Profile. Required when eligible providers are mixed.
 -h, --help           Print this usage information.
 -V, --version        Print version information.
 
@@ -2154,16 +2154,16 @@ const PROFILE_OVERVIEW: &str = "\
 Commands by task
   Manage Profiles          list   create   rename   remove   email
   Unlock methods           protect   verify   passphrase
-  FIDO2 enrolments         devices
+  FIDO2 enrolments         fido2
   Cryptographic keys       keys
   Recovery                 backup   restore
   Read a password          password
 
 Examples
   lbx vault profiles list
-  lbx vault profiles devices ls
-  lbx vault profiles laptop create --protect device
-  lbx vault profiles laptop devices verify primary
+  lbx vault profiles fido2 ls
+  lbx vault profiles laptop create --protect fido2
+  lbx vault profiles laptop fido2 verify primary
   lbx vault profiles laptop keys --help
 
 For help with one command, run lbx vault profiles laptop create --help
@@ -2204,12 +2204,12 @@ fn vault_profile_command(verbose: bool) -> Command {
                 .override_usage("lbx vault profiles [NAME] create [OPTIONS]")
                 .about("Create an ordinary Profile or a generated password Profile. Choose how to unlock it.")
                 .arg(Arg::new("type").long("type").value_parser(["key-pair","password"]).default_value("key-pair").help("Create a key pair or a generated 256-bit password."))
-                .arg(Arg::new("protection").long("protect").value_parser(["vault","passphrase","device","pin"]).help("Use Vault protection alone (default), an additional passphrase, a FIDO2 device or a desktop Profile PIN."))
-                .group(clap::ArgGroup::new("method").args(["protection","fido2","passphrase"]))
+                .arg(Arg::new("protection").long("protect").value_parser(["vault","passphrase","fido2","pin"]).help("Use Vault protection alone (default), an additional passphrase, FIDO2 or a desktop Profile PIN."))
+                .group(clap::ArgGroup::new("method").args(["protection","passphrase"]))
                 .args(super::protected::factor_args())
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lbx vault profiles create\n  lbx vault profiles laptop create\n  lbx vault profiles laptop keys export ./laptop.pub\n  lbx vault profiles production create --protect device\n  lbx vault profiles laptop create --protect device --provider browser\n  lbx vault profiles deployment create --type password --protect passphrase\n  lbx vault profiles production devices add backup\n  lbx vault profiles production devices list",
+                    "Examples:\n  lbx vault profiles create\n  lbx vault profiles laptop create\n  lbx vault profiles laptop keys export ./laptop.pub\n  lbx vault profiles production create --protect fido2\n  lbx vault profiles laptop create --protect fido2 --provider browser\n  lbx vault profiles deployment create --type password --protect passphrase\n  lbx vault profiles production fido2 add backup\n  lbx vault profiles production fido2 list",
                     "Context:\n  Profiles create generates a new profile in your vault. Use --type password with an explicit name to store a generated 256-bit password. With no name, reVault creates the `default` profile. For a named Profile, use `lbx vault profiles laptop keys publish` or `lbx vault profiles laptop keys export ./laptop.pub`.",
                 ))
                 .arg(
@@ -2217,12 +2217,12 @@ fn vault_profile_command(verbose: bool) -> Command {
                         .long("overwrite")
                         .hide(!verbose)
                         .action(ArgAction::SetTrue)
-                        .conflicts_with_all(["fido2","passphrase","protection","type"])
+                        .conflicts_with_all(["passphrase","protection","type"])
                         .help("Replace an existing profile."),
                 )
                 .arg(optional("name", "Profile name."))
                 .arg(Arg::new("password").long("password").action(ArgAction::SetTrue).hide(true)
-                    .conflicts_with_all(["overwrite", "fido2", "passphrase","type"])
+                    .conflicts_with_all(["overwrite", "passphrase","type"])
                     .help("Create a password profile with a generated secret stored in the Vault."))
         )
         .subcommand(Command::new("rename")

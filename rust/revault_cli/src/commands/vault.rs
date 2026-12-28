@@ -98,7 +98,7 @@ pub(crate) fn run_matches(matches: &ArgMatches, access: &Access) -> CliResult<()
         "restore" => restore_options(required_value(sub, "backup"), sub.get_flag("overwrite")),
         "passphrase" => change_passphrase(&[]),
         "forms" => vault_form_matches(sub),
-        "devices" => super::protected::devices::run(sub),
+        "fido2" => super::protected::devices::run(sub),
         "profiles" => vault_profile_matches(sub),
         "contacts" => vault_contact_matches(sub, access),
         "lockboxes" => vault_lockbox_matches(sub),
@@ -158,7 +158,7 @@ fn vault_profile_matches(matches: &ArgMatches) -> CliResult<()> {
         "create" if super::protected::method(sub) != "vault" => {
             super::protected::manage(command, sub)
         }
-        "devices" | "keys" | "verify" | "protect" | "passphrase" => super::protected::manage(command, sub),
+        "fido2" | "keys" | "verify" | "protect" | "passphrase" => super::protected::manage(command, sub),
         "list" | "ls" => {
             let system = sub.get_flag("system");
             let root = default_vault_dir()?;

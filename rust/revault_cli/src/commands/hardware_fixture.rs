@@ -110,13 +110,13 @@ fn hardware_cli_lifecycle() {
         invoke(false, &args, ok)
     };
     let global = |tail: &str, ok| {
-        let mut args = vec!["vault", "devices"];
+        let mut args = vec!["vault", "fido2"];
         args.extend(tail.split_whitespace());
         invoke(false, &args, ok)
     };
     global("link home work home", false);
     global("migrate home work home", false);
-    profile("work create --device --label unknown", false);
+    profile("work create --protect fido2 --label unknown", false);
     for name in [
         "home",
         "office",
@@ -130,114 +130,114 @@ fn hardware_cli_lifecycle() {
         global(&format!("add {name}"), true);
     }
     profile(
-        "work create --device --label home --touch-only --label office",
+        "work create --protect fido2 --label home --touch-only --label office",
         true,
     );
-    let devices = profile("work devices ls", true);
+    let devices = profile("work fido2 ls", true);
     assert!(devices.contains("home") && devices.contains("office"));
     assert!(devices.contains("Offline recovery: no"));
-    profile("work devices verify office", true);
-    profile("work devices remove home", false);
-    profile("work devices add travel --authorise-with missing", false);
-    assert!(!profile("work devices list", true).contains("travel"));
-    profile("work devices add travel --authorise-with office", true);
-    profile("work devices add travel", false);
-    profile("work devices verify travel", true);
-    profile("work devices remove travel", true);
-    profile("work devices verify travel", false);
+    profile("work fido2 verify office", true);
+    profile("work fido2 remove home", false);
+    profile("work fido2 add travel --authorise-with missing", false);
+    assert!(!profile("work fido2 list", true).contains("travel"));
+    profile("work fido2 add travel --authorise-with office", true);
+    profile("work fido2 add travel", false);
+    profile("work fido2 verify travel", true);
+    profile("work fido2 remove travel", true);
+    profile("work fido2 verify travel", false);
     profile("work keys add legacy", true);
     assert!(profile("work keys list", true).contains("legacy"));
     profile("work keys remove legacy", true);
-    assert!(!profile("work devices list", true).contains("legacy"));
-    profile("travel create --protect device", true);
-    profile("travel devices add backup --authorise-with primary", true);
-    profile("travel devices verify backup", true);
-    profile("travel devices add unknown", false);
+    assert!(!profile("work fido2 list", true).contains("legacy"));
+    profile("travel create --protect fido2", true);
+    profile("travel fido2 add backup --authorise-with primary", true);
+    profile("travel fido2 verify backup", true);
+    profile("travel fido2 add unknown", false);
     profile(
-        "travel devices add web --provider browser --authorise-with backup",
+        "travel fido2 add web --provider browser --authorise-with backup",
         true,
     );
-    profile("travel devices verify web", true);
+    profile("travel fido2 verify web", true);
     profile("travel verify", false);
-    profile("travel devices remove web --authorise-with primary", true);
+    profile("travel fido2 remove web --authorise-with primary", true);
     profile("travel verify --recover --profile-stdin", true);
     profile("travel protect vault --recover --profile-stdin", true);
     profile(
-        "travel protect --device --label replacement --label safe --touch-only",
+        "travel protect fido2 --label replacement --label safe --touch-only",
         true,
     );
-    profile("travel devices verify replacement", true);
-    profile("travel devices verify safe", true);
-    profile("travel protect device --label desk --label desk", false);
-    profile("travel protect device --label a --label b --label c", false);
+    profile("travel fido2 verify replacement", true);
+    profile("travel fido2 verify safe", true);
+    profile("travel protect fido2 --label desk --label desk", false);
+    profile("travel protect fido2 --label a --label b --label c", false);
     profile("travel verify --authorise-with safe", true);
     profile("travel verify --recover --profile-stdin", false);
     assert!(global("status", true).contains("linked [home, office]"));
     global("rename home everyday", true);
-    assert!(profile("work devices list", true).contains("Vault device: everyday"));
-    profile("work devices verify everyday", true);
+    assert!(profile("work fido2 list", true).contains("Vault FIDO2 key: everyday"));
+    profile("work fido2 verify everyday", true);
     profile("work verify --authorise-with everyday", true);
     global("remove everyday --confirm", false);
     global("add spare", true);
-    profile("work devices add spare", true);
+    profile("work fido2 add spare", true);
     global("verify spare", false);
-    profile("travel devices add spare", true);
+    profile("travel fido2 add spare", true);
     assert!(global("verify spare", true).contains("2 of 2"));
     global("remove spare", false);
-    profile("work devices verify spare", true);
+    profile("work fido2 verify spare", true);
     global("remove spare --confirm", true);
-    profile("work devices verify spare", false);
-    profile("travel devices verify spare", false);
-    profile("work devices verify home", true);
+    profile("work fido2 verify spare", false);
+    profile("travel fido2 verify spare", false);
+    profile("work fido2 verify home", true);
     // Exercise browser provider metadata and dispatch with synthetic credentials
     // only; the independent browser transport is qualified separately.
     profile(
-        "travel devices add browser --provider browser --authorise-with safe",
+        "travel fido2 add browser --provider browser --authorise-with safe",
         false,
     );
-    assert!(!profile("travel devices list", true).contains("browser passkey"));
+    assert!(!profile("travel fido2 list", true).contains("browser passkey"));
     profile(
-        "cloud create --device --provider browser --touch-only",
-        false,
-    );
-    profile(
-        "cloud create --device --provider browser --label one --label two",
+        "cloud create --protect fido2 --provider browser --touch-only",
         false,
     );
     profile(
-        "cloud create --device --provider browser --label laptop",
+        "cloud create --protect fido2 --provider browser --label one --label two",
+        false,
+    );
+    profile(
+        "cloud create --protect fido2 --provider browser --label laptop",
         true,
     );
-    let devices = profile("cloud devices list", true);
+    let devices = profile("cloud fido2 list", true);
     assert!(devices.contains("laptop") && devices.contains("browser passkey (may sync"));
     assert!(devices.contains("Offline recovery: yes"));
     let profiles = profile("list", true);
     assert!(profiles.contains("browser passkey (may sync)"));
     profile("cloud verify", true);
-    profile("cloud devices verify laptop", true);
+    profile("cloud fido2 verify laptop", true);
     global("add usb", true);
     profile(
-        "cloud devices add usb --provider native --authorise-with laptop",
+        "cloud fido2 add usb --provider native --authorise-with laptop",
         true,
     );
     profile("cloud verify", false);
     profile("cloud verify --authorise-with usb", true);
     profile("cloud verify --authorise-with laptop", true);
-    profile("cloud devices rename laptop renamed", false);
+    profile("cloud fido2 rename laptop renamed", false);
     profile(
-        "cloud devices rename laptop renamed --authorise-with usb",
+        "cloud fido2 rename laptop renamed --authorise-with usb",
         true,
     );
-    profile("cloud devices verify laptop", false);
-    profile("cloud devices verify renamed", true);
-    profile("cloud devices remove usb --authorise-with usb", false);
+    profile("cloud fido2 verify laptop", false);
+    profile("cloud fido2 verify renamed", true);
+    profile("cloud fido2 remove usb --authorise-with usb", false);
     let status = global("status", true);
     assert!(status.contains("cloud  linked [usb]") && status.contains("browser [renamed]"));
     global("remove usb --confirm --authorise-with usb", false);
     global("remove usb --confirm --authorise-with renamed", true);
-    profile("cloud devices verify usb", false);
+    profile("cloud fido2 verify usb", false);
     profile("cloud rename cloud2 --authorise-with renamed", true);
-    profile("cloud2 devices verify renamed", true);
+    profile("cloud2 fido2 verify renamed", true);
     profile("cloud2 verify --recover --profile-stdin", true);
     invoke(false, &["session", "stop"], true);
 }
@@ -350,7 +350,7 @@ fn vault_device_upgrade_from_previous_cli() -> CliResult<()> {
     );
     assert!(invoke(
         &current,
-        &["vault", "devices", "verify", "everyday"],
+        &["vault", "fido2", "verify", "everyday"],
         false,
         "",
         true
@@ -358,7 +358,7 @@ fn vault_device_upgrade_from_previous_cli() -> CliResult<()> {
     .contains("2 of 2"));
     invoke(
         &current,
-        &["vault", "profiles", "alpha", "devices", "verify", "web"],
+        &["vault", "profiles", "alpha", "fido2", "verify", "web"],
         false,
         "",
         true,

@@ -6,9 +6,9 @@ Use one device name for each physical key. Connect each key in turn and run
 its registration command. Registering a key grants no Profile access.
 
 ```sh
-lbx vault devices add everyday
-lbx vault devices add backup
-lbx vault devices list
+lbx vault fido2 add everyday
+lbx vault fido2 add backup
+lbx vault fido2 list
 ```
 
 New hardware Profiles and added enrolments select registered names. A
@@ -16,10 +16,10 @@ Profile without an explicit label selects the registered name `primary`.
 For a new Profile with a recovery code, save the code before proceeding.
 
 ```sh
-lbx vault profiles signing create --protect device --label everyday
-lbx vault profiles signing devices add backup
-lbx vault devices status
-lbx vault devices verify backup
+lbx vault profiles signing create --protect fido2 --label everyday
+lbx vault profiles signing fido2 add backup
+lbx vault fido2 status
+lbx vault fido2 verify backup
 ```
 
 Verify with only the backup key connected. Status reports stored associations.
@@ -35,7 +35,7 @@ these labels separately. They do not count as verified physical backups.
 Migration retains the browser provider and credential without prompting
 for a physical key for that slot. When the remaining devices use different
 providers, select one explicitly, for example
-`lbx vault devices remove lost --confirm --authorise-with backup`.
+`lbx vault fido2 remove lost --confirm --authorise-with backup`.
 The selected credential must be available on every affected Profile.
 
 ## Upgrade an existing Vault
@@ -66,20 +66,20 @@ Use a compatible previous release to recover or replace unavailable factors
 before retrying. Interrupted hardware conversion restarts from the encrypted
 export. Verify each device after migration and make a fresh Vault backup.
 
-Use `lbx vault devices rename everyday office` to change the global name.
+Use `lbx vault fido2 rename everyday office` to change the global name.
 Local labels remain usable. Where a new name identifies two enrolments in
 one Profile, rename the global entry to resolve the ambiguity.
 
 ## Lost key
 
-Run `lbx vault devices remove office` to preview all affected Profiles.
+Run `lbx vault fido2 remove office` to preview all affected Profiles.
 Review unlinked legacy slots separately. Their physical devices are unknown.
 Use Profile-level removal for a known lost legacy label. If the only key
 is gone, replace protection using the saved recovery code where available.
 
 Each affected Profile must retain two unlock routes, including a hardware
 key. Enrol a replacement first if necessary. Repeat with
-`lbx vault devices remove office --confirm` and authorise each removal
+`lbx vault fido2 remove office --confirm` and authorise each removal
 with another enrolled key. All linked slot edits and directory removal
 share one outer Vault commit. Verify the survivors and back up the Vault.
 

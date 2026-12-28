@@ -40,7 +40,7 @@ The following example migrates a single server that already uses native HTTPS on
 If the owner Profile or configuration Lockbox already exists, reuse it. Generate the database key only when creating the first encrypted state.
 
 ```bash
-lbx vault profiles keyserver-owner create --protect device
+lbx vault profiles keyserver-owner create --protect fido2
 lbx key-server.lbox create --profile keyserver-owner
 lbx key-server.lbox variables generate DATABASE_KEY --bits 256 --secret
 ```

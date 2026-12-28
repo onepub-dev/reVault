@@ -161,7 +161,7 @@ fn enrolment_provider(args: &ArgMatches) -> FidoProvider {
     }
 }
 
-pub(super) fn factor_args() -> [Arg; 5] {
+pub(super) fn factor_args() -> [Arg; 4] {
     [
         Arg::new("key-name")
             .long("label")
@@ -169,16 +169,8 @@ pub(super) fn factor_args() -> [Arg; 5] {
             .value_name("NAME")
             .requires("method")
             .action(ArgAction::Append)
-            .help("Select a registered Vault device or name a browser passkey (default primary). Repeat --label once for two native devices without a recovery code. Browser enrolment uses one label and offline recovery."),
+            .help("Select a registered Vault FIDO2 key or name a browser passkey (default primary). Repeat --label once for two native keys without a recovery code. Browser enrolment uses one label and offline recovery."),
         provider_arg().requires("method"),
-        flag(
-            "fido2",
-            "Protect this Profile with a FIDO2 device. Requires PIN and touch by default.",
-        )
-        .long("device")
-        .alias("fido2")
-        .hide(true)
-        .conflicts_with("passphrase"),
         flag(
             "touch-only",
             "Require presence only, without verifying the user.",
@@ -200,9 +192,7 @@ pub(super) fn password_type(args: &ArgMatches) -> bool {
 }
 
 pub(super) fn method(args: &ArgMatches) -> &str {
-    if args.get_flag("fido2") {
-        "device"
-    } else if args.get_flag("passphrase") {
+    if args.get_flag("passphrase") {
         "passphrase"
     } else {
         args.get_one::<String>("protection")
@@ -211,14 +201,14 @@ pub(super) fn method(args: &ArgMatches) -> &str {
 }
 
 pub(super) fn validate_method(args: &ArgMatches) -> CliResult<()> {
-    if method(args) != "device"
+    if method(args) != "fido2"
         && (args.contains_id("key-name")
             || args.contains_id("provider")
             || args.get_flag("touch-only"))
     {
-        return Err(cli_error("Device options require device protection."));
+        return Err(cli_error("FIDO2 options require FIDO2 protection."));
     }
-    if method(args) == "device" {
+    if method(args) == "fido2" {
         let (_, second) = enrolment_labels(args)?;
         if enrolment_provider(args).is_browser() {
             if args.get_flag("touch-only") {
@@ -227,7 +217,7 @@ pub(super) fn validate_method(args: &ArgMatches) -> CliResult<()> {
                 ));
             }
             if second.is_some() {
-                return Err(cli_error("Enrol one browser passkey with offline recovery first. Add further devices with devices add LABEL."));
+                return Err(cli_error("Enrol one browser passkey with offline recovery first. Add more credentials with fido2 add LABEL."));
             }
         }
     }
@@ -244,14 +234,14 @@ fn enrolment_labels(args: &ArgMatches) -> CliResult<(&str, Option<&str>)> {
     let second = labels.next();
     if labels.next().is_some() {
         return Err(cli_error(
-            "Use at most two labels during setup. Add further devices with devices add LABEL.",
+            "Use at most two labels during setup. Add more credentials with fido2 add LABEL.",
         ));
     }
     validate_label(first)?;
     if let Some(label) = second {
         validate_label(label)?;
         if first == label {
-            return Err(cli_error("Choose a different label for each device."));
+            return Err(cli_error("Choose a different label for each credential."));
         }
     }
     Ok((first, second))
@@ -270,44 +260,44 @@ pub(super) fn commands() -> [Command; 5] {
     let recovery = || {
         flag("recover", "Use the offline recovery code for this unlock.").conflicts_with("fido-key")
     };
-    let devices = named("devices", "List connected security keys or manage a Profile’s native and browser enrolments.")
+    let devices = named("fido2", "List connected security keys or manage a Profile’s native and browser enrolments.")
         .mut_arg("name", |arg| arg.required(false).value_name("NAME"))
-        .override_usage("lbx vault profiles devices ls\n       lbx vault profiles <NAME> devices <COMMAND>")
+        .override_usage("lbx vault profiles fido2 ls\n       lbx vault profiles <NAME> fido2 <COMMAND>")
         .arg_required_else_help(true)
         .subcommand_required(true)
         .disable_help_subcommand(true)
         .subcommand(Command::new("list").visible_alias("ls")
-            .about("List connected FIDO devices. Include a Profile name to see its enrolment labels and recovery status.")
-            .override_usage("lbx vault profiles [NAME] devices list")
-            .after_help("Examples:\n  lbx vault profiles devices ls\n  lbx vault profiles production devices ls\n  lbx vault profiles production devices verify backup"))
+            .about("List connected FIDO2 security keys. Include a Profile name to see its enrolment labels and recovery status.")
+            .override_usage("lbx vault profiles [NAME] fido2 list")
+            .after_help("Examples:\n  lbx vault profiles fido2 ls\n  lbx vault profiles production fido2 ls\n  lbx vault profiles production fido2 verify backup"))
         .subcommand(Command::new("add")
-            .about("Authorise with an enrolled device, then register the new device.")
-            .override_usage("lbx vault profiles <NAME> devices add <NEW_LABEL> [--provider native|browser] [--authorise-with <EXISTING_LABEL>]")
+            .about("Authorise with an enrolled credential, then register the new credential.")
+            .override_usage("lbx vault profiles <NAME> fido2 add <NEW_LABEL> [--provider native|browser] [--authorise-with <EXISTING_LABEL>]")
             .arg(Arg::new("key-name").value_name("NEW_LABEL").required(true)
-                .help("A registered Vault device or new browser label, such as backup or office."))
+                .help("A registered Vault FIDO2 key or new browser label, such as backup or office."))
             .arg(provider_arg())
-            .after_help("Examples:\n  lbx vault profiles production devices add backup --authorise-with primary\n  lbx vault profiles production devices add laptop --provider browser --authorise-with primary\nFirst register native devices with lbx vault devices add. Approve with the enrolled credential; for a native device connect the new key. Browser passkeys may sync and are not proof of independent physical devices."))
+            .after_help("Examples:\n  lbx vault profiles production fido2 add backup --authorise-with primary\n  lbx vault profiles production fido2 add laptop --provider browser --authorise-with primary\nFirst register native keys with lbx vault fido2 add. Approve with the enrolled credential; for a native key connect the new key. Browser passkeys may sync and are not proof of independent physical keys."))
         .subcommand(Command::new("verify")
             .about("Test only the enrolment with this label, then lock the Profile again.")
-            .override_usage("lbx vault profiles <NAME> devices verify <LABEL>")
+            .override_usage("lbx vault profiles <NAME> fido2 verify <LABEL>")
             .arg(Arg::new("key-name").value_name("LABEL").required(true).conflicts_with("fido-key")))
         .subcommand(Command::new("remove").visible_aliases(["rm","delete"])
             .about("Remove one enrolment. Keep two unlock routes.")
-            .override_usage("lbx vault profiles <NAME> devices remove <LABEL>")
+            .override_usage("lbx vault profiles <NAME> fido2 remove <LABEL>")
             .arg(Arg::new("key-name").value_name("LABEL").required(true)))
         .subcommand(Command::new("rename")
             .about("Rename an enrolment label without changing its provider or credential.")
-            .override_usage("lbx vault profiles <NAME> devices rename <LABEL> <NEW_LABEL> [--authorise-with <EXISTING_LABEL>]")
+            .override_usage("lbx vault profiles <NAME> fido2 rename <LABEL> <NEW_LABEL> [--authorise-with <EXISTING_LABEL>]")
             .arg(Arg::new("key-name").value_name("LABEL").required(true))
             .arg(Arg::new("new-key-name").value_name("NEW_LABEL").required(true)))
-        .after_help("Examples:\n  lbx vault profiles production devices list\n  lbx vault profiles production devices add backup\n  lbx vault profiles production devices verify backup\n  lbx vault profiles production devices remove backup");
-    // Keep existing scripts working without advertising device actions under keys.
+        .after_help("Examples:\n  lbx vault profiles production fido2 list\n  lbx vault profiles production fido2 add backup\n  lbx vault profiles production fido2 verify backup\n  lbx vault profiles production fido2 remove backup");
+    // Keep existing scripts working without advertising FIDO2 actions under keys.
     let keys = named("keys", "Manage the Profile’s cryptographic keys.")
         .override_usage("lbx vault profiles <NAME> keys <COMMAND>")
         .subcommand_required(true)
         .disable_help_subcommand(true)
         .subcommands(devices.get_subcommands().filter(|cmd| cmd.get_name() != "verify").cloned().map(|cmd| cmd.hide(true)))
-        .after_help("Examples:\n  lbx vault profiles laptop keys export laptop.pub\n  lbx vault profiles laptop keys history\n\nTo manage physical security keys, use lbx vault profiles laptop devices --help.");
+        .after_help("Examples:\n  lbx vault profiles laptop keys export laptop.pub\n  lbx vault profiles laptop keys history\n\nTo manage physical security keys, use lbx vault profiles laptop fido2 --help.");
     [
         devices,
         keys,
@@ -316,7 +306,7 @@ pub(super) fn commands() -> [Command; 5] {
             "Unlock and immediately lock the Profile without opening an archive.",
         )
         .arg(recovery().help(
-            "Test the saved recovery code without replacing any devices or changing the code.",
+            "Test the saved recovery code without replacing any credentials or changing the code.",
         )),
         named(
             "passphrase",
@@ -327,12 +317,12 @@ pub(super) fn commands() -> [Command; 5] {
             "Replace the unlock methods while preserving the Profile’s keys or generated password.",
         )
         .override_usage("lbx vault profiles <NAME> protect <METHOD> [OPTIONS]")
-        .after_help("Examples:\n  lbx vault profiles production protect device --label everyday\n  lbx vault profiles production protect device --label everyday --label backup\n  lbx vault profiles production protect device --provider browser --label laptop\n\nRegister native devices first with lbx vault devices add. Choose a local label for a browser passkey. One device includes an offline recovery code. Two native devices replace that code; browser enrolment always starts with offline recovery. Changing protection replaces all existing unlock methods.")
+        .after_help("Examples:\n  lbx vault profiles production protect fido2 --label everyday\n  lbx vault profiles production protect fido2 --label everyday --label backup\n  lbx vault profiles production protect fido2 --provider browser --label laptop\n\nRegister native keys first with lbx vault fido2 add. Choose a local label for a browser passkey. One key includes an offline recovery code. Two native keys replace that code; browser enrolment always starts with offline recovery. Changing protection replaces all existing unlock methods.")
         .arg(
             Arg::new("protection")
                 .value_name("METHOD")
-                .value_parser(["vault", "passphrase", "device", "pin"])
-                .help("Choose Vault-only access, a separate passphrase, a security device or a desktop Profile PIN."),
+                .value_parser(["vault", "passphrase", "fido2", "pin"])
+                .help("Choose Vault-only access, a separate passphrase, FIDO2 or a desktop Profile PIN."),
         )
         .args(factor_args())
         .arg(
@@ -345,7 +335,7 @@ pub(super) fn commands() -> [Command; 5] {
         .arg(recovery())
         .group(
             clap::ArgGroup::new("method")
-                .args(["fido2", "passphrase", "vault", "protection"])
+                .args(["passphrase", "vault", "protection"])
                 .required(true),
         ),
     ]
@@ -390,7 +380,7 @@ pub(super) fn target_first(args: &mut Vec<String>) {
                 | "delete"
                 | "rotate"
                 | "keys"
-                | "devices"
+                | "fido2"
                 | "verify"
                 | "passphrase"
                 | "protect"
@@ -416,7 +406,7 @@ fn require_enrolment_terminal() -> CliResult<()> {
     }
     if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
         return Err(cli_error(
-            "a private terminal is required for device enrolment",
+            "a private terminal is required for FIDO2 enrolment",
         ));
     }
     Ok(())
@@ -428,7 +418,7 @@ fn swap_key(label: &str) -> CliResult<()> {
         return Ok(());
     }
     eprint!(
-        "If you used a native device, remove it. Connect the new native device for {label} and press Enter: "
+        "If you used a native key, remove it. Connect the new native key for {label} and press Enter: "
     );
     io::stderr().flush()?;
     if io::stdin().read_line(&mut String::new())? == 0 {
@@ -495,7 +485,12 @@ fn enrollment(
         }
         return Ok(ProfileEnrollment::desktop_pin(&pin, recovery_code(name)?)?);
     }
-    if args.try_get_one::<bool>("fido2").ok().flatten().is_some() && method(args) == "device" {
+    if args
+        .try_get_one::<String>("protection")
+        .ok()
+        .flatten()
+        .is_some_and(|method| method == "fido2")
+    {
         require_enrolment_terminal()?;
         let policy = if args.get_flag("touch-only") {
             FidoPolicy::Touch
@@ -636,14 +631,14 @@ fn validate_label(label: &str) -> CliResult<()> {
 pub(super) fn list_connected_devices() -> CliResult<()> {
     #[cfg(all(test, target_os = "linux"))]
     if super::hardware_fixture::active() {
-        println!("No connected FIDO devices visible.");
+        println!("No connected FIDO2 security keys visible.");
         return Ok(());
     }
     let devices = revault_authenticator::connected_devices()?;
     if devices.is_empty() {
-        println!("No connected FIDO devices visible.");
+        println!("No connected FIDO2 security keys visible.");
     } else {
-        println!("Connected FIDO devices (unverified)");
+        println!("Connected FIDO2 security keys (unverified)");
         for device in devices {
             println!("  {device}");
         }
@@ -653,30 +648,30 @@ pub(super) fn list_connected_devices() -> CliResult<()> {
 
 fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliResult<()> {
     if !vault.protected_profile_exists(name)? {
-        return Err(cli_error("Device management requires a FIDO2 Profile."));
+        return Err(cli_error("FIDO2 management requires a FIDO2 Profile."));
     }
     let info = vault.protected_unlock_info(name)?;
     let policy = info
         .policy
-        .ok_or_else(|| cli_error("use protect device first"))?;
+        .ok_or_else(|| cli_error("use protect fido2 first"))?;
     let (action, sub) = args
         .subcommand()
-        .ok_or_else(|| cli_error("missing device command"))?;
+        .ok_or_else(|| cli_error("missing FIDO2 command"))?;
     if action == "list" {
         let directory = vault.device_directory()?;
         for ((label, provider), credential) in
             info.names.iter().zip(&info.providers).zip(&info.devices)
         {
             let description = match provider {
-                FidoProvider::Native => "native security device",
+                FidoProvider::Native => "native security key",
                 FidoProvider::Browser { .. } => {
-                    "browser passkey (may sync; not proof of a separate physical device)"
+                    "browser passkey (may sync; not proof of a separate physical key)"
                 }
             };
             println!("Enrolment label: {label} [{description}]");
             if !provider.is_browser() {
                 if let Some(device) = directory.owner(credential) {
-                    println!("Vault device: {device}");
+                    println!("Vault FIDO2 key: {device}");
                 }
             }
         }
@@ -685,7 +680,7 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
             if info.recovery { "yes" } else { "no" }
         );
         if let Err(error) = list_connected_devices() {
-            eprintln!("Device enumeration unavailable: {error}");
+            eprintln!("Security key enumeration unavailable: {error}");
         }
         return Ok(());
     }
@@ -701,11 +696,11 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
     };
     if action == "verify" {
         if key_selector(args).is_some() {
-            return Err(cli_error("Specify only the label after devices verify."));
+            return Err(cli_error("Specify only the label after fido2 verify."));
         }
         if !info.names.iter().any(|item| item == label) {
             return Err(cli_error(
-                "No enrolment has this label. Use devices list to check the labels.",
+                "No enrolment has this label. Use fido2 list to check the labels.",
             ));
         }
         let response = fido::unlock(name, &info, Some(label), None, "Verify Profile only", false)?;
@@ -743,7 +738,9 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
                     .filter(|(i, _)| *i != index)
                     .all(|(_, p)| p.is_browser())
             {
-                return Err(cli_error("Keep offline recovery or at least one native device. Browser passkeys may sync."));
+                return Err(cli_error(
+                    "Keep offline recovery or at least one native key. Browser passkeys may sync.",
+                ));
             }
         }
         if let Some(new_label) = new_label {
@@ -757,7 +754,7 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
             let dir = vault.device_directory()?;
             dir.identity(label)?;
             if info.devices.iter().any(|c| dir.owner(c) == Some(label)) {
-                return Err(cli_error("This device already has access to the Profile."));
+                return Err(cli_error("This key already has access to the Profile."));
             }
         }
         if provider.is_browser() && policy != FidoPolicy::Pin {
@@ -766,14 +763,14 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
         info.check_new_key(label)?;
         require_enrolment_terminal()?;
     } else {
-        return Err(cli_error("unknown device command"));
+        return Err(cli_error("unknown FIDO2 command"));
     }
     let operation = if remove {
-        format!("Authorise removal of device {label}")
+        format!("Authorise removal of FIDO2 credential {label}")
     } else if let Some(new_label) = new_label {
-        format!("Authorise renaming device {label} to {new_label}")
+        format!("Authorise renaming FIDO2 credential {label} to {new_label}")
     } else {
-        format!("Authorise adding device {label}")
+        format!("Authorise adding FIDO2 credential {label}")
     };
     let current = fido::unlock(
         name,
@@ -822,7 +819,7 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
     match action {
         "create" => {
             if key_selector(args).is_some() {
-                return Err(cli_error("use --label for each new device"));
+                return Err(cli_error("use --label for each new credential"));
             }
             if vault.profile_exists(name)? || vault.protected_profile_exists(name)? {
                 return Err(cli_error("Profile name already in use"));
@@ -893,7 +890,7 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
                 eprintln!("Replacing all current unlock methods, including all named keys and recovery. Old backups keep their old credentials.");
             }
             if action == "protect"
-                && method(args) == "device"
+                && method(args) == "fido2"
                 && !enrolment_provider(args).is_browser()
             {
                 eprint!("Connect the new key and press Enter to enrol it: ");
@@ -906,7 +903,7 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
             println!("Other recipients and prior backups retain their access. Review each Lockbox with access list.");
         }
         "verify" => unlock(&vault, name, args, "Verify Profile only", false)?.lock(),
-        "devices" | "keys" => return manage_devices(&vault, name, args),
+        "fido2" | "keys" => return manage_devices(&vault, name, args),
         _ => return Err(cli_error("unknown protected Profile command")),
     }
     println!("Profile {name} — {action} succeeded");
@@ -942,54 +939,54 @@ mod tests {
     #[test]
     fn named_keys_are_target_first() {
         for args in [
-            "vault profiles prod create --device --label office",
-            "vault profiles prod create --protect device --provider browser --label laptop",
-            "vault profiles prod create --type password --protect device --provider browser",
-            "vault profiles prod create --device --provider native",
-            "vault profiles prod protect device --provider browser --recover",
-            "vault profiles prod devices add laptop --provider browser --authorise-with home",
-            "vault profiles prod devices rename laptop newlaptop --authorise-with home",
-            "vault profiles prod protect --device --label home",
-            "vault profiles prod devices verify travel",
-            "vault profiles prod devices list",
-            "vault profiles prod devices ls",
-            "vault profiles prod devices add travel",
-            "vault profiles prod devices add travel --authorise-with home",
-            "vault profiles prod devices remove travel --fido-key home",
+            "vault profiles prod create --protect fido2 --label office",
+            "vault profiles prod create --protect fido2 --provider browser --label laptop",
+            "vault profiles prod create --type password --protect fido2 --provider browser",
+            "vault profiles prod create --protect fido2 --provider native",
+            "vault profiles prod protect fido2 --provider browser --recover",
+            "vault profiles prod fido2 add laptop --provider browser --authorise-with home",
+            "vault profiles prod fido2 rename laptop newlaptop --authorise-with home",
+            "vault profiles prod protect fido2 --label home",
+            "vault profiles prod fido2 verify travel",
+            "vault profiles prod fido2 list",
+            "vault profiles prod fido2 ls",
+            "vault profiles prod fido2 add travel",
+            "vault profiles prod fido2 add travel --authorise-with home",
+            "vault profiles prod fido2 remove travel --fido-key home",
             "vault profiles prod keys list",
             "vault profiles prod keys ls",
             "vault profiles prod keys add travel",
             "vault profiles prod keys remove travel --fido-key home",
-            "vault profiles prod create --fido2 --key-name home",
+            "vault profiles prod create --protect fido2 --key-name home",
             "vault profiles prod verify --fido-key travel",
             "bag.lbox cat manifest --fido-key home",
         ] {
             parse(args).unwrap();
         }
         for args in [
-            "vault profiles prod devices verify",
-            "vault profiles prod devices verify travel --provider browser",
-            "vault profiles prod devices remove travel --provider browser",
-            "vault profiles prod devices add travel --provider unknown",
-            "vault profiles prod devices rename travel",
-            "vault profiles prod devices rename travel newtravel --provider browser",
+            "vault profiles prod fido2 verify",
+            "vault profiles prod fido2 verify travel --provider browser",
+            "vault profiles prod fido2 remove travel --provider browser",
+            "vault profiles prod fido2 add travel --provider unknown",
+            "vault profiles prod fido2 rename travel",
+            "vault profiles prod fido2 rename travel newtravel --provider browser",
             "vault profiles prod create --provider browser",
             "bag.lbox cat manifest --provider browser",
-            "vault profiles prod devices verify travel --recover",
-            "vault profiles prod devices verify travel --authorise-with office",
-            "vault profiles prod devices verify travel --spare",
+            "vault profiles prod fido2 verify travel --recover",
+            "vault profiles prod fido2 verify travel --authorise-with office",
+            "vault profiles prod fido2 verify travel --spare",
             "vault profiles prod create --label office",
-            "vault profiles prod devices remove",
-            "vault profiles prod devices add",
-            "vault profiles prod devices add travel --use-label home",
+            "vault profiles prod fido2 remove",
+            "vault profiles prod fido2 add",
+            "vault profiles prod fido2 add travel --use-label home",
             "vault profiles prod verify --use-label home",
-            "vault profiles prod devices add travel --authorise-with home --authorise-with office",
+            "vault profiles prod fido2 add travel --authorise-with home --authorise-with office",
             "vault profiles prod keys remove",
             "vault profiles prod keys add",
             "vault profiles prod create --key-name home",
             "vault profiles prod verify --spare",
             "vault profiles prod add-spare",
-            "vault profiles prod protect device --with-spare",
+            "vault profiles prod protect fido2 --with-spare",
         ] {
             assert!(parse(args).is_err(), "{args}");
         }
@@ -1008,15 +1005,15 @@ mod tests {
             validate_method(sub)
         };
         for args in [
-            "vault profiles prod create --protect device --provider browser",
-            "vault profiles prod protect device --provider browser --label phone",
-            "vault profiles prod create --device --provider native --touch-only --label home --label spare",
+            "vault profiles prod create --protect fido2 --provider browser",
+            "vault profiles prod protect fido2 --provider browser --label phone",
+            "vault profiles prod create --protect fido2 --provider native --touch-only --label home --label spare",
         ] {
             validate(args).unwrap();
         }
         for args in [
-            "vault profiles prod create --device --provider browser --touch-only",
-            "vault profiles prod protect device --provider browser --label first --label second",
+            "vault profiles prod create --protect fido2 --provider browser --touch-only",
+            "vault profiles prod protect fido2 --provider browser --label first --label second",
             "vault profiles prod create --protect passphrase --provider browser",
             "vault profiles prod protect vault --provider native",
         ] {
@@ -1046,9 +1043,8 @@ mod tests {
     #[test]
     fn target_first_and_legacy_profile_forms_agree() {
         for args in [
-            "vault profiles prod create --device",
-            "vault profiles prod create --fido2",
-            "vault profile create prod --fido2",
+            "vault profiles prod create --protect fido2",
+            "vault profile create prod --protect fido2",
         ] {
             let matches = parse(args).unwrap();
             let create = matches
@@ -1059,17 +1055,25 @@ mod tests {
                 .subcommand_matches("create")
                 .unwrap();
             assert_eq!(create.get_one::<String>("name").unwrap(), "prod");
-            assert!(create.get_flag("fido2"));
+            assert_eq!(method(create), "fido2");
             assert!(!create.get_flag("touch-only"));
         }
         for args in [
             "vault profiles prod create --touch-only",
-            "vault profiles prod create --passphrase --fido2",
+            "vault profiles prod create --device",
+            "vault profiles prod create --fido2",
+            "vault profiles prod create --protect device",
+            "vault profiles prod protect device",
+            "vault profiles prod protect --device",
+            "vault profiles prod protect --fido2",
+            "vault profiles prod devices list",
+            "vault devices list",
+            "vault profiles prod create --passphrase --protect fido2",
             "vault profiles prod create --password --fido2",
             "vault profiles prod protect",
             "vault profiles prod verify --recover --spare",
             "vault profiles prod verify --recover --fido-key office",
-            "vault profiles prod create --protect device --with-spare",
+            "vault profiles prod create --protect fido2 --with-spare",
         ] {
             assert!(parse(args).is_err(), "{args}");
         }

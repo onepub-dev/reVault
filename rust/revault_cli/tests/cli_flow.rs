@@ -339,54 +339,45 @@ fn help_is_grouped_and_commands_have_specific_help() {
     let vault_profile_create_help = String::from_utf8_lossy(&vault_profile_create_help.stdout);
     assert!(vault_profile_create_help.contains("Create an ordinary Profile"));
     assert!(
-        vault_profile_create_help.contains("lbx vault profiles production create --protect device")
+        vault_profile_create_help.contains("lbx vault profiles production create --protect fido2")
     );
     assert!(vault_profile_create_help.contains("--label"));
     assert!(vault_profile_create_help.contains("--provider"));
-    assert!(vault_profile_create_help.contains("--protect device --provider browser"));
+    assert!(vault_profile_create_help.contains("--protect fido2 --provider browser"));
     assert!(!vault_profile_create_help.contains("--with-spare"));
     for verb in ["ls", "list"] {
-        let output = run_output(bin, &["vault", "profiles", "devices", verb]);
+        let output = run_output(bin, &["vault", "profiles", "fido2", verb]);
         assert_success(&output);
         let text = String::from_utf8_lossy(&output.stdout);
-        assert!(text.contains("FIDO devices"), "{text}");
+        assert!(text.contains("FIDO2 security keys"), "{text}");
         assert!(!text.contains("Enrolment label"));
     }
-    let missing = run_output(bin, &["vault", "profiles", "devices", "add", "backup"]);
+    let missing = run_output(bin, &["vault", "profiles", "fido2", "add", "backup"]);
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr)
-        .contains("lbx vault profiles production devices add backup"));
+        .contains("lbx vault profiles production fido2 add backup"));
     assert!(!vault_profile_create_help.contains("--fido2"));
-    assert!(vault_profile_create_help.contains("lbx vault profiles production devices add backup"));
+    assert!(!vault_profile_create_help.contains("--device"));
+    assert!(vault_profile_create_help.contains("lbx vault profiles production fido2 add backup"));
     let keys = run_output(bin, &["vault", "profiles", "production", "keys", "--help"]);
     assert_success(&keys);
     let keys = String::from_utf8_lossy(&keys.stdout);
-    let devices = run_output(
-        bin,
-        &["vault", "profiles", "production", "devices", "--help"],
-    );
+    let devices = run_output(bin, &["vault", "profiles", "production", "fido2", "--help"]);
     assert_success(&devices);
     let devices = String::from_utf8_lossy(&devices.stdout);
-    assert!(devices.contains("lbx vault profiles production devices remove backup"));
+    assert!(devices.contains("lbx vault profiles production fido2 remove backup"));
     assert!(devices.contains("--authorise-with"));
-    assert!(devices.contains("devices verify backup"));
+    assert!(devices.contains("fido2 verify backup"));
     let add = run_output(
         bin,
-        &[
-            "vault",
-            "profiles",
-            "production",
-            "devices",
-            "add",
-            "--help",
-        ],
+        &["vault", "profiles", "production", "fido2", "add", "--help"],
     );
     assert_success(&add);
     let add = String::from_utf8_lossy(&add.stdout);
     assert!(add.contains("--provider") && add.contains("browser"));
     assert!(add.contains("may sync"));
     assert!(!devices.contains("--fido-key"));
-    assert!(!keys.contains("devices remove"));
+    assert!(!keys.contains("fido2 remove"));
     assert!(!devices.contains("keys export"));
     for verb in ["history", "rotate", "publish", "export", "fingerprint"] {
         assert!(keys.split_whitespace().any(|word| word == verb));
@@ -637,7 +628,7 @@ fn help_is_grouped_and_commands_have_specific_help() {
         );
     }
     assert!(options.contains("--authorise-with <EXISTING_LABEL>"));
-    assert!(options.contains("enrolled device or browser passkey"));
+    assert!(options.contains("enrolled security key or browser passkey"));
     assert!(options.contains("Required when eligible providers are mixed"));
     assert!(options.contains("any of its eligible credentials may approve"));
 

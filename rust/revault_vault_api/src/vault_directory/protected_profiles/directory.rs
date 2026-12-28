@@ -49,7 +49,7 @@ impl DeviceDirectory {
         self.devices
             .get(name)
             .map(|d| &d.identity)
-            .ok_or_else(|| Error::NotFound(format!("device {name}")))
+            .ok_or_else(|| Error::NotFound(format!("FIDO2 key {name}")))
     }
     /// Unlinked legacy credentials have no global name.
     pub fn owner(&self, c: &FidoCredential) -> Option<&str> {
@@ -66,7 +66,7 @@ impl DeviceDirectory {
     pub fn credential(&self, name: &str, policy: FidoPolicy) -> Result<Option<&FidoCredential>> {
         let device = self.devices.get(name).ok_or_else(|| {
             Error::NotFound(format!(
-                "device {name}. Register it with lbx vault devices add {name}"
+                "FIDO2 key {name}. Register it with lbx vault fido2 add {name}"
             ))
         })?;
         Ok(match policy {
@@ -77,7 +77,7 @@ impl DeviceDirectory {
     fn available(&self, name: &str) -> Result<()> {
         check_label(name, &[])?;
         if self.devices.contains_key(name) {
-            return Err(Error::AlreadyExists(format!("device {name}")));
+            return Err(Error::AlreadyExists(format!("FIDO2 key {name}")));
         }
         Ok(())
     }
@@ -152,7 +152,7 @@ impl VaultDirectory {
             })
         {
             return Err(Error::InvalidInput(
-                "invalid or duplicate device identity".into(),
+                "invalid or duplicate FIDO2 key identity".into(),
             ));
         }
         for p in self.list_protected_profiles()? {
@@ -162,7 +162,9 @@ impl VaultDirectory {
                 .iter()
                 .any(|c| c.id == identity.id)
             {
-                return Err(Error::InvalidInput("use a separate device identity".into()));
+                return Err(Error::InvalidInput(
+                    "use a separate FIDO2 key identity".into(),
+                ));
             }
         }
         dir.devices.insert(
@@ -210,7 +212,7 @@ impl VaultDirectory {
             || info.devices.iter().any(|c| dir.owner(c) == Some(name))
         {
             return Err(Error::AlreadyExists(
-                "device or slot already migrated".into(),
+                "FIDO2 key or slot already migrated".into(),
             ));
         }
         let key = dir

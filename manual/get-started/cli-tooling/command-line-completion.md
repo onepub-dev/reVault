@@ -61,11 +61,11 @@ Press Tab after `lbx vault profiles ` to see available Profiles alongside comman
 ```bash
 lbx vault profiles <Tab>
 lbx vault profiles production <Tab>
-lbx vault profiles production devices verify <Tab>
+lbx vault profiles production fido2 verify <Tab>
 lbx secrets.lbox cat --profile <Tab>
 ```
 
-Device completion reads saved labels, including labels for keys that are unplugged. It never asks you to touch a key. To check which keys are connected, run `lbx vault profiles devices ls`.
+FIDO2 completion reads saved labels, including labels for keys that are unplugged. It never asks you to touch a key. To check which keys are connected, run `lbx vault profiles fido2 ls`.
 
 After opening `secrets.lbox`, try completing a stored path.
 

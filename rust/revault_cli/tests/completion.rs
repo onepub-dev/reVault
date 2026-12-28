@@ -589,12 +589,12 @@ fn dynamic_completion_reads_vault_names_without_exposing_signing_material() {
     };
     let names = complete(&["vault", "profiles", ""]);
     assert!(
-        names.contains("alice") && names.contains("devices") && names.contains("list"),
+        names.contains("alice") && names.contains("fido2") && names.contains("list"),
         "{names}"
     );
     let prefix = complete(&["vault", "profiles", "al"]);
     assert!(
-        prefix.contains("alice") && !prefix.contains("devices"),
+        prefix.contains("alice") && !prefix.contains("fido2"),
         "{prefix}"
     );
     let actions = complete(&["vault", "profiles", "alice", ""]);
@@ -602,17 +602,15 @@ fn dynamic_completion_reads_vault_names_without_exposing_signing_material() {
         actions.contains("protect") && !actions.contains("alice"),
         "{actions}"
     );
-    assert!(complete(&["vault", "profiles", "alice", "devices", ""]).contains("verify"));
-    let add_options = complete(&[
-        "vault", "profiles", "alice", "devices", "add", "backup", "--",
-    ]);
+    assert!(complete(&["vault", "profiles", "alice", "fido2", ""]).contains("verify"));
+    let add_options = complete(&["vault", "profiles", "alice", "fido2", "add", "backup", "--"]);
     assert!(add_options.contains("--authorise-with"), "{add_options}");
     assert!(!add_options.contains("--use-label"), "{add_options}");
     let mut gaps = Vec::new();
     for (words, expected) in [
         (
-            &["vault", "profiles", "alice", "protect", "d"][..],
-            "device",
+            &["vault", "profiles", "alice", "protect", "fi"][..],
+            "fido2",
         ),
         (&["vault", "profiles", "list", "--format", "j"], "json"),
         (

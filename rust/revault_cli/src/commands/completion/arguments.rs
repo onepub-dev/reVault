@@ -63,12 +63,12 @@ fn configure(path: &[&str], arg: Arg) -> Arg {
     let source: Source = match (path, id) {
         (_, "selected-profile")
         | (
-            ["vault", "profiles", "password" | "protect" | "devices" | "verify" | "passphrase" | "keys"],
+            ["vault", "profiles", "password" | "protect" | "fido2" | "verify" | "passphrase" | "keys"],
             "name",
         )
         | (["access", "refresh"] | ["open-key"], "args") => profile_candidates,
         (_, "fido-key")
-        | (["vault", "profiles", "devices" | "keys", "verify" | "remove" | "rename"], "key-name") => {
+        | (["vault", "profiles", "fido2" | "keys", "verify" | "remove" | "rename"], "key-name") => {
             device_labels
         }
         (["vault", "contacts", "restore" | "dismiss"], "name") => contact_candidates,

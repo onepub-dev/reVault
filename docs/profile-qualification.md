@@ -20,16 +20,16 @@ progress window does not prove that verification succeeded.
 
 1. On each host, use a portable test Vault and a disposable key. Repeat with
    a second vendor if available. Use an empty working directory. Run
-   `lbx vault create` and `lbx vault profiles devices ls`. Check permissions
+   `lbx vault create` and `lbx vault profiles fido2 ls`. Check permissions
    and support before registration. Never experiment with production PINs.
-2. Run `lbx vault profiles demo create --protect device --label primary`.
+2. Register each disposable key with `lbx vault fido2 add primary` and `lbx vault fido2 add spare`. Run `lbx vault profiles demo create --protect fido2 --label primary`.
    Save the offline code separately. Check the approval identifies the
    intended Profile. Enter the PIN only into the trusted local prompt.
    Touch only when prompted by the device. Record whether progress text
    distinguishes pending verification from touch. Stop on any PIN rejection.
-3. Run `lbx vault profiles demo devices add spare --authorise-with primary`.
+3. Run `lbx vault profiles demo fido2 add spare --authorise-with primary`.
    Verify primary and spare separately with
-   `lbx vault profiles demo devices verify LABEL`. Disconnect the other key
+   `lbx vault profiles demo fido2 verify LABEL`. Disconnect the other key
    for each check. Repeat with both connected and an explicitly named key.
 4. Use a synthetic file named `proof`. Create a signed archive with
    `lbx proof.lbox create --profile demo`, add it with
@@ -41,7 +41,7 @@ progress window does not prove that verification succeeded.
    requested key while leaving another attached, and present an unsupported
    key. Test both reading and adding a new enrolment. Require a bounded
    failure, no second PIN submission, no secret output and unchanged
-   `lbx vault profiles demo devices list`. Reconnect the original key and
+   `lbx vault profiles demo fido2 list`. Reconnect the original key and
    compare the bytes again in a new command. A progress window closing is
    not evidence that the underlying USB operation was cancelled.
 6. Never generate blocking errors on hardware. Use the simulated CTAP
@@ -72,7 +72,7 @@ recipient before loss.
    `lbx vault restore portable.backup` then `lbx vault verify`. Ordinary
    and explicitly selected reads must fail without approval. Try a wrong
    offline code once. Verify no replacement or downgrade occurred.
-3. Run `lbx vault profiles demo protect device --recover` with the valid
+3. Run `lbx vault profiles demo protect fido2 --recover` with the valid
    offline code. Enrol a different key, save its new recovery material and
    verify it independently. Compare the new public export to the original.
    Reopen and compare the original bytes. Add a second file using the
@@ -218,11 +218,13 @@ write a small known value:
 mkdir -p qualification-12345678/device
 printf 'revault qualification proof\n' > qualification-12345678/device/proof
 revault-tool release hardware run qualification-12345678 device -- vault create
-revault-tool release hardware run qualification-12345678 device -- vault profiles devices ls
-revault-tool release hardware run qualification-12345678 device -- vault profiles demo create --protect device --label primary
-revault-tool release hardware run qualification-12345678 device -- vault profiles demo devices add spare --authorise-with primary
-revault-tool release hardware run qualification-12345678 device -- vault profiles demo devices verify primary
-revault-tool release hardware run qualification-12345678 device -- vault profiles demo devices verify spare
+revault-tool release hardware run qualification-12345678 device -- vault profiles fido2 ls
+revault-tool release hardware run qualification-12345678 device -- vault fido2 add primary
+revault-tool release hardware run qualification-12345678 device -- vault fido2 add spare
+revault-tool release hardware run qualification-12345678 device -- vault profiles demo create --protect fido2 --label primary
+revault-tool release hardware run qualification-12345678 device -- vault profiles demo fido2 add spare --authorise-with primary
+revault-tool release hardware run qualification-12345678 device -- vault profiles demo fido2 verify primary
+revault-tool release hardware run qualification-12345678 device -- vault profiles demo fido2 verify spare
 revault-tool release hardware run qualification-12345678 device -- proof.lbox create --profile demo
 revault-tool release hardware run qualification-12345678 device -- proof.lbox add proof --profile demo
 revault-tool release hardware run qualification-12345678 device -- proof.lbox access list
@@ -291,8 +293,9 @@ revault-tool release hardware run qualification-12345678 recovery -- proof.lbox 
 # Require a wrong offline code to be refused and the Vault unchanged.
 revault-tool release hardware run qualification-12345678 recovery -- vault profiles demo verify --recover
 # Use the valid code to enroll a DIFFERENT disposable key; save the new code privately.
-revault-tool release hardware run qualification-12345678 recovery -- vault profiles demo protect device --recover --label replacement
-revault-tool release hardware run qualification-12345678 recovery -- vault profiles demo devices verify replacement
+revault-tool release hardware run qualification-12345678 recovery -- vault fido2 add replacement
+revault-tool release hardware run qualification-12345678 recovery -- vault profiles demo protect fido2 --recover --label replacement
+revault-tool release hardware run qualification-12345678 recovery -- vault profiles demo fido2 verify replacement
 revault-tool release hardware run qualification-12345678 recovery -- vault profiles demo keys export after.pub
 revault-tool release hardware run qualification-12345678 recovery -- proof.lbox extract proof readback --profile demo --authorise-with replacement
 ```

@@ -135,11 +135,11 @@ fn run_args(args: Vec<String>) -> CliResult<()> {
         // Discovery needs neither a Vault credential nor a session agent.
         if let Some(devices) = command_matches
             .subcommand_matches("profiles")
-            .and_then(|profiles| profiles.subcommand_matches("devices"))
+            .and_then(|profiles| profiles.subcommand_matches("fido2"))
             .filter(|devices| !devices.contains_id("name"))
         {
             if devices.subcommand_name() != Some("list") {
-                return Err(cli_error("Specify the Profile before devices. For example, run `lbx vault profiles production devices add backup`. Find Profile names with `lbx vault profiles list`."));
+                return Err(cli_error("Specify the Profile before fido2. For example, run `lbx vault profiles production fido2 add backup`. Find Profile names with `lbx vault profiles list`."));
             }
             let result = protected::list_connected_devices();
             record_e2e_invocation(command, command_matches, result.is_ok());
@@ -231,10 +231,9 @@ fn run_args(args: Vec<String>) -> CliResult<()> {
                 Some(("keys", sub)) => !sub
                     .subcommand_name()
                     .is_some_and(|action| protected::PROFILE_KEY_ACTIONS.contains(&action)),
-                Some((
-                    "devices" | "verify" | "protect" | "passphrase" | "rename" | "remove",
-                    _,
-                )) => true,
+                Some(("fido2" | "verify" | "protect" | "passphrase" | "rename" | "remove", _)) => {
+                    true
+                }
                 _ => false,
             });
     let supported = protected::supports(command)
@@ -265,7 +264,7 @@ fn run_args(args: Vec<String>) -> CliResult<()> {
         });
     let removing_device = command == "vault"
         && command_matches
-            .subcommand_matches("devices")
+            .subcommand_matches("fido2")
             .is_some_and(|args| args.subcommand_name() == Some("remove"))
         && !matches.get_flag("profile-stdin");
     if !managing

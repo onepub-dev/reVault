@@ -67,7 +67,7 @@ pub(crate) fn registered(
     if let Some(key) = existing {
         let secret = assertion(
             profile,
-            &format!("Grant Profile access to Vault device {name}"),
+            &format!("Grant Profile access to Vault FIDO2 key {name}"),
             key,
             policy,
             salt,

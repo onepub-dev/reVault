@@ -1,4 +1,4 @@
-//! Vault device inventory. A name is never evidence of possession.
+//! Vault FIDO2 key inventory. A name is never evidence of possession.
 use super::*;
 use revault_vault_api::DeviceDirectory;
 use std::collections::BTreeMap;
@@ -7,18 +7,18 @@ pub(crate) fn command() -> Command {
     let named = |action: &'static str, about: &'static str| {
         Command::new(action)
             .about(about)
-            .arg(Arg::new("device").required(true))
+            .arg(Arg::new("key-name").value_name("NAME").required(true))
     };
-    Command::new("devices").about("Manage physical security keys across Profiles")
+    Command::new("fido2").about("Manage physical security keys across Profiles")
         .subcommand_required(true)
-        .subcommand(Command::new("list").visible_alias("ls").about("List registered devices and linked Profiles"))
+        .subcommand(Command::new("list").visible_alias("ls").about("List registered FIDO2 keys and linked Profiles"))
         .subcommand(Command::new("status").about("Show backup coverage and unlinked enrolments"))
         .subcommand(named("add","Register a separate FIDO2 identity with PIN and touch. Grants no Profile access."))
         .subcommand(named("rename","Change the Vault name while keeping local Profile labels").arg(Arg::new("new-name").required(true)))
         .subcommand(named("verify","Test each linked Profile and report missing coverage"))
         .subcommand(named("remove","Review removal of all linked slots. Requires another enrolled key for each Profile.")
             .arg(Arg::new("confirm").long("confirm").action(ArgAction::SetTrue).help("Authorise removal after reviewing the affected Profiles")))
-        .after_help("Register a key before granting it access.\n  lbx vault devices add everyday\n  lbx vault profiles production create --protect device --label everyday\n  lbx vault devices add backup\n  lbx vault profiles production devices add backup\n  lbx vault devices status\n  lbx vault devices remove everyday")
+        .after_help("Register a key before granting it access.\n  lbx vault fido2 add everyday\n  lbx vault profiles production create --protect fido2 --label everyday\n  lbx vault fido2 add backup\n  lbx vault profiles production fido2 add backup\n  lbx vault fido2 status\n  lbx vault fido2 remove everyday")
 }
 
 /// Keep legacy Profile labels usable, but never silently select a different
@@ -36,7 +36,7 @@ pub(super) fn resolve<'a>(
         {
             if found.is_some() {
                 return Err(cli_error(
-                    "Device name conflicts with a local label. Rename the Vault device first.",
+                    "FIDO2 key name conflicts with a local label. Rename the Vault FIDO2 key first.",
                 ));
             }
             found = Some(label.as_str());
@@ -69,7 +69,7 @@ fn inventory(vault: &VaultDirectory, dir: &DeviceDirectory) -> CliResult<Vec<Cov
             }
             if let Some(name) = dir.owner(key) {
                 if linked.insert(name.to_owned(), label).is_some() {
-                    return Err(cli_error("Duplicate device link in Profile"));
+                    return Err(cli_error("Duplicate FIDO2 key link in Profile"));
                 }
             } else {
                 pending.push(label);
@@ -89,14 +89,14 @@ fn inventory(vault: &VaultDirectory, dir: &DeviceDirectory) -> CliResult<Vec<Cov
 pub(crate) fn run(args: &ArgMatches) -> CliResult<()> {
     let (action, sub) = args
         .subcommand()
-        .ok_or_else(|| cli_error("Choose a device action"))?;
+        .ok_or_else(|| cli_error("Choose a FIDO2 action"))?;
     let vault = profile_vault()?;
     let dir = vault.device_directory()?;
     let rows = inventory(&vault, &dir)?;
     if action == "list" {
         if dir.entries().next().is_none() {
             println!(
-                "No registered devices. Use lbx vault devices status to see unlinked enrolments."
+                "No registered FIDO2 keys. Use lbx vault fido2 status to see unlinked enrolments."
             );
         }
         for (name, _) in dir.entries() {
@@ -118,7 +118,7 @@ pub(crate) fn run(args: &ArgMatches) -> CliResult<()> {
             println!("No FIDO2 Profiles.");
         }
         let registered = dir.entries().map(|(name, _)| name).collect::<Vec<_>>();
-        println!("Registered devices [{}]", registered.join(", "));
+        println!("Registered FIDO2 keys [{}]", registered.join(", "));
         for row in rows {
             let missing = registered
                 .iter()
@@ -128,7 +128,7 @@ pub(crate) fn run(args: &ArgMatches) -> CliResult<()> {
                 .join(", ");
             let linked = row.linked.keys().cloned().collect::<Vec<_>>().join(", ");
             let warning = if row.linked.len() < 2 {
-                "  Fewer than two linked devices"
+                "  Fewer than two linked FIDO2 keys"
             } else {
                 ""
             };
@@ -146,14 +146,14 @@ pub(crate) fn run(args: &ArgMatches) -> CliResult<()> {
     let value = |key: &str| {
         sub.get_one::<String>(key)
             .map(String::as_str)
-            .ok_or_else(|| cli_error("Missing device argument"))
+            .ok_or_else(|| cli_error("Missing FIDO2 key name"))
     };
-    let name = value("device")?;
+    let name = value("key-name")?;
     validate_label(name)?;
     match action {
         "add" => {
             if dir.entries().any(|(n, _)| n == name) {
-                return Err(cli_error("Device name already registered"));
+                return Err(cli_error("FIDO2 key name already registered"));
             }
             require_enrolment_terminal()?;
             let existing = dir
@@ -178,7 +178,7 @@ pub(crate) fn run(args: &ArgMatches) -> CliResult<()> {
                     &info,
                     Some(label),
                     None,
-                    &format!("Verify Vault device {name}"),
+                    &format!("Verify Vault FIDO2 key {name}"),
                     false,
                 )?;
                 vault.unlock_fido_profile(&row.profile, &proof)?.lock();
@@ -187,7 +187,7 @@ pub(crate) fn run(args: &ArgMatches) -> CliResult<()> {
             }
             println!("{verified} of {} FIDO2 Profiles verified.", rows.len());
             if verified == 0 || verified != rows.len() {
-                return Err(cli_error("Incomplete device coverage"));
+                return Err(cli_error("Incomplete FIDO2 coverage"));
             }
             return Ok(());
         }
@@ -201,7 +201,7 @@ pub(crate) fn run(args: &ArgMatches) -> CliResult<()> {
                 key_selector(sub),
             )?;
         }
-        _ => return Err(cli_error("Unknown device command")),
+        _ => return Err(cli_error("Unknown FIDO2 command")),
     }
     println!("Update your encrypted Vault backup.");
     Ok(())
@@ -237,12 +237,12 @@ fn remove(
     }
     if blocked {
         return Err(cli_error(
-            "Add a replacement first. Each Profile must retain two unlock routes, including a native device or offline recovery.",
+            "Add a replacement first. Each Profile must retain two unlock routes, including a native key or offline recovery.",
         ));
     }
     if !confirm {
         return Err(cli_error(
-            "Preview only. Repeat with --confirm to remove the device and its linked enrolments.",
+            "Preview only. Repeat with --confirm to remove the key and its linked enrolments.",
         ));
     }
     let mut approvals = BTreeMap::new();
@@ -253,7 +253,7 @@ fn remove(
             &info,
             authoriser.map(|s| resolve(vault, &info, s)).transpose()?,
             Some(label),
-            &format!("Remove lost device {name} ({label})"),
+            &format!("Remove lost key {name} ({label})"),
             false,
         )?;
         approvals.insert(profile.clone(), proof);
@@ -291,7 +291,7 @@ pub(crate) fn migrate_v3(vault: &VaultDirectory) -> CliResult<()> {
                 .any(|c| directory.owner(c) == Some(&name))
             {
                 return Err(cli_error(
-                    "This device already unlocks the Profile. Choose another key.",
+                    "This key already unlocks the Profile. Choose another key.",
                 ));
             }
             let old = fido::unlock(
@@ -299,7 +299,7 @@ pub(crate) fn migrate_v3(vault: &VaultDirectory) -> CliResult<()> {
                 &info,
                 Some(label),
                 None,
-                &format!("Transfer legacy enrolment {label} to Vault device {name}"),
+                &format!("Transfer legacy enrolment {label} to Vault FIDO2 key {name}"),
                 false,
             )?;
             vault.unlock_fido_profile(&profile, &old)?.lock();
@@ -320,8 +320,8 @@ pub(crate) fn migrate_v3(vault: &VaultDirectory) -> CliResult<()> {
 
 fn migration_name(profile: &str, label: &str, existing: &[&str]) -> CliResult<String> {
     eprintln!("Profile {profile}, old enrolment {label}. Connect its original key.");
-    eprintln!("Registered devices [{}]. Reuse a name for the same key or enter a new name to register it.", existing.join(", "));
-    eprint!("Destination device (blank cancels migration): ");
+    eprintln!("Registered FIDO2 keys [{}]. Reuse a name for the same key or enter a new name to register it.", existing.join(", "));
+    eprint!("Destination FIDO2 key (blank cancels migration): ");
     io::stderr().flush()?;
     let mut name = String::new();
     io::stdin().read_line(&mut name)?;

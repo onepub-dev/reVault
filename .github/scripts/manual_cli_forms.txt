@@ -37,30 +37,36 @@ vault profiles work protect pin --recover
 vault profiles work protect passphrase --recover
 vault profiles work verify
 vault profiles production-server create --type password
-vault profiles admin create --protect device
+vault fido2 add primary
+vault fido2 list
+vault fido2 status
+vault fido2 verify backup
+vault fido2 rename backup spare
+vault fido2 remove spare
+vault profiles admin create --protect fido2
 vault profiles production keys rotate
 vault profiles production keys history
 vault profiles default keys fingerprint
 vault profiles default keys publish --format json
 vault profiles default keys export ./default.pub
-vault profiles production create --protect device
-vault profiles production create --protect device --label everyday
-vault profiles production devices add backup
-vault profiles production devices add backup --authorise-with everyday
-vault profiles production devices list
-vault profiles production devices ls
-vault profiles devices ls
-vault profiles production devices remove office --authorise-with everyday
-vault profiles production devices verify backup
+vault profiles production create --protect fido2
+vault profiles production create --protect fido2 --label everyday
+vault profiles production fido2 add backup
+vault profiles production fido2 add backup --authorise-with everyday
+vault profiles production fido2 list
+vault profiles production fido2 ls
+vault profiles fido2 ls
+vault profiles production fido2 remove office --authorise-with everyday
+vault profiles production fido2 verify backup
 vault profiles production verify --authorise-with backup
 vault profiles production verify --recover
-vault profiles signing create --protect device --label everyday --label backup
-vault profiles production protect device --label everyday --label backup
-vault profiles development create --protect device --touch-only
+vault profiles signing create --protect fido2 --label everyday --label backup
+vault profiles production protect fido2 --label everyday --label backup
+vault profiles development create --protect fido2 --touch-only
 vault profiles personal create --protect passphrase
 vault profiles personal passphrase
-vault profiles personal protect device
-vault profiles production protect device --recover
+vault profiles personal protect fido2
+vault profiles production protect fido2 --recover
 vault profiles production keys export production.pub
 release.lbox create --profile production
 release.lbox add manifest.txt --profile production

@@ -49,7 +49,7 @@ Check for `--protect` in `lbx vault profiles admin create --help`. The example u
 For a new production Lockbox, create the owner's Profile on the administrator's desktop. Save the recovery code offline. Use a non-sensitive file named `probe.txt` to verify deployment.
 
 ```bash
-lbx vault profiles admin create --protect device
+lbx vault profiles admin create --protect fido2
 lbx production.lbox create --profile admin
 lbx production.lbox add probe.txt --profile admin
 lbx production.lbox access grant contact:runner --profile admin

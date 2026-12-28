@@ -7,7 +7,7 @@ Your Vault stores Profiles, Contacts and Lockbox records. A passphrase or a mach
 | Scenario | Vault | Profile |
 | --- | --- | --- |
 | Everyday desktop work | Create a portable Vault with `lbx vault create`. Use Auto Open if you trust software running as you. | The ordinary `default` Profile opens with the Vault. |
-| Production releases from the same desktop | Keep the existing Vault. | Create a separate signing Profile with `--protect device`. Each CLI command using its private key requires approval. |
+| Production releases from the same desktop | Keep the existing Vault. | Create a separate signing Profile with `--protect fido2`. Each CLI command using its private key requires approval. |
 | A job running as a dedicated OS user | Run `lbx vault create --machine` as that user on a supported host. | Give the job its own recipient Profile and grant it only the Lockboxes it needs. |
 | A Linux system service starting before login | Use a system machine Vault with `--machine --system`. | Give the service an ordinary recipient and keep an independent owner on another machine. See [Handyman](../../sessions-and-automation/ci-cd.md#handyman-on-linux). |
 
