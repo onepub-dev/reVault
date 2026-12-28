@@ -330,10 +330,11 @@ fn challenge(config: &serde_json::Value) -> [u8; 32] {
 }
 #[test]
 fn browser_loopback_protocol_rotates_token_and_rejects_origin_host_and_replay() {
+    let salt = random();
     let mut worker = None;
     let done = serve(
         Session::new(
-            &[8; 32],
+            &salt,
             &[],
             "synthetic </script>",
             "registration",
@@ -354,7 +355,7 @@ fn browser_loopback_protocol_rotates_token_and_rejects_origin_host_and_replay() 
                 assert!(page.starts_with("HTTP/1.1 200"));
                 assert!(!page.contains("synthetic </script>"));
                 assert!(!page.contains(code.as_str()));
-                assert!(!page.contains(&URL64.encode([8; 32])));
+                assert!(!page.contains(&URL64.encode(salt)));
                 assert!(page.contains("Content-Security-Policy: default-src 'none'"));
                 // Hostile first GET cannot claim state; the legitimate
                 // browser still gets the identical generic page.
@@ -369,7 +370,7 @@ fn browser_loopback_protocol_rotates_token_and_rejects_origin_host_and_replay() 
                 assert!(!paired.contains(code.as_str()));
                 let cfg = config(&paired);
                 assert_eq!(cfg["profile"], "synthetic </script>");
-                assert_eq!(cfg["salt"], URL64.encode([8; 32]));
+                assert_eq!(cfg["salt"], URL64.encode(salt));
                 assert!(pair(&origin, host, &origin, code.as_str()).starts_with("HTTP/1.1 403"));
                 let t = cfg["token"].as_str().unwrap();
                 let registration = post_registration(&challenge(&cfg), &origin);
@@ -422,10 +423,11 @@ fn browser_loopback_protocol_rotates_token_and_rejects_origin_host_and_replay() 
 }
 #[test]
 fn browser_unauthenticated_bootstrap_hides_metadata_and_bounds_guesses() {
+    let salt = random();
     let mut worker = None;
     let closed = serve(
         Session::new(
-            &[29; 32],
+            &salt,
             &[credential()],
             "private-profile-marker",
             "private-operation-marker",
@@ -444,7 +446,7 @@ fn browser_unauthenticated_bootstrap_hides_metadata_and_bounds_guesses() {
                     "private-operation-marker".into(),
                     "/private/target-marker".into(),
                     URL64.encode(SYNTHETIC_ID),
-                    URL64.encode([29; 32]),
+                    URL64.encode(salt),
                     code.to_string(),
                 ] {
                     assert!(!page.contains(&marker), "anonymous page disclosed metadata");
@@ -469,7 +471,7 @@ fn browser_pairing_code_is_consumed_once_under_concurrent_requests() {
     let mut worker = None;
     let cancelled = serve(
         Session::new(
-            &[7; 32],
+            &random(),
             &[credential()],
             "synthetic",
             "verify",
@@ -550,7 +552,7 @@ fn browser_cancellation_and_timeout_close_listener() {
     let (mut worker, mut address) = (None, None);
     let cancelled = serve(
         Session::new(
-            &[8; 32],
+            &random(),
             &[credential()],
             "synthetic",
             "verify",
@@ -594,7 +596,7 @@ fn browser_cancellation_and_timeout_close_listener() {
     assert!(matches!(
         serve(
             Session::new(
-                &[8; 32],
+                &random(),
                 &[credential()],
                 "synthetic",
                 "verify",
@@ -642,7 +644,7 @@ fn browser_virtual_chrome_round_trip() {
         input.flush()?;
         Ok(())
     };
-    let salt = [11; 32];
+    let salt = random();
     let registered = serve(
         Session::new(&salt, &[], "virtual test", "register", None, true).unwrap(),
         &mut launch,
@@ -677,7 +679,7 @@ fn browser_approval_rejects_ambiguous_display_metadata() {
         "",
     ] {
         assert!(Session::new(
-            &[1; 32],
+            &random(),
             std::slice::from_ref(&id),
             "synthetic",
             "verify",
@@ -690,15 +692,8 @@ fn browser_approval_rejects_ambiguous_display_metadata() {
 
 #[test]
 fn native_cancellation_prevents_worker_from_accepting() {
-    let session = Session::new(
-        &[8; 32],
-        &[credential()],
-        "synthetic",
-        "verify",
-        None,
-        false,
-    )
-    .unwrap();
+    let salt = random();
+    let session = Session::new(&salt, &[credential()], "synthetic", "verify", None, false).unwrap();
     let local = Loopback::bind().unwrap();
     let address = local.listener.local_addr().unwrap();
     let stop = AtomicBool::new(true);
@@ -728,7 +723,7 @@ fn final_native_denial_discards_even_a_verified_browser_worker_result() {
     let mut worker = None;
     let verified = serve(
         Session::new(
-            &[8; 32],
+            &random(),
             &[credential()],
             "synthetic",
             "verify",

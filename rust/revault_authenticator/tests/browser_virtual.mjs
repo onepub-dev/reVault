@@ -56,8 +56,20 @@ try {
         let pairedReady=false;
         for(let i=0;i<100;i++){
             try {
-                const p=await call("Runtime.evaluate",{returnByValue:true,expression:`(()=>{const e=document.getElementById("pair-code"); if(!e||!isSecureContext||location.origin!==${JSON.stringify(url)})return false; e.value=${JSON.stringify(code)};document.getElementById("pair").click();return true;})()`});
-                pairedReady=p.result.value;if(pairedReady)break;
+                // Keep executable JavaScript constant; the origin and pairing
+                // code are CDP values, never interpolated into a script.
+                const {result:global}=await call("Runtime.evaluate",{expression:"globalThis"});
+                try {
+                    const p=await call("Runtime.callFunctionOn",{
+                        objectId:global.objectId,returnByValue:true,
+                        functionDeclaration:"function(expectedOrigin, pairingCode) { const e=document.getElementById('pair-code'); if(!e||!isSecureContext||location.origin!==expectedOrigin)return false; e.value=pairingCode;document.getElementById('pair').click();return true; }",
+                        arguments:[{value:url},{value:code}]
+                    });
+                    pairedReady=p.result.value;
+                } finally {
+                    await call("Runtime.releaseObject",{objectId:global.objectId});
+                }
+                if(pairedReady)break;
             } catch {}
             await pause(100);
         }
