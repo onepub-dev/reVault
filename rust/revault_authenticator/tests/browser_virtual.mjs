@@ -14,13 +14,34 @@ try {
         "--disable-sync","--disable-background-networking","--disable-component-update",
         "--disable-default-apps","--disable-extensions","--remote-debugging-port=0",
         "--user-data-dir="+home,"about:blank"
-    ],{stdio:"ignore"});
+    ],{stdio:["ignore","ignore","pipe"]});
+    // Startup occurs before any credential request. Keep only bounded,
+    // classified diagnostics; never log Chrome stderr, paths or page data.
+    let starting=true,startupError,diagnostic="";
+    const startupStatus=new Set();
+    const closed=new Promise(resolve=>child.once("close",resolve));
+    child.on("error",error=>{startupError=error.code||"unknown"});
+    child.stderr.on("data",data=>{
+        if(!starting)return;
+        diagnostic=(diagnostic+data.toString()).slice(-4096);
+        if(/No usable sandbox|namespace sandbox|Failed to move to new namespace|Running as root without --no-sandbox/i.test(diagnostic))startupStatus.add("sandbox unavailable");
+        if(/error while loading shared libraries|cannot open shared object file/i.test(diagnostic))startupStatus.add("missing shared library");
+        if(/Permission denied|Operation not permitted/i.test(diagnostic))startupStatus.add("OS permission failure");
+        if(/DevTools listening/i.test(diagnostic))startupStatus.add("DevTools announced");
+    });
     let port;
-    for(let i=0;i<100;i++){
-        try {port=(await readFile(join(home,"DevToolsActivePort"),"utf8")).split("\n")[0];break}
-        catch {await pause(100)}
+    for(let i=0;i<300;i++){
+        if(startupError||child.exitCode!==null||child.signalCode!==null)break;
+        try {
+            const value=(await readFile(join(home,"DevToolsActivePort"),"utf8")).split("\n")[0];
+            if(/^[0-9]+$/.test(value)&&Number(value)>0&&Number(value)<=65535){port=value;break}
+        } catch {}
+        await pause(100);
     }
-    if(!port) throw new Error("isolated Chrome did not start");
+    if(!port&&(startupError||child.exitCode!==null||child.signalCode!==null))
+        await Promise.race([closed,pause(500)]);
+    starting=false;diagnostic="";
+    if(!port) throw new Error("isolated Chrome did not start (spawn="+(startupError||"ok")+", exit="+child.exitCode+", signal="+child.signalCode+", diagnostics="+([...startupStatus].join(", ")||"none")+")");
     const tabs=await (await fetch("http://127.0.0.1:"+port+"/json/list")).json();
     const page=tabs.find(tab=>tab.type==="page");
     ws=new WebSocket(page.webSocketDebuggerUrl);
@@ -107,7 +128,7 @@ try {
     process.exitCode=1;
 } finally{
     ws?.close();
-    const running=()=>child && child.exitCode===null && child.signalCode===null;
+    const running=()=>child?.pid && child.exitCode===null && child.signalCode===null;
     if(running()){
         const exited=new Promise(resolve=>child.once("exit",resolve));
         child.kill("SIGTERM");
