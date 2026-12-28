@@ -5,7 +5,7 @@ edition = "2021"
 rust-version = "1.95"
 license-file = "../../LICENSE"
 repository = "https://github.com/onepub-dev/reVault"
-description = "Native FIDO2 Profile authentication for reVault"
+description = "Native and local browser FIDO2 Profile authentication for reVault"
 
 [dependencies]
 base64 = "0.23.1"
@@ -13,6 +13,9 @@ ciborium = "0.2.2"
 p256 = { features = ["ecdh", "ecdsa"], version = "0.14" }
 rand = "0.10.4"
 sha2 = "0.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+subtle = "2.6"
 zeroize = { features = ["derive"], version = "1.9" }
 
 [target.'cfg(any(target_os = "linux",target_os = "macos"))'.dependencies]
@@ -21,7 +24,6 @@ hmac-sha256 = "1.1.15"
 async-hid = { version = "0.5.3", default-features = false, features = ["async-io"] }
 async-io = "2"
 futures-lite = "2"
-subtle = "2.6"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -33,4 +35,4 @@ objc2-core-foundation = { version = "0.3.2", features = ["CFUserNotification"] }
 [target.'cfg(windows)'.dependencies]
 async-hid = { version = "0.5.3", default-features = false, features = ["win32"] }
 futures-lite = "2"
-windows-sys = { version = "0.61", features = ["Win32_Networking_WindowsWebServices","Win32_UI_WindowsAndMessaging","Win32_System_Diagnostics_ToolHelp","Win32_Security_Cryptography","Win32_System_Threading","Win32_UI_Input_KeyboardAndMouse"] }
+windows-sys = { version = "0.61", features = ["Win32_Networking_WindowsWebServices","Win32_UI_WindowsAndMessaging","Win32_System_Diagnostics_ToolHelp","Win32_Security_Cryptography","Win32_System_Threading","Win32_UI_Input_KeyboardAndMouse","Win32_UI_Shell"] }

@@ -254,6 +254,22 @@ jobs:
           }
           ${{ matrix.command }}
 
+      # Software-only Chrome virtual authenticator. No real passkey,
+      # browser account, device, store or physical-qualification credit.
+      - name: Set up Node for disposable browser PRF
+        if: matrix.group == 'migrations'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Qualify browser PRF through isolated Vault and CLI
+        if: matrix.group == 'migrations'
+        run: |
+          command -v google-chrome
+          node revault_authenticator/tests/browser_cancel_race.mjs
+          cargo test --locked -p "$(cargo pkgid --manifest-path revault_vault_api/Cargo.toml)" --features revault_authenticator --test browser_virtual_vault -- --ignored --exact browser_virtual_vault_round_trip
+          cargo test --locked -p revault_cli --test browser_virtual_cli -- --ignored --exact browser_virtual_cli_round_trip
+
   platform:
     if: github.event_name != 'push' || github.ref != 'refs/heads/main' || !startsWith(github.event.head_commit.message, '[release candidate] Prepare ')
     name: platform ${{ matrix.os }}

@@ -205,7 +205,8 @@ impl VaultDirectory {
             .iter()
             .position(|n| n == label)
             .ok_or(Error::InvalidKey)?;
-        if dir.owner(&info.devices[index]).is_some()
+        if info.providers[index].is_browser()
+            || dir.owner(&info.devices[index]).is_some()
             || info.devices.iter().any(|c| dir.owner(c) == Some(name))
         {
             return Err(Error::AlreadyExists(
@@ -232,7 +233,12 @@ impl VaultDirectory {
         let mut edits = Vec::new();
         for p in self.list_protected_profiles()? {
             let info = self.protected_unlock_info(&p)?;
-            for (label, key) in info.names.iter().zip(&info.devices) {
+            for ((label, key), provider) in
+                info.names.iter().zip(&info.devices).zip(&info.providers)
+            {
+                if provider.is_browser() {
+                    continue;
+                }
                 if dir.owner(key) == Some(name) {
                     let proof = approvals.get(&p).ok_or(Error::InvalidKey)?;
                     let data = self.edit_profile_key(&p, proof, label, KeyEdit::Remove)?;

@@ -75,7 +75,10 @@ impl VaultDirectory {
         let directory = self.device_directory()?;
         for name in self.list_protected_profiles()? {
             let info = self.protected_unlock_info(&name)?;
-            for device in &info.devices {
+            for (device, provider) in info.devices.iter().zip(&info.providers) {
+                if provider.is_browser() {
+                    continue;
+                }
                 let owner = directory.owner(device).ok_or_else(|| {
                     Error::InvalidOperation(format!(
                         "Incomplete device migration for Profile {name}"

@@ -92,6 +92,29 @@ After replacing a lost key, retest access and make a fresh Vault backup.
 Old backups still accept the old factors. No reset can recover a Profile
 after all independent unlock routes are lost.
 
+## Browser WebAuthn PRF provider (#405, preview)
+
+The native USB/Windows path and its `revault.local` relying party remain
+unchanged. The optional browser provider uses ES256, WebAuthn PRF and
+mandatory signed user verification at the separate `revault.localhost`
+RP. It uses a loopback-only ephemeral port and fresh random subdomain,
+with the exact full origin checked, challenge and matching credential.
+A one-time 80-bit pairing code displayed in a trusted private terminal
+or native dialog gates all Profile/credential metadata and callback
+authority, rather than allowing whoever first fetches the page to pair. Provider
+metadata is authenticated in a versioned RPP2 Profile record, so older
+RPP1-only software fails closed instead of dropping the provider metadata.
+Native-only records retain RPP1. Browser-only Profiles require offline
+recovery, irrespective of the number of potentially synced passkeys.
+
+A browser passkey is not proof of separate physical hardware or individual
+transaction approval. The PRF extension result is made available by the
+trusted local browser; it is not independently signed as a client extension
+output. reVault verifies the fresh signed assertion before accepting it,
+then the encrypted Profile verifies the actual derived secret on unlock.
+See [browser passkey security and qualification](../browser-passkey-qualification.md)
+for request-channel details, trust limitations and manual checks.
+
 ## Transition and qualification
 
 Allow changing protection on non-container key pairs, preserving generation history. Recommend a fresh owner when historical exposure matters. The default signing key can

@@ -1517,7 +1517,15 @@ fn list_profiles_with_format(format: OutputFormat) -> CliResult<()> {
             "key-pair"
         };
         let protection = if let Some(info) = protected {
+            let browser_count = info
+                .providers
+                .iter()
+                .filter(|provider| provider.is_browser())
+                .count();
             let method = match info.policy {
+                Some(revault_vault_api::FidoPolicy::Pin) if browser_count > 0 => {
+                    "FIDO2 user verification"
+                }
                 None if info.desktop_pin => "Profile PIN",
                 None => "passphrase",
                 Some(revault_vault_api::FidoPolicy::Pin) => "FIDO2 PIN + touch",
@@ -1525,10 +1533,19 @@ fn list_profiles_with_format(format: OutputFormat) -> CliResult<()> {
             };
             format!(
                 "{method}{}{}",
-                match info.devices.len() {
-                    0 => String::new(),
-                    1 => ", 1 key".into(),
-                    n => format!(", {n} keys"),
+                if browser_count > 0 {
+                    format!(
+                        ", {} native, {} browser passkey{} (may sync)",
+                        info.devices.len() - browser_count,
+                        browser_count,
+                        if browser_count == 1 { "" } else { "s" }
+                    )
+                } else {
+                    match info.devices.len() {
+                        0 => String::new(),
+                        1 => ", 1 key".into(),
+                        n => format!(", {n} keys"),
+                    }
                 },
                 if info.recovery { ", recovery" } else { "" }
             )

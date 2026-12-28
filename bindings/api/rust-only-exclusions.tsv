@@ -137,12 +137,17 @@ update_contact_restoration	CLI migration reminder and interrupted access-grant r
 wrapped_grant_digest	CLI migration reminder and interrupted access-grant reconciliation.
 add_device	Native Profile enrolment builder. The ABI has no hardware challenge, desktop PIN or recovery secret transport.
 add_named_device	Native Profile enrolment builder. The ABI has no hardware challenge, desktop PIN or recovery secret transport.
+add_named_device_with_provider	Native-only FIDO2 enrolment builder records the provider of a locally verified assertion.
+browser	Native-only browser FIDO2 provider constructor; the generic ABI has no WebAuthn assertion or PRF transport.
+is_browser	Native-only FIDO2 provider metadata; the generic ABI has no hardware or browser enrolment management.
 challenge	Native Profile enrolment builder. The ABI has no hardware challenge, desktop PIN or recovery secret transport.
 check_new_key	Native Profile enrolment builder. The ABI has no hardware challenge, desktop PIN or recovery secret transport.
 fido2	Native Profile enrolment builder. The ABI has no hardware challenge, desktop PIN or recovery secret transport.
 set_recovery	Native Profile enrolment builder. The ABI has no hardware challenge, desktop PIN or recovery secret transport.
 desktop_pin	Native Profile enrolment builder. The ABI has no hardware challenge, desktop PIN or recovery secret transport.
 add_profile_key	Native factor management uses the command-scoped unlock handle and locally verified credentials.
+add_profile_key_with_provider	Native-only provider-aware factor management requires a locally verified assertion.
+rename_profile_key	Native-only factor label management requires a locally verified enrolled credential.
 remove_profile_key	Native factor management uses the command-scoped unlock handle and locally verified credentials.
 replace_profile_factors	Native-only credential administration or metadata outside the scoped file access API.
 protect_with_vault	Native-only credential administration or metadata outside the scoped file access API.

@@ -6,8 +6,8 @@ use crate::secret_prompt::profile_secret;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 pub(super) use fido::approval_target;
 use revault_vault_api::{
-    FidoCredential, FidoPolicy, ProfileEnrollment, ProtectedProfile, ProtectedProfileInfo,
-    SecretString, VaultDirectory,
+    FidoCredential, FidoPolicy, FidoProvider, ProfileEnrollment, ProtectedProfile,
+    ProtectedProfileInfo, SecretString, VaultDirectory,
 };
 use std::io::{self, IsTerminal, Write};
 use zeroize::Zeroizing;
@@ -141,7 +141,27 @@ fn flag(name: &'static str, help: &'static str) -> Arg {
         .help(help)
 }
 
-pub(super) fn factor_args() -> [Arg; 4] {
+fn provider_arg() -> Arg {
+    Arg::new("provider")
+        .long("provider")
+        .value_name("PROVIDER")
+        .value_parser(["native", "browser"])
+        .help("Choose the new credential provider (native by default). Browser passkeys may sync and require user verification.")
+}
+
+fn enrolment_provider(args: &ArgMatches) -> FidoProvider {
+    match args
+        .try_get_one::<String>("provider")
+        .ok()
+        .flatten()
+        .map(String::as_str)
+    {
+        Some("browser") => FidoProvider::browser(),
+        _ => FidoProvider::Native,
+    }
+}
+
+pub(super) fn factor_args() -> [Arg; 5] {
     [
         Arg::new("key-name")
             .long("label")
@@ -149,7 +169,8 @@ pub(super) fn factor_args() -> [Arg; 4] {
             .value_name("NAME")
             .requires("method")
             .action(ArgAction::Append)
-            .help("Select a registered Vault device (default primary). Repeat --label once to enrol two devices without a recovery code."),
+            .help("Select a registered Vault device or name a browser passkey (default primary). Repeat --label once for two native devices without a recovery code. Browser enrolment uses one label and offline recovery."),
+        provider_arg().requires("method"),
         flag(
             "fido2",
             "Protect this Profile with a FIDO2 device. Requires PIN and touch by default.",
@@ -190,11 +211,25 @@ pub(super) fn method(args: &ArgMatches) -> &str {
 }
 
 pub(super) fn validate_method(args: &ArgMatches) -> CliResult<()> {
-    if method(args) != "device" && (args.contains_id("key-name") || args.get_flag("touch-only")) {
+    if method(args) != "device"
+        && (args.contains_id("key-name")
+            || args.contains_id("provider")
+            || args.get_flag("touch-only"))
+    {
         return Err(cli_error("Device options require device protection."));
     }
     if method(args) == "device" {
-        enrolment_labels(args)?;
+        let (_, second) = enrolment_labels(args)?;
+        if enrolment_provider(args).is_browser() {
+            if args.get_flag("touch-only") {
+                return Err(cli_error(
+                    "Browser passkeys require user verification; --touch-only is unavailable.",
+                ));
+            }
+            if second.is_some() {
+                return Err(cli_error("Enrol one browser passkey with offline recovery first. Add further devices with devices add LABEL."));
+            }
+        }
     }
     Ok(())
 }
@@ -235,7 +270,7 @@ pub(super) fn commands() -> [Command; 5] {
     let recovery = || {
         flag("recover", "Use the offline recovery code for this unlock.").conflicts_with("fido-key")
     };
-    let devices = named("devices", "List connected security keys or manage a Profile’s enrolments.")
+    let devices = named("devices", "List connected security keys or manage a Profile’s native and browser enrolments.")
         .mut_arg("name", |arg| arg.required(false).value_name("NAME"))
         .override_usage("lbx vault profiles devices ls\n       lbx vault profiles <NAME> devices <COMMAND>")
         .arg_required_else_help(true)
@@ -246,11 +281,12 @@ pub(super) fn commands() -> [Command; 5] {
             .override_usage("lbx vault profiles [NAME] devices list")
             .after_help("Examples:\n  lbx vault profiles devices ls\n  lbx vault profiles production devices ls\n  lbx vault profiles production devices verify backup"))
         .subcommand(Command::new("add")
-            .about("Grant access to a registered Vault device using an enrolled key.")
-            .override_usage("lbx vault profiles <NAME> devices add <DEVICE> [--authorise-with <EXISTING_LABEL>]")
-            .arg(Arg::new("key-name").value_name("DEVICE").required(true)
-                .help("A registered Vault device name, such as backup or office."))
-            .after_help("Example: lbx vault profiles production devices add backup --authorise-with primary\nFirst register backup with lbx vault devices add backup. Approve with primary, then connect backup. Each PIN belongs to the physical device used at that step."))
+            .about("Authorise with an enrolled device, then register the new device.")
+            .override_usage("lbx vault profiles <NAME> devices add <NEW_LABEL> [--provider native|browser] [--authorise-with <EXISTING_LABEL>]")
+            .arg(Arg::new("key-name").value_name("NEW_LABEL").required(true)
+                .help("A registered Vault device or new browser label, such as backup or office."))
+            .arg(provider_arg())
+            .after_help("Examples:\n  lbx vault profiles production devices add backup --authorise-with primary\n  lbx vault profiles production devices add laptop --provider browser --authorise-with primary\nFirst register native devices with lbx vault devices add. Approve with the enrolled credential; for a native device connect the new key. Browser passkeys may sync and are not proof of independent physical devices."))
         .subcommand(Command::new("verify")
             .about("Test only the enrolment with this label, then lock the Profile again.")
             .override_usage("lbx vault profiles <NAME> devices verify <LABEL>")
@@ -259,6 +295,11 @@ pub(super) fn commands() -> [Command; 5] {
             .about("Remove one enrolment. Keep two unlock routes.")
             .override_usage("lbx vault profiles <NAME> devices remove <LABEL>")
             .arg(Arg::new("key-name").value_name("LABEL").required(true)))
+        .subcommand(Command::new("rename")
+            .about("Rename an enrolment label without changing its provider or credential.")
+            .override_usage("lbx vault profiles <NAME> devices rename <LABEL> <NEW_LABEL> [--authorise-with <EXISTING_LABEL>]")
+            .arg(Arg::new("key-name").value_name("LABEL").required(true))
+            .arg(Arg::new("new-key-name").value_name("NEW_LABEL").required(true)))
         .after_help("Examples:\n  lbx vault profiles production devices list\n  lbx vault profiles production devices add backup\n  lbx vault profiles production devices verify backup\n  lbx vault profiles production devices remove backup");
     // Keep existing scripts working without advertising device actions under keys.
     let keys = named("keys", "Manage the Profile’s cryptographic keys.")
@@ -286,7 +327,7 @@ pub(super) fn commands() -> [Command; 5] {
             "Replace the unlock methods while preserving the Profile’s keys or generated password.",
         )
         .override_usage("lbx vault profiles <NAME> protect <METHOD> [OPTIONS]")
-        .after_help("Examples:\n  lbx vault profiles production protect device --label everyday\n  lbx vault profiles production protect device --label everyday --label backup\n\nChoose the labels yourself. One device includes an offline recovery code. Two devices replace that code. Changing protection replaces all existing unlock methods.")
+        .after_help("Examples:\n  lbx vault profiles production protect device --label everyday\n  lbx vault profiles production protect device --label everyday --label backup\n  lbx vault profiles production protect device --provider browser --label laptop\n\nChoose the labels yourself. One device includes an offline recovery code. Two native devices replace that code; browser enrolment always starts with offline recovery. Changing protection replaces all existing unlock methods.")
         .arg(
             Arg::new("protection")
                 .value_name("METHOD")
@@ -367,7 +408,7 @@ fn require_enrolment_terminal() -> CliResult<()> {
     }
     if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
         return Err(cli_error(
-            "a private terminal is required for hardware enrolment",
+            "a private terminal is required for device enrolment",
         ));
     }
     Ok(())
@@ -379,7 +420,7 @@ fn swap_key(label: &str) -> CliResult<()> {
         return Ok(());
     }
     eprint!(
-        "Remove the device you just used. Connect the new device for {label} and press Enter: "
+        "If you used a native device, remove it. Connect the new native device for {label} and press Enter: "
     );
     io::stderr().flush()?;
     if io::stdin().read_line(&mut String::new())? == 0 {
@@ -453,21 +494,32 @@ fn enrollment(
         } else {
             FidoPolicy::Pin
         };
+        // Confirm the complete setup before starting any new authorisation.
+        validate_method(args)?;
+        let provider = enrolment_provider(args);
         let mut factors = ProfileEnrollment::fido2(policy)?;
         let (label, second) = enrolment_labels(args)?;
-        let directory = vault.device_directory()?;
-        directory.identity(label)?;
-        if let Some(other) = second {
-            directory.identity(other)?;
-        }
-        let (key, response) = fido::registered(vault, name, label, policy, factors.challenge())?;
-        factors.add_named_device(label, key, response)?;
-        if let Some(label) = second {
-            swap_key(label)?;
+        if provider.is_browser() {
+            let (key, response) =
+                fido::enrol(name, policy, factors.challenge(), label, &[], &provider)?;
+            factors.add_named_device_with_provider(label, key, response, provider)?;
+        } else {
+            let directory = vault.device_directory()?;
+            directory.identity(label)?;
+            if let Some(other) = second {
+                directory.identity(other)?;
+            }
             let (key, response) =
                 fido::registered(vault, name, label, policy, factors.challenge())?;
             factors.add_named_device(label, key, response)?;
-        } else {
+            if let Some(label) = second {
+                swap_key(label)?;
+                let (key, response) =
+                    fido::registered(vault, name, label, policy, factors.challenge())?;
+                factors.add_named_device(label, key, response)?;
+            }
+        }
+        if second.is_none() {
             factors.set_recovery(recovery_code(name)?)?;
         }
         return Ok(factors);
@@ -574,6 +626,11 @@ fn validate_label(label: &str) -> CliResult<()> {
 }
 
 pub(super) fn list_connected_devices() -> CliResult<()> {
+    #[cfg(all(test, target_os = "linux"))]
+    if super::hardware_fixture::active() {
+        println!("No connected FIDO devices visible.");
+        return Ok(());
+    }
     let devices = revault_authenticator::connected_devices()?;
     if devices.is_empty() {
         println!("No connected FIDO devices visible.");
@@ -599,10 +656,20 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
         .ok_or_else(|| cli_error("missing device command"))?;
     if action == "list" {
         let directory = vault.device_directory()?;
-        for (label, credential) in info.names.iter().zip(&info.devices) {
-            println!("Enrolment label: {label}");
-            if let Some(device) = directory.owner(credential) {
-                println!("Vault device: {device}");
+        for ((label, provider), credential) in
+            info.names.iter().zip(&info.providers).zip(&info.devices)
+        {
+            let description = match provider {
+                FidoProvider::Native => "native security device",
+                FidoProvider::Browser { .. } => {
+                    "browser passkey (may sync; not proof of a separate physical device)"
+                }
+            };
+            println!("Enrolment label: {label} [{description}]");
+            if !provider.is_browser() {
+                if let Some(device) = directory.owner(credential) {
+                    println!("Vault device: {device}");
+                }
             }
         }
         println!(
@@ -639,24 +706,64 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
         return Ok(());
     }
     let remove = action == "remove";
-    if remove {
-        if !info.names.iter().any(|n| n == label) {
-            return Err(cli_error("key is not enrolled"));
-        }
-        if info.devices.len() + usize::from(info.recovery) <= 2 {
-            return Err(cli_error("keep two unlock routes. Add a key first"));
-        }
+    let rename = action == "rename";
+    let provider = enrolment_provider(sub);
+    let new_label = if rename {
+        Some(
+            sub.get_one::<String>("new-key-name")
+                .ok_or_else(|| cli_error("missing new enrolment label"))?
+                .as_str(),
+        )
     } else {
-        let dir = vault.device_directory()?;
-        dir.identity(label)?;
-        if info.devices.iter().any(|c| dir.owner(c) == Some(label)) {
-            return Err(cli_error("This device already has access to the Profile."));
+        None
+    };
+    if remove || rename {
+        let index = info
+            .names
+            .iter()
+            .position(|n| n == label)
+            .ok_or_else(|| cli_error("key is not enrolled"))?;
+        if remove {
+            if info.devices.len() + usize::from(info.recovery) <= 2 {
+                return Err(cli_error("keep two unlock routes. Add a key first"));
+            }
+            if !info.recovery
+                && info
+                    .providers
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| *i != index)
+                    .all(|(_, p)| p.is_browser())
+            {
+                return Err(cli_error("Keep offline recovery or at least one native device. Browser passkeys may sync."));
+            }
+        }
+        if let Some(new_label) = new_label {
+            validate_label(new_label)?;
+            if info.names.iter().any(|n| n == new_label) {
+                return Err(cli_error("Choose a new unique enrolment label."));
+            }
+        }
+    } else if action == "add" {
+        if !provider.is_browser() {
+            let dir = vault.device_directory()?;
+            dir.identity(label)?;
+            if info.devices.iter().any(|c| dir.owner(c) == Some(label)) {
+                return Err(cli_error("This device already has access to the Profile."));
+            }
+        }
+        if provider.is_browser() && policy != FidoPolicy::Pin {
+            return Err(cli_error("Browser passkeys require user verification. Replace touch-only protection before adding one."));
         }
         info.check_new_key(label)?;
         require_enrolment_terminal()?;
+    } else {
+        return Err(cli_error("unknown device command"));
     }
     let operation = if remove {
         format!("Authorise removal of device {label}")
+    } else if let Some(new_label) = new_label {
+        format!("Authorise renaming device {label} to {new_label}")
     } else {
         format!("Authorise adding device {label}")
     };
@@ -673,11 +780,26 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
     if remove {
         vault.remove_profile_key(name, &current, label)?;
         eprintln!("Earlier Vault backups retain the removed credential.");
+    } else if let Some(new_label) = new_label {
+        vault.rename_profile_key(name, &current, label, new_label)?;
     } else {
         vault.unlock_fido_profile(name, &current)?.lock();
-        swap_key(label)?;
-        let (key, response) = fido::registered(vault, name, label, policy, &info.salt)?;
-        vault.add_profile_key(name, &current, label, key, &response)?;
+        if provider.is_browser() {
+            let existing = info
+                .devices
+                .iter()
+                .zip(&info.providers)
+                .filter(|(_, registered)| registered.is_browser() == provider.is_browser())
+                .map(|(key, _)| key.clone())
+                .collect::<Vec<_>>();
+            let (key, response) =
+                fido::enrol(name, policy, &info.salt, label, &existing, &provider)?;
+            vault.add_profile_key_with_provider(name, &current, label, key, &response, provider)?;
+        } else {
+            swap_key(label)?;
+            let (key, response) = fido::registered(vault, name, label, policy, &info.salt)?;
+            vault.add_profile_key(name, &current, label, key, &response)?;
+        }
     }
     println!("Profile {name} key {label} {action} succeeded. Update your Vault backup.");
     Ok(())
@@ -762,7 +884,10 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
             if action == "protect" {
                 eprintln!("Replacing all current unlock methods, including all named keys and recovery. Old backups keep their old credentials.");
             }
-            if action == "protect" && method(args) == "device" {
+            if action == "protect"
+                && method(args) == "device"
+                && !enrolment_provider(args).is_browser()
+            {
                 eprint!("Connect the new key and press Enter to enrol it: ");
                 io::stderr().flush()?;
                 if !io::stdin().is_terminal() || io::stdin().read_line(&mut String::new())? == 0 {
@@ -810,6 +935,12 @@ mod tests {
     fn named_keys_are_target_first() {
         for args in [
             "vault profiles prod create --device --label office",
+            "vault profiles prod create --protect device --provider browser --label laptop",
+            "vault profiles prod create --type password --protect device --provider browser",
+            "vault profiles prod create --device --provider native",
+            "vault profiles prod protect device --provider browser --recover",
+            "vault profiles prod devices add laptop --provider browser --authorise-with home",
+            "vault profiles prod devices rename laptop newlaptop --authorise-with home",
             "vault profiles prod protect --device --label home",
             "vault profiles prod devices verify travel",
             "vault profiles prod devices list",
@@ -829,6 +960,13 @@ mod tests {
         }
         for args in [
             "vault profiles prod devices verify",
+            "vault profiles prod devices verify travel --provider browser",
+            "vault profiles prod devices remove travel --provider browser",
+            "vault profiles prod devices add travel --provider unknown",
+            "vault profiles prod devices rename travel",
+            "vault profiles prod devices rename travel newtravel --provider browser",
+            "vault profiles prod create --provider browser",
+            "bag.lbox cat manifest --provider browser",
             "vault profiles prod devices verify travel --recover",
             "vault profiles prod devices verify travel --authorise-with office",
             "vault profiles prod devices verify travel --spare",
@@ -848,6 +986,36 @@ mod tests {
             assert!(parse(args).is_err(), "{args}");
         }
     }
+    #[test]
+    fn browser_enrolment_requires_verified_device_and_one_label() {
+        let validate = |args: &str| {
+            let matches = parse(args).unwrap();
+            let (_, sub) = matches
+                .subcommand_matches("vault")
+                .unwrap()
+                .subcommand_matches("profiles")
+                .unwrap()
+                .subcommand()
+                .unwrap();
+            validate_method(sub)
+        };
+        for args in [
+            "vault profiles prod create --protect device --provider browser",
+            "vault profiles prod protect device --provider browser --label phone",
+            "vault profiles prod create --device --provider native --touch-only --label home --label spare",
+        ] {
+            validate(args).unwrap();
+        }
+        for args in [
+            "vault profiles prod create --device --provider browser --touch-only",
+            "vault profiles prod protect device --provider browser --label first --label second",
+            "vault profiles prod create --protect passphrase --provider browser",
+            "vault profiles prod protect vault --provider native",
+        ] {
+            assert!(validate(args).is_err(), "{args}");
+        }
+    }
+
     #[test]
     fn pin_is_a_profile_method_only() {
         for args in [

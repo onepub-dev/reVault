@@ -68,7 +68,7 @@ fn configure(path: &[&str], arg: Arg) -> Arg {
         )
         | (["access", "refresh"] | ["open-key"], "args") => profile_candidates,
         (_, "fido-key")
-        | (["vault", "profiles", "devices" | "keys", "verify" | "remove"], "key-name") => {
+        | (["vault", "profiles", "devices" | "keys", "verify" | "remove" | "rename"], "key-name") => {
             device_labels
         }
         (["vault", "contacts", "restore" | "dismiss"], "name") => contact_candidates,
@@ -94,6 +94,7 @@ fn configure(path: &[&str], arg: Arg) -> Arg {
         (["vault", "forms", _, _], "target") => form_candidates,
         (["vault", "forms", "field-description", _], "field-id") => vault_fields,
         (["forms", "field-description", _], "field-id") => archive_fields,
+        (_, "provider") => return choices(arg, &["native", "browser"]),
         (_, "jobs") => return choices(arg, &["auto", "1"]),
         (_, "shell") => return choices(arg, &["bash", "zsh", "fish", "powershell", "elvish"]),
         (_, "fingerprint-channel") => {
