@@ -1583,7 +1583,12 @@ fn top_level_help_pins_command_groups_and_hidden_commands() {
         );
     }
 
-    for removed in ["key", "trust", "list", "ls", "doctor"] {
+    for verb in ["list", "ls"] {
+        let output = run_output(bin, &["vault", verb, "--help"]);
+        assert_success(&output);
+        assert!(String::from_utf8_lossy(&output.stdout).contains("List Vaults and file access"));
+    }
+    for removed in ["key", "trust", "doctor"] {
         let output = run_output(bin, &["vault", removed, "--help"]);
         assert!(!output.status.success());
         assert!(String::from_utf8_lossy(&output.stderr).contains("unrecognized subcommand"));
