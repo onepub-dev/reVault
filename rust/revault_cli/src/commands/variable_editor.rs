@@ -471,7 +471,21 @@ fn ask_name(
 }
 
 fn import_paste(lb: &mut revault_lockbox_api::Lockbox) -> CliResult<bool> {
-    use super::variable_import::parse;
+    use super::variable_import::{is_unencrypted, parse, UNENCRYPTED_WARNING};
+    if is_unencrypted(lb) {
+        write!(
+            Out,
+            "\r\n{UNENCRYPTED_WARNING}\r\nImport into this unencrypted Lockbox? [y/N]\r\n"
+        )?;
+        match key()? {
+            Key::Byte(b'y') => {}
+            Key::Paste => {
+                paste()?;
+                return Ok(false);
+            }
+            _ => return Ok(false),
+        }
+    }
     Out.write_all(b"\r\nImport from paste: paste one bracketed block (hidden) | Esc Cancel\r\n")?;
     if key()? != Key::Paste {
         return Ok(false);

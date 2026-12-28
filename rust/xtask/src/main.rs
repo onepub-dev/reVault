@@ -6,6 +6,7 @@ mod e2e;
 mod format_staged;
 mod install;
 mod quality;
+mod secure_memory_tests;
 mod sleep;
 
 use std::env;
@@ -51,6 +52,7 @@ fn internal_dev(args: &[String]) -> Result<(), String> {
         "clippy-frozen" => no_args(task, rest, quality::clippy_frozen),
         "generate-api-docs" => no_args(task, rest, quality::generate_api_docs),
         "install-cli" => no_args(task, rest, install::cli),
+        "test-secure-memory-isolated" => no_args(task, rest, secure_memory_tests::isolated),
         "test-cli-e2e" => no_args(task, rest, e2e::cli),
         "build-cli" => build::cli(rest),
         "run-network-tests" => no_args(task, rest, quality::run_network_tests),

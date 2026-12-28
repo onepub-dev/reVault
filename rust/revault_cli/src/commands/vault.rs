@@ -245,6 +245,7 @@ fn vault_lockbox_matches(matches: &ArgMatches) -> CliResult<()> {
         "list" | "ls" => list_known_lockboxes_with_format(
             output_format_from_matches(sub)?,
             sub.get_flag("with-description"),
+            sub.get_flag("verbose"),
         ),
         "remember" => remember_known_lockbox_path(&lockbox_operand(
             sub,
@@ -1633,8 +1634,46 @@ fn list_contacts_with_format(format: OutputFormat) -> CliResult<()> {
     Ok(())
 }
 
-fn list_known_lockboxes_with_format(format: OutputFormat, with_description: bool) -> CliResult<()> {
+#[derive(Default)]
+pub(super) struct OwnerProfiles(std::collections::HashMap<String, Option<String>>);
+
+impl OwnerProfiles {
+    pub(super) fn load(vault: &VaultDirectory) -> Self {
+        Self::from_entries(vault.profile_signing_fingerprints().unwrap_or_default())
+    }
+
+    fn from_entries(entries: Vec<(String, String)>) -> Self {
+        let mut profiles = Self::default();
+        for (fingerprint, name) in entries {
+            profiles
+                .0
+                .entry(fingerprint)
+                .and_modify(|existing| {
+                    if existing.as_ref() != Some(&name) {
+                        *existing = None;
+                    }
+                })
+                .or_insert(Some(name));
+        }
+        profiles
+    }
+
+    pub(super) fn resolve(&self, fingerprint: &str) -> &str {
+        match self.0.get(fingerprint) {
+            Some(Some(name)) => name,
+            Some(None) => "(ambiguous)",
+            None => "(unknown)",
+        }
+    }
+}
+
+fn list_known_lockboxes_with_format(
+    format: OutputFormat,
+    with_description: bool,
+    verbose: bool,
+) -> CliResult<()> {
     let vault = default_vault()?;
+    let profiles = OwnerProfiles::load(&vault);
     // The Vault lists aliases by name, so keep the first alias for each identity.
     let mut first_alias = std::collections::HashMap::new();
     for alias in vault.list_lockbox_aliases()? {
@@ -1648,10 +1687,19 @@ fn list_known_lockboxes_with_format(format: OutputFormat, with_description: bool
     });
     let rows = lockboxes
         .iter()
-        .map(|lockbox| known_lockbox_list_row(lockbox, with_description))
+        .map(|lockbox| known_lockbox_list_row(lockbox, with_description, &vault, &profiles))
         .collect::<Vec<_>>();
     match format {
-        OutputFormat::Table => print_known_lockbox_table(&rows, with_description),
+        OutputFormat::Table => {
+            let mut rows = rows;
+            for row in &mut rows {
+                row.owner = row.owner_profile.clone();
+                if verbose && row.owner_fingerprint != "-" {
+                    row.owner.push_str(&format!(" ({})", row.owner_fingerprint));
+                }
+            }
+            print_known_lockbox_table(&rows, with_description)
+        }
         OutputFormat::Tsv | OutputFormat::Json => {
             let rows = rows
                 .into_iter()
@@ -1661,10 +1709,13 @@ fn list_known_lockboxes_with_format(format: OutputFormat, with_description: bool
                         fields.push(row.description);
                     }
                     fields.push(row.path);
+                    if format == OutputFormat::Json {
+                        fields.extend([row.owner_profile, row.owner_fingerprint]);
+                    }
                     fields
                 })
                 .collect::<Vec<_>>();
-            let headers = if with_description {
+            let mut headers = if with_description {
                 vec![
                     "name",
                     "state",
@@ -1677,6 +1728,9 @@ fn list_known_lockboxes_with_format(format: OutputFormat, with_description: bool
             } else {
                 vec!["name", "state", "owner", "size", "lockbox_id", "path"]
             };
+            if format == OutputFormat::Json {
+                headers.extend(["owner_profile", "owner_fingerprint"]);
+            }
             print_records(&headers, rows, format)?;
         }
     }
@@ -1687,6 +1741,8 @@ struct KnownLockboxListRow {
     name: String,
     state: String,
     owner: String,
+    owner_profile: String,
+    owner_fingerprint: String,
     size: String,
     lockbox_id: String,
     description: String,
@@ -1696,19 +1752,32 @@ struct KnownLockboxListRow {
 fn known_lockbox_list_row(
     lockbox: &revault_vault_api::KnownLockbox,
     with_description: bool,
+    vault: &VaultDirectory,
+    profiles: &OwnerProfiles,
 ) -> KnownLockboxListRow {
     let path = Path::new(&lockbox.path);
     let mut owner = "-".to_string();
+    let mut owner_profile = "(unavailable)".to_string();
+    let mut owner_fingerprint = "-".to_string();
     let mut size = "-".to_string();
     let state = match fs::metadata(path) {
         Ok(metadata) => {
             size = human_size(metadata.len());
             if let Ok(inspection) = Lockbox::inspect_file(path) {
-                owner = if inspection.owner_signed {
-                    "signed".to_string()
-                } else {
-                    "unsigned".to_string()
-                };
+                if inspection.header_readable && inspection.lockbox_id == lockbox.lockbox_id {
+                    if inspection.owner_signed {
+                        owner = "signed".to_string();
+                        owner_fingerprint = vault
+                            .remembered_owner_fingerprint(inspection.lockbox_id)
+                            .ok()
+                            .flatten()
+                            .unwrap_or_else(|| "-".into());
+                        owner_profile = profiles.resolve(&owner_fingerprint).to_string();
+                    } else {
+                        owner = "unsigned".to_string();
+                        owner_profile = "(unsigned)".to_string();
+                    }
+                }
             }
             "present"
         }
@@ -1738,6 +1807,8 @@ fn known_lockbox_list_row(
             .to_string(),
         state,
         owner,
+        owner_profile,
+        owner_fingerprint,
         size,
         lockbox_id: lockbox.lockbox_id.to_string(),
         description,
@@ -2179,6 +2250,20 @@ mod tests {
     };
     use revault_publish_protocol::protocol::Status;
     use revault_publish_protocol::ClientError;
+
+    #[test]
+    fn owner_profiles_require_one_distinct_name() {
+        let profiles = super::OwnerProfiles::from_entries(vec![
+            ("a".into(), "work".into()),
+            ("a".into(), "work".into()),
+            ("b".into(), "work".into()),
+            ("b".into(), "copy".into()),
+            ("b".into(), "copy".into()),
+        ]);
+        assert_eq!(profiles.resolve("a"), "work");
+        assert_eq!(profiles.resolve("b"), "(ambiguous)");
+        assert_eq!(profiles.resolve("c"), "(unknown)");
+    }
 
     #[test]
     fn publish_defaults_to_redundant_topology_bootstrap() {

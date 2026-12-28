@@ -856,6 +856,10 @@ pub(super) fn profile_vault() -> CliResult<VaultDirectory> {
     default_vault_inner(io::stdin().is_terminal())
 }
 
+pub(super) fn available_vault() -> Option<VaultDirectory> {
+    default_vault_inner(false).ok()
+}
+
 fn default_vault_inner(allow_prompt: bool) -> CliResult<VaultDirectory> {
     ensure_current_default_vault_format()?;
     if auto_open_scope()? != revault_vault_api::AutoOpenScope::Off {
@@ -1008,6 +1012,7 @@ pub(crate) fn mirror_key_directory_with_vault<State>(
     vault: &VaultDirectory,
 ) -> CliResult<()> {
     if lockbox.list_key_slots().is_empty() {
+        vault.remember_verified_owner(lockbox)?;
         return Ok(());
     }
     let backup = VaultOpen::export_key_directory_backup(lockbox)?;

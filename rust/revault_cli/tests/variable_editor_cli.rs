@@ -566,3 +566,61 @@ fn import_paste_requires_confirmation_and_save() {
         }
     }
 }
+
+#[test]
+#[cfg(unix)]
+fn plaintext_paste_requires_separate_acknowledgement() {
+    let temp = TestTempDir::new("plaintext-paste-import");
+    let dir = temp.path();
+    let agent = common::agent_socket_dir(&dir.join("agent"));
+    let _guard = common::TestAgentGuard::new(&agent, Some(&dir.join("vault")));
+    success(
+        cli(dir)
+            .args(["create", "--encryption", "none", "--signing", "none"])
+            .test_output()
+            .unwrap(),
+    );
+    let before = std::fs::read(dir.join(ARCHIVE)).unwrap();
+    {
+        let mut e = Editor::start(dir);
+        e.expect(b"Import from paste");
+        e.send(b"i");
+        let warning = e.expect(b"Import into this unencrypted Lockbox?");
+        assert!(String::from_utf8_lossy(&warning).contains("Anyone with the file can read"));
+        e.send(b"n");
+        e.expect(b"No variables imported.");
+        e.send(b"q");
+        e.finish();
+    }
+    assert_eq!(std::fs::read(dir.join(ARCHIVE)).unwrap(), before);
+    {
+        let mut e = Editor::start(dir);
+        e.expect(b"Import from paste");
+        e.send(b"i");
+        e.expect(b"Import into this unencrypted Lockbox?");
+        e.send(b"y");
+        e.expect(b"paste one bracketed block");
+        e.send(b"\x1b[200~{\"numeric\":18446744073709551616}\x1b[201~");
+        e.expect(b"Format: json");
+        e.send(b"j");
+        let preview = e.expect(b"Stage import?");
+        assert!(!String::from_utf8_lossy(&preview).contains("18446744073709551616"));
+        e.send(b"y");
+        e.expect(b"Import staged.");
+        e.send(b"\x13");
+        e.expect(b"Save all staged changes?");
+        e.send(b"y");
+        e.expect(b"Changes saved.");
+        e.send(b"q");
+        e.finish();
+    }
+    assert_eq!(
+        success(
+            cli(dir)
+                .args(["var", "get", "--secret", "numeric"])
+                .test_output()
+                .unwrap()
+        ),
+        b"18446744073709551616\n"
+    );
+}

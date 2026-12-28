@@ -42,12 +42,47 @@ fn main() {
                     return;
                 }
                 println!("error: lock file needs to be updated but --locked was passed");
+            } else if path.contains("/workflows/hardware-qualification.yml/") {
+                get("hardware-runs.json");
+            } else if let Some(id) = path
+                .strip_prefix("repos/org/repo/actions/artifacts/")
+                .and_then(|s| s.strip_suffix("/zip"))
+            {
+                std::io::stdout()
+                    .write_all(&fs::read(root.join(format!("receipt-{id}.zip"))).unwrap())
+                    .unwrap();
+            } else if let Some(id) = path
+                .strip_prefix("repos/org/repo/actions/runs/")
+                .and_then(|s| s.strip_suffix("/approvals"))
+            {
+                get(&format!("approvals-{id}.json"));
             } else if path.contains("/artifacts?") {
-                get("artifacts.json");
+                let id = path
+                    .split("/runs/")
+                    .nth(1)
+                    .unwrap()
+                    .split('/')
+                    .next()
+                    .unwrap();
+                if id == "42" {
+                    get("artifacts.json");
+                } else {
+                    get(&format!("artifacts-{id}.json"));
+                }
+            } else if let Some(id) = path
+                .strip_prefix("repos/org/repo/actions/runs/")
+                .filter(|s| s.starts_with("10"))
+            {
+                get(&format!("run-{id}.json"));
             } else if path.ends_with("/runs/99") {
                 println!("{{\"status\":\"completed\",\"conclusion\":\"success\"}}");
-            } else if path.ends_with("/runs/42") {
+            } else if path.ends_with("/runs/42") || path.ends_with("/runs/43") {
                 get("run.json");
+            } else if path.contains("/workflows/release-candidate.yml/runs?")
+                && path.contains("head_sha=")
+                && path.ends_with("&page=1")
+            {
+                get("dart-candidates.json");
             } else if path.contains("/workflows/") {
                 get("runs.json");
             } else if path.contains("git/ref/heads/") {

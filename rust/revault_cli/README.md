@@ -229,6 +229,10 @@ See the repository license for licensing terms.
 Preview `lbx app.lbox variables import config.yaml --prefix /app --dry-run`.
 Remove `--dry-run` to commit all leaves as secret variables. JSON, YAML and
 TOML share one path mapping. For example, `{"hosts":["local"]}` produces
-`/app/hosts/_0`. In the variable editor press **I** to import a paste.
+`/app/hosts/_0`. JSON number text is preserved exactly; finite TOML floats keep
+their source spelling. Quote out-of-range TOML numbers. An unencrypted
+Lockbox requires explicit `--allow-unencrypted`: a secret classification
+does not encrypt it. In the variable editor press **I** to import a paste,
+and acknowledge the warning first if the archive is unencrypted.
 The native Rust API uses `set_secret_variable` and a single `commit` for the
 batch. Parsing and conflict policies belong to the CLI.

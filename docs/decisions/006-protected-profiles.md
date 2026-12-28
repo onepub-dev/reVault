@@ -112,6 +112,10 @@ owns usage and recovery instructions. A native Rust Profile handle admits
 new operations for five minutes. Explicit lock consumes the handle.
 The CLI uses one handle per command. Close previously issued Lockbox handles
 separately. FIDO2 verification is the host application's responsibility when
-using the Rust API directly. GUI and foreign bindings need explicit integration.
+using the Rust API directly. Native language bindings expose process-local protected Profile handles and
+desktop approval through the shared C ABI; embedding applications still manage
+their own operation and Lockbox lifetimes. The WebAssembly/browser flow is not
+equivalent. See the [effective access audit](../profile-access-audit.md) for
+supported operations and limits.
 Preserve the outer Vault ID and opaque records on migration. Physical device
 checks and compatibility qualification are required before release.

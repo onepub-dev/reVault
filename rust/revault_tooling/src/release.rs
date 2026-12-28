@@ -8,7 +8,7 @@ use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::thread;
 use std::time::Duration;
 use tar::{Builder as TarBuilder, Header};
@@ -34,10 +34,15 @@ pub enum ReleaseCommand {
     Logs(crate::release_candidate::Selection),
     /// Cancel the remembered or explicitly selected CI run.
     Cancel(crate::release_candidate::Selection),
+    /// Run human-operated qualification against exact retained candidate binaries.
+    #[command(subcommand)]
+    Hardware(crate::release_candidate::hardware_gate::operator::Operator),
 }
 
 #[derive(Subcommand)]
 pub enum InternalCommand {
+    /// Verify immutable reused Rust registry package identities before CI qualification.
+    VerifyCrateIdentity(crate::crate_identity::Verify),
     /// Install exact historical exporter dependencies from crates.io and verify their protocols.
     VerifyMigrationExporters {
         #[arg(long)]
@@ -204,11 +209,15 @@ pub fn run(command: ReleaseCommand) -> Result {
         ReleaseCommand::Status(args) => crate::release_candidate::status(args),
         ReleaseCommand::Logs(args) => crate::release_candidate::logs(args),
         ReleaseCommand::Cancel(args) => crate::release_candidate::cancel(args),
+        ReleaseCommand::Hardware(args) => {
+            crate::release_candidate::hardware_gate::operator::run(args)
+        }
     }
 }
 
 pub fn run_internal(command: InternalCommand) -> Result {
     match command {
+        InternalCommand::VerifyCrateIdentity(args) => crate::crate_identity::run(args),
         InternalCommand::VerifyMigrationExporters {
             report,
             install_root,
@@ -883,26 +892,13 @@ fn assemble_packages(args: AssemblePackages) -> Result {
     copy_tree(&layout.join("php/native"), &output.join("composer/native"))?;
     assemble_go(&source, &layout, output, &manifest)?;
     for (name, destination) in [
-        ("rust", "cargo/revault-api"),
         ("swift", "swift"),
         ("c", "native-sdk/c"),
         ("cpp", "native-sdk/cpp"),
     ] {
         copy_tree(&bindings.join(name), &output.join(destination))?;
     }
-    let cargo_manifest = output.join("cargo/revault-api/Cargo.toml");
-    replace_release_version(&cargo_manifest, &args.version)?;
-    replace_cargo_lock_package_version(
-        &output.join("cargo/revault-api/Cargo.lock"),
-        "revault-api",
-        &args.version,
-    )?;
-    for dependency in RUST_BINDING_SOURCE_PACKAGES {
-        copy_tree(
-            &source.join("rust").join(dependency),
-            &output.join("rust").join(dependency),
-        )?;
-    }
+    stage_rust_publication(&source, output, &args.version)?;
     copy_file(
         &layout.join("swift/include/revault_api.h"),
         &output.join("swift/CModule/revault_api.h"),
@@ -921,6 +917,29 @@ fn assemble_packages(args: AssemblePackages) -> Result {
     )?;
     replace_documented_versions(output, &args.version)?;
     println!("assembled complete revault-api publication trees for all sixteen language APIs");
+    Ok(())
+}
+
+/// Stage the exact Rust trees sent to crates.io, independently of native SDK artifacts.
+pub(crate) fn stage_rust_publication(source: &Path, output: &Path, version: &str) -> Result {
+    // Two foundation manifests refer to ../../LICENSE, also retained by assembly.
+    copy_file(&source.join("LICENSE"), &output.join("LICENSE"))?;
+    let facade = output.join("cargo/revault-api");
+    copy_tree(&source.join("bindings/rust"), &facade)?;
+    let cargo_manifest = facade.join("Cargo.toml");
+    replace_release_version(&cargo_manifest, version)?;
+    require_version(&cargo_manifest, version)?;
+    replace_cargo_lock_package_version(&facade.join("Cargo.lock"), "revault-api", version)?;
+    for dependency in RUST_BINDING_SOURCE_PACKAGES {
+        copy_tree(
+            &source.join("rust").join(dependency),
+            &output.join("rust").join(dependency),
+        )?;
+    }
+    // Apply the identical documentation substitution to the Rust trees before
+    // validating their Cargo archives; the final assemble pass is idempotent.
+    replace_documented_versions(&output.join("cargo"), version)?;
+    replace_documented_versions(&output.join("rust"), version)?;
     Ok(())
 }
 
@@ -1585,7 +1604,8 @@ pub(crate) const CLI_PUBLISH_PACKAGES: &[&str] = &[
     "revault_cli",
 ];
 
-const BINDING_IMPLEMENTATION_PACKAGES: &[&str] = &["revault_bindings", "revault_wasm_bindings"];
+pub(crate) const BINDING_IMPLEMENTATION_PACKAGES: &[&str] =
+    &["revault_bindings", "revault_wasm_bindings"];
 
 pub fn publish_cli(repository: &Path, publish: bool, candidate: Option<u64>) -> Result {
     let verified = if publish {
@@ -1627,8 +1647,10 @@ fn publish_workspace_packages(
         let manifest = find_package_manifest(&rust, package)?;
         let version = manifest_value(&manifest, "version")?;
         let release = format!("{package}@{version}");
-        if crate_is_published(&rust, &release)? {
-            println!("skipping {release}: already published on crates.io");
+        let identity = crate::crate_identity::Package::from_manifest(manifest)?;
+        if let Some(registry) = crate::crate_identity::lookup(&identity)? {
+            crate::crate_identity::verify_reused(&identity, &registry)?;
+            println!("skipping {release}: verified same package already published on crates.io");
             continue;
         }
         let mut command = Command::new("cargo");
@@ -1649,7 +1671,8 @@ fn publish_workspace_packages(
         if publish {
             let mut visible = false;
             for _ in 0..30 {
-                if crate_is_published(&rust, &release)? {
+                if let Some(registry) = crate::crate_identity::lookup(&identity)? {
+                    crate::crate_identity::verify_reused(&identity, &registry)?;
                     visible = true;
                     break;
                 }
@@ -1664,16 +1687,6 @@ fn publish_workspace_packages(
         }
     }
     Ok(())
-}
-
-fn crate_is_published(rust: &Path, release: &str) -> Result<bool> {
-    Ok(Command::new("cargo")
-        .current_dir(rust)
-        .args(["info", release, "--registry", "crates-io"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()?
-        .success())
 }
 
 fn exporter_install_command(root: &Path, release: migration_exporters::ExporterRelease) -> Command {

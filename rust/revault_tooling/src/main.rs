@@ -1,3 +1,4 @@
+mod crate_identity;
 mod e2e;
 mod package_conformance;
 mod private_api_boundary;

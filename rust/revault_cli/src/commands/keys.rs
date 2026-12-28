@@ -354,10 +354,8 @@ fn create_configured(
             .store()
             .put_content_key_for_path(lb.lockbox_id(), key, &path)?;
     }
-    if !plaintext {
-        if let Some(vault) = vault {
-            mirror_key_directory_with_vault(&lb, &path, vault)?;
-        }
+    if let Some(vault) = vault {
+        mirror_key_directory_with_vault(&lb, &path, vault)?;
     }
     println!("Lockbox created: {}", path.display());
     Ok(())
@@ -760,6 +758,7 @@ pub(crate) fn access_matches(matches: &ArgMatches, access: &Access) -> CliResult
             &[default_lockbox_for_command()?],
             access,
             output_format_from_matches(sub)?,
+            sub.get_flag("verbose"),
         ),
         "refresh" => {
             let positionals = positional_values(sub, "args");
@@ -908,9 +907,10 @@ fn list_access_with_format(
     args: &[String],
     access: &Access,
     format: OutputFormat,
+    verbose: bool,
 ) -> CliResult<()> {
     let lockbox_path = require_arg(args, 0, "lockbox")?;
-    let lb = open_existing(lockbox_path, access)?;
+    let lb = super::context::open_for_reading(lockbox_path, access)?;
     if matches!(access, Access::Protected(_)) && lb.list_key_slots().len() > 1 {
         eprintln!("Warning: additional access slots may allow opening without this Profile.");
     }
@@ -918,7 +918,24 @@ fn list_access_with_format(
     let owner_fingerprint = owner.fingerprint.unwrap_or_else(|| "-".to_string());
     let owner_signed = if owner.signed { "yes" } else { "no" }.to_string();
     let metadata = fs::metadata(lockbox_path).ok();
-    let labels = access_slot_labels_by_slot(lb.lockbox_id());
+    let vault = super::context::available_vault();
+    let labels = slot_labels(vault.as_ref(), lb.lockbox_id());
+    let profiles = vault
+        .as_ref()
+        .map(super::vault::OwnerProfiles::load)
+        .unwrap_or_default();
+    let profile = if owner.signed {
+        profiles.resolve(&owner_fingerprint)
+    } else {
+        "(unsigned)"
+    };
+    let display_owner = match format {
+        OutputFormat::Table if verbose && owner.signed => {
+            format!("{profile} ({owner_fingerprint})")
+        }
+        OutputFormat::Table => profile.to_owned(),
+        _ => owner_fingerprint,
+    };
     let created = metadata
         .as_ref()
         .and_then(|metadata| metadata.created().ok())
@@ -935,31 +952,35 @@ fn list_access_with_format(
             .get(&slot.id)
             .cloned()
             .unwrap_or_else(|| "-".to_string());
-        rows.push(vec![
+        let mut row = vec![
             slot.id.to_string(),
             name,
             format!("{:?}", slot.protection),
             slot.algorithm.to_string(),
-            owner_fingerprint.clone(),
+            display_owner.clone(),
             owner_signed.clone(),
             created.clone(),
             updated.clone(),
-        ]);
+        ];
+        if format == OutputFormat::Json {
+            row.push(profile.to_owned());
+        }
+        rows.push(row);
     }
-    print_records(
-        &[
-            "slot",
-            "name",
-            "protection",
-            "algorithm",
-            "owner",
-            "owner_signed",
-            "created",
-            "updated",
-        ],
-        rows,
-        format,
-    )?;
+    let mut headers = vec![
+        "slot",
+        "name",
+        "protection",
+        "algorithm",
+        "owner",
+        "owner_signed",
+        "created",
+        "updated",
+    ];
+    if format == OutputFormat::Json {
+        headers.push("owner_profile");
+    }
+    print_records(&headers, rows, format)?;
     Ok(())
 }
 
@@ -1131,8 +1152,15 @@ fn matching_contact_slot_ids(lockbox: &Lockbox, profile: &str) -> Vec<u64> {
 }
 
 fn access_slot_labels_by_slot(lockbox_id: revault_lockbox_api::LockboxId) -> BTreeMap<u64, String> {
-    default_vault()
-        .and_then(|vault| Ok(vault.list_access_slot_labels(lockbox_id)?))
+    slot_labels(default_vault().ok().as_ref(), lockbox_id)
+}
+
+fn slot_labels(
+    vault: Option<&VaultDirectory>,
+    lockbox_id: revault_lockbox_api::LockboxId,
+) -> BTreeMap<u64, String> {
+    vault
+        .and_then(|vault| vault.list_access_slot_labels(lockbox_id).ok())
         .map(|labels| {
             labels
                 .into_iter()

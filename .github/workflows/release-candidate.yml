@@ -53,6 +53,21 @@ jobs:
       - name: Build and retain the release driver
         if: inputs.mode == 'prepare'
         run: cargo build --locked --release --manifest-path rust/Cargo.toml -p revault_tooling
+      - name: Reject changed source under already-published Rust crate versions
+        if: inputs.mode == 'prepare'
+        env:
+          SCOPE: ${{ inputs.scope }}
+          BINDINGS_VERSION: ${{ inputs.bindings_version }}
+        run: >-
+          rust/target/release/revault-tool internal verify-crate-identity
+          --scope "$SCOPE" --bindings-version "$BINDINGS_VERSION"
+          --report crate-identity-verification.json
+      - uses: actions/upload-artifact@v7
+        if: inputs.mode == 'prepare'
+        with:
+          name: crate-identity-verification
+          path: crate-identity-verification.json
+          if-no-files-found: error
       - name: Install historical exporter build dependencies
         if: inputs.mode == 'prepare' && inputs.scope != 'bindings'
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
@@ -254,6 +269,7 @@ jobs:
           chmod +x driver/revault-tool
           driver/revault-tool internal candidate seal --scope "$SCOPE" --cli-version "$CLI_VERSION" --bindings-version "$BINDINGS_VERSION"
           echo "Candidate: $GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
+          echo "Publication requires verified human hardware qualification or a qualifying unchanged ancestor; see docs/profile-qualification.md." >> "$GITHUB_STEP_SUMMARY"
           echo "Publish: revault-tool release publish --candidate $GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:

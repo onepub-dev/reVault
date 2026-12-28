@@ -179,6 +179,7 @@ jobs:
         run: |
           python -m pip install 'flatbuffers>=25.2.10,<26'
           python bindings/e2e/python/file_lifecycle.py
+          python -m unittest discover -s bindings/e2e/python -p test_protected_profile.py
           node --test bindings/e2e/javascript/file_lifecycle.js
           php -d ffi.enable=true bindings/e2e/php/file_lifecycle.php
           luajit bindings/e2e/lua/file_lifecycle.lua

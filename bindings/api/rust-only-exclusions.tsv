@@ -161,6 +161,8 @@ known_owner_recipient	CLI local recipient selection and verified owner hints for
 recipient_profiles	CLI local recipient selection and verified owner hints for authorising signed writes.
 protected_recipients	CLI session diagnostics use local labels to suggest a protected Profile without unlocking it. No new file access operation.
 remember_verified_owner	CLI local recipient selection and verified owner hints for authorising signed writes.
+remembered_owner_fingerprint	CLI-only display hint for previously verified Lockbox identity; not current-file verification or a new file access operation.
+profile_signing_fingerprints	CLI-only local Vault metadata for resolving signing Profile display names, including historical keys; does not unlock protected Profiles or expose private keys through the ABI.
 open_machine	Native service provisioning and platform credential access. The ABI has no machine credential provider contract.
 provider	Native service provisioning and platform credential access. The ABI has no machine credential provider contract.
 system_directive	Native service provisioning and platform credential access. The ABI has no machine credential provider contract.

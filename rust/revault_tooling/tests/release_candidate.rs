@@ -1,6 +1,9 @@
 //! Exercise the public release CLI with real local Git state and a Rust GitHub
 //! subprocess fixture. Remote CI cannot be created by a local regression test.
+use serde::Serialize;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::io::Write;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -46,17 +49,124 @@ impl Fixture {
         git(root, &["add", "source"]);
         git(root, &["commit", "-m", "Reviewed source"]);
         let sha = git(root, &["rev-parse", "HEAD"]);
-        let artifacts =
-            json!([{"id":1,"name":"native-linux","digest":format!("sha256:{}","b".repeat(64))}]);
-        write(
-            root,
-            "candidate.json",
-            json!({"schema":1,"repository":"org/repo","run_id":42,"source_sha":sha,"source_ref":"release-candidates/test","scope":"all","cli_version":"0.7.0","bindings_version":"0.7.0","artifacts":artifacts}),
-        );
+        // Seal the same struct field ordering that the real candidate driver
+        // uses. Report digests are bound to these exact manifest bytes.
+        #[derive(Serialize)]
+        struct Artifact {
+            id: u64,
+            name: String,
+            digest: String,
+        }
+        #[derive(Serialize)]
+        struct Candidate<'a> {
+            schema: u32,
+            repository: &'a str,
+            run_id: u64,
+            source_sha: &'a str,
+            source_ref: &'a str,
+            scope: &'a str,
+            cli_version: &'a str,
+            bindings_version: &'a str,
+            artifacts: Vec<Artifact>,
+        }
+        let platforms = [
+            ("linux", "x86_64-unknown-linux-gnu", "USB CTAP2"),
+            ("macos", "aarch64-apple-darwin", "USB CTAP2"),
+            ("windows", "x86_64-pc-windows-msvc", "Windows WebAuthn"),
+        ];
+        let mut artifacts = Vec::new();
+        for (index, (_, target, _)) in platforms.iter().enumerate() {
+            artifacts.push(Artifact {
+                id: index as u64 + 1,
+                name: format!("artifacts-build-local-{target}"),
+                digest: format!("sha256:{}", "b".repeat(64)),
+            });
+        }
+        artifacts.push(Artifact {
+            id: 4,
+            name: "crate-identity-verification".into(),
+            digest: format!("sha256:{}", "c".repeat(64)),
+        });
+        let candidate = Candidate {
+            schema: 1,
+            repository: "org/repo",
+            run_id: 42,
+            source_sha: &sha,
+            source_ref: "release-candidates/test",
+            scope: "all",
+            cli_version: "0.7.0",
+            bindings_version: "0.7.0",
+            artifacts,
+        };
+        let raw = serde_json::to_vec_pretty(&candidate).unwrap();
+        fs::write(root.join("candidate.json"), &raw).unwrap();
         write(
             root,
             "artifacts.json",
-            json!({"artifacts":[{"id":1,"name":"native-linux","digest":format!("sha256:{}","b".repeat(64)),"expired":false}]}),
+            json!({"artifacts": candidate.artifacts.iter()
+            .map(|artifact| json!({"id":artifact.id,"name":artifact.name,"digest":artifact.digest,"expired":false}))
+            .collect::<Vec<_>>() }),
+        );
+        let mut hardware_runs = Vec::new();
+        for (index, (platform, target, provider)) in platforms.iter().enumerate() {
+            let report = json!({
+                "schema":1, "candidate_run":42,"source_sha":sha,"seal_sha256":sha256(&raw),
+                "artifact_id":candidate.artifacts[index].id, "artifact_digest":candidate.artifacts[index].digest,
+                "platform":platform,"target":target,"archive_sha256":"c".repeat(64),"binary_sha256":"d".repeat(64),
+                "os_build":"Fixture", "provider":provider, "primary_model":"Fixture A", "primary_firmware":"1",
+                "spare_model":"Fixture B", "spare_firmware":"2", "replacement_model":"Fixture C",
+                "replacement_firmware":"3", "verification_policy":"PIN and touch",
+                "checks": {
+                    "independent_primary_spare":true,"pin_and_touch":true,"named_device_selection":true,
+                    "fresh_read_and_signed_write":true,"denial_and_expiry":true,"unplug_and_reconnect":true,
+                    "unavailable_or_unsupported_provider":true,"no_automatic_pin_retry":true,
+                    "failure_preserves_enrolment_and_bytes":true,"concurrent_requests_do_not_cross":true,
+                    "desktop_lock_suspend_and_agent_restart":true,"clean_account_backup_restore_refuses_without_factor":true,
+                    "recovery_preserves_identity_and_signed_update":true,"old_recovery_code_and_backup_controls":true
+                }
+            });
+            let report_bytes = serde_json::to_vec(&report).unwrap();
+            let run_id = 101 + index as u64;
+            let receipt_id = 201 + index as u64;
+            let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            archive
+                .start_file(
+                    "hardware-report.json",
+                    zip::write::SimpleFileOptions::default(),
+                )
+                .unwrap();
+            archive.write_all(&report_bytes).unwrap();
+            let receipt_bytes = archive.finish().unwrap().into_inner();
+            fs::write(
+                root.join(format!("receipt-{receipt_id}.zip")),
+                &receipt_bytes,
+            )
+            .unwrap();
+            write(
+                root,
+                &format!("artifacts-{run_id}.json"),
+                json!({"artifacts":[{
+                    "id":receipt_id, "name":"hardware-qualification",
+                    "digest":format!("sha256:{}",sha256(&receipt_bytes)), "expired":false
+                }]}),
+            );
+            let run = json!({"id":run_id,"display_title":format!("qualify hardware candidate 42 {platform}"),
+                "head_sha":sha,"head_branch":"release-candidates/test","event":"workflow_dispatch",
+                "path":".github/workflows/hardware-qualification.yml","conclusion":"success","run_attempt":1,
+                "actor":{"id":900408},"triggering_actor":{"id":900408}});
+            write(root, &format!("run-{run_id}.json"), run.clone());
+            write(
+                root,
+                &format!("approvals-{run_id}.json"),
+                json!([{"state":"approved","comment":format!("QUALIFY {}",sha256(&report_bytes)),
+                "user":{"id":900408,"type":"User"},"environments":[{"name":"hardware-qualification"}]}]),
+            );
+            hardware_runs.push(run);
+        }
+        write(
+            root,
+            "hardware-runs.json",
+            json!({"workflow_runs":hardware_runs}),
         );
         write(
             root,
@@ -64,6 +174,13 @@ impl Fixture {
             json!({"conclusion":"success","status":"completed","event":"workflow_dispatch","path":".github/workflows/release-candidate.yml","head_sha":sha}),
         );
         write(root, "runs.json", json!({"workflow_runs":[]}));
+        write(
+            root,
+            "dart-candidates.json",
+            json!({"workflow_runs":[{
+                "id":42,"head_sha":sha,"display_title":"prepare all release-candidates/test"
+            }]}),
+        );
         write(root, "ref.json", json!({"object":{"sha":sha}}));
         write(root, "commit.json", json!({"message":"Reviewed source"}));
         write(
@@ -99,6 +216,7 @@ impl Fixture {
             .env("PATH", std::env::join_paths(paths).unwrap())
             .env("RELEASE_FIXTURE", self.dir.path())
             .env("GITHUB_SHA", &self.sha)
+            .env("REVAULT_EXPECTED_SOURCE_SHA", &self.sha)
             .output()
             .unwrap()
     }
@@ -121,6 +239,12 @@ fn git(root: &Path, args: &[&str]) -> String {
         .unwrap();
     assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
     String::from_utf8(r.stdout).unwrap().trim().into()
+}
+fn sha256(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 fn write(root: &Path, name: &str, v: Value) {
     fs::write(root.join(name), serde_json::to_vec_pretty(&v).unwrap()).unwrap();
@@ -392,6 +516,29 @@ fn crate_publication_refuses_wrong_scope_and_unsealed_or_changed_candidate() {
 }
 
 #[test]
+fn publication_refuses_pre_identity_gate_candidate_even_when_artifacts_match() {
+    let f = Fixture::new();
+    let mut c: Value =
+        serde_json::from_slice(&fs::read(f.dir.path().join("candidate.json")).unwrap()).unwrap();
+    c["artifacts"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|a| a["name"] != "crate-identity-verification");
+    write(f.dir.path(), "candidate.json", c.clone());
+    write(
+        f.dir.path(),
+        "artifacts.json",
+        json!({"artifacts": c["artifacts"].as_array().unwrap().iter().map(|a| {
+            let mut a=a.clone(); a["expired"]=json!(false); a
+        }).collect::<Vec<_>>() }),
+    );
+    let r = f.run(&["publish"]);
+    assert!(!r.status.success());
+    assert!(String::from_utf8_lossy(&r.stderr).contains("crate identity verification report"));
+    assert!(!f.calls().contains("POST"));
+}
+
+#[test]
 fn central_publisher_verifies_versions_without_dispatching_or_publishing() {
     for version in ["0.7.0", "0.7.99"] {
         let f = Fixture::new();
@@ -451,7 +598,7 @@ fn tag_crate_publication_requires_a_successful_candidate_for_its_exact_source() 
         f.dir.path(),
         "runs.json",
         json!({"workflow_runs":[{
-            "id":42,"head_sha":f.sha,"status":"completed","conclusion":"success"
+            "id":42,"head_sha":f.sha,"display_title":"prepare cli release-candidates/test","status":"completed","conclusion":"success"
         }]}),
     );
     write(
@@ -578,4 +725,177 @@ fn empty_job_logs_never_succeed_silently() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("GitHub returned an empty log"));
     assert!(String::from_utf8_lossy(&output.stdout).contains("CI run 42"));
+}
+
+#[test]
+fn missing_or_tampered_hardware_receipt_prevents_every_publication_entry_point() {
+    for bad in [
+        "missing",
+        "partial",
+        "wrong-reviewer",
+        "no-review",
+        "wrong-digest",
+        "rerun",
+        "newer-denial",
+        "tampered",
+    ] {
+        let f = Fixture::new();
+        let root = f.dir.path();
+        let read = |name: &str| -> Value {
+            serde_json::from_slice(&fs::read(root.join(name)).unwrap()).unwrap()
+        };
+        match bad {
+            "missing" => write(root, "hardware-runs.json", json!({"workflow_runs":[]})),
+            "partial" => {
+                let mut runs = read("hardware-runs.json");
+                runs["workflow_runs"].as_array_mut().unwrap().pop();
+                write(root, "hardware-runs.json", runs);
+            }
+            "wrong-reviewer" => {
+                let mut approval = read("approvals-101.json");
+                approval[0]["user"]["id"] = json!(41898282);
+                write(root, "approvals-101.json", approval);
+            }
+            "no-review" => write(root, "approvals-101.json", json!([])),
+            "wrong-digest" => {
+                let mut approval = read("approvals-101.json");
+                approval[0]["comment"] = json!(format!("QUALIFY {}", "0".repeat(64)));
+                write(root, "approvals-101.json", approval);
+            }
+            "rerun" => {
+                let mut run = read("run-101.json");
+                run["run_attempt"] = json!(2);
+                write(root, "run-101.json", run);
+            }
+            "newer-denial" => {
+                let mut runs = read("hardware-runs.json");
+                let mut newer = read("run-101.json");
+                newer["id"] = json!(104);
+                newer["conclusion"] = json!("failure");
+                write(root, "run-104.json", newer.clone());
+                runs["workflow_runs"]
+                    .as_array_mut()
+                    .unwrap()
+                    .insert(0, newer);
+                write(root, "hardware-runs.json", runs);
+            }
+            "tampered" => fs::write(root.join("receipt-201.zip"), "modified receipt").unwrap(),
+            _ => unreachable!(),
+        }
+        for args in [
+            vec!["publish"],
+            vec![
+                "candidate",
+                "tags",
+                "--candidate",
+                "42",
+                "--scope",
+                "all",
+                "--cli-version",
+                "0.7.0",
+                "--bindings-version",
+                "0.7.0",
+            ],
+            vec!["candidate", "promote-crates-cli", "--candidate", "42"],
+            vec!["candidate", "verify-hardware", "--candidate", "42"],
+            vec![
+                "candidate",
+                "verify-crates-bindings",
+                "--candidate",
+                "42",
+                "--scope",
+                "all",
+                "--cli-version",
+                "0.7.0",
+                "--bindings-version",
+                "0.7.0",
+            ],
+        ] {
+            let result = f.run(&args);
+            assert!(!result.status.success(), "{bad} {args:?}");
+            assert!(
+                String::from_utf8_lossy(&result.stderr).contains("Hardware qualification"),
+                "{bad} {args:?}: {}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+        }
+        assert!(
+            !f.calls().contains("--method POST"),
+            "{bad}: attempted remote mutation"
+        );
+    }
+}
+
+#[test]
+fn dart_tag_does_not_fall_back_to_another_same_sha_candidate() {
+    for ids in [vec![43], vec![42, 43], vec![]] {
+        let f = Fixture::new();
+        write(
+            f.dir.path(),
+            "dart-candidates.json",
+            json!({"workflow_runs":ids.iter().map(|id|json!({
+            "id":id,"head_sha":f.sha,"display_title":"prepare all release-candidates/test"
+        })).collect::<Vec<_>>() }),
+        );
+        let result = f.run(&["publish", "--candidate", "42"]);
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("uniquely select"));
+        assert!(!f.calls().contains("--method POST"));
+    }
+}
+
+#[test]
+fn crate_retry_without_id_rejects_ambiguous_same_sha_prepares() {
+    let f = Fixture::new();
+    write(
+        f.dir.path(),
+        "runs.json",
+        json!({"workflow_runs":[
+            {"id":43,"head_sha":f.sha,"display_title":"prepare cli release-candidates/test-two"},
+            {"id":42,"head_sha":f.sha,"display_title":"prepare cli release-candidates/test"}
+        ]}),
+    );
+    let result = f.run(&["candidate", "promote-crates-cli"]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("No unique sealed"));
+    assert!(!f.calls().contains("--method POST"));
+}
+
+#[test]
+fn explicit_requested_run_rejects_a_manifest_from_another_candidate() {
+    let f = Fixture::new();
+    // The transport returns candidate 42's manifest for a request for 43,
+    // simulating misplaced/replayed retained evidence.
+    fs::copy(
+        f.dir.path().join("artifacts.json"),
+        f.dir.path().join("artifacts-43.json"),
+    )
+    .unwrap();
+    for args in [
+        vec!["publish", "--candidate", "43"],
+        vec!["candidate", "promote-crates-cli", "--candidate", "43"],
+        vec!["candidate", "verify-hardware", "--candidate", "43"],
+    ] {
+        let result = f.run(&args);
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("Candidate identity"));
+    }
+    assert!(!f.calls().contains("--method POST"));
+}
+
+#[test]
+fn started_current_hardware_qualification_never_tries_older_evidence() {
+    let f = Fixture::new();
+    let root = f.dir.path();
+    let mut runs: Value =
+        serde_json::from_slice(&fs::read(root.join("hardware-runs.json")).unwrap()).unwrap();
+    let rows = runs["workflow_runs"].as_array_mut().unwrap();
+    rows.pop(); // current candidate is partial
+    for (index, platform) in ["linux", "macos", "windows"].iter().enumerate() {
+        rows.push(json!({"id":111+index,"display_title":format!("qualify hardware candidate 41 {platform}")}));
+    }
+    write(root, "hardware-runs.json", runs);
+    assert!(!f.run(&["publish", "--candidate", "42"]).status.success());
+    assert!(!f.calls().contains("actions/runs/41"));
+    assert!(!f.calls().contains("--method POST"));
 }

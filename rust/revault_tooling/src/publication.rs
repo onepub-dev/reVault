@@ -809,8 +809,13 @@ fn cargo_package_version(manifest: &Path) -> Result<String> {
 
 fn rust_package(package: &Path, name: &str, version: &str, publish: bool, locked: bool) -> Result {
     require_text_version(&package.join("Cargo.toml"), version)?;
-    if publish && crate_version_exists(name, version) {
-        println!("already published: {name}@{version}");
+    let identity = crate::crate_identity::Package::from_manifest(package.join("Cargo.toml"))?;
+    if identity.name != name || identity.version != version {
+        return Err("Rust publication identity mismatch".into());
+    }
+    if let Some(registry) = crate::crate_identity::lookup(&identity)? {
+        crate::crate_identity::verify_reused(&identity, &registry)?;
+        println!("already published and identical: {name}@{version}");
         return Ok(());
     }
     let mut command = Command::new("cargo");
@@ -825,19 +830,6 @@ fn rust_package(package: &Path, name: &str, version: &str, publish: bool, locked
         command.arg("--list");
     }
     run(command.current_dir(package))
-}
-
-fn crate_version_exists(name: &str, version: &str) -> bool {
-    Command::new("cargo")
-        .args([
-            "info",
-            "--registry",
-            "crates-io",
-            &format!("{name}@{version}"),
-        ])
-        .current_dir(std::env::temp_dir())
-        .output()
-        .is_ok_and(|output| output.status.success())
 }
 
 pub fn promote_git(args: PromoteGitPackage) -> Result {

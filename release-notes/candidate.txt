@@ -2,6 +2,38 @@ Release cli
 CLI: 0.7.4
 Bindings: 
 
+- Make strict memory refusal verification independent of libtest capture
+- Keep published secure-memory source immutable and isolate native tests externally
+- Merge pull request #397 from onepub-dev/issue-383-profile-access-audit
+- Merge pull request #396 from onepub-dev/issue-380-protected-profile-isolation
+- Merge pull request #395 from onepub-dev/issue-392-import-exact-numbers
+- Merge pull request #394 from onepub-dev/issue-391-yanked-lockfiles
+- Merge pull request #402 from onepub-dev/issue-401-sparse-compaction
+- Isolate native secure-memory tests from process lock budget contention
+- Fix #401: Preserve sparse file ranges during compaction and Vault migration
+- Merge remote-tracking branch 'origin/main' into issue-392-import-exact-numbers
+- Merge commit '5c04f2efa845beb9e4a6e9e5252179d2242084e3' into issue-383-profile-access-audit
+- Merge commit '5c04f2efa845beb9e4a6e9e5252179d2242084e3' into issue-380-protected-profile-isolation
+- Fix #390: gate candidate promotion on verified hardware qualification
+- Merge commit '5c04f2efa845beb9e4a6e9e5252179d2242084e3' into issue-391-yanked-lockfiles
+- Merge commit '656b844ab1c19cbb1afcf07e352e3e8a4c42c2a6' into issue-353-crate-identity
+- Fix #389: Document CLI-only signer display API exclusions
+- Fix #383: Audit protected Profile access across operations and complete CLI outcome history
+- Fix #380: Qualify copied and restored protected Profiles across session lifecycles
+- Fix #392: Preserve exact imported numbers and require plaintext acknowledgement
+- Test #353: Require identity evidence in publication lifecycle fixtures
+- Fix #353: Verify immutable public crate contents and registry consumer graph
+- Fix #391: Refresh yanked Rust dependencies in active lockfiles
+- Fix #389: Use published Vault init command in compatibility fixture
+- Fix #389: Show local signing Profiles in Lockbox listings and accept hidden Vault aliases
+- Document Profile protection choices and Handyman machine Vault deployment
+- Explain Profile PIN limits and restricted accounts for local AI assistants (#379)
+- Merge branch 'main' into HEAD
+- Import configuration as secret variables and qualify protected Profile access and recovery
+- Clarify the backup file argument in vault backup and restore help
+- Let the CLI create private test Vaults and exercise bundled ACME examples
+- Ignore reserved Lockbox metadata when loading key server settings
+- [release candidate] Prepare cli release: CLI 0.7.4, bindings
 - Exercise the retired vault init command in the parser error regression
 - [release candidate] Prepare cli release: CLI 0.7.4, bindings
 - Record CLI-only protected recipient discovery and validate current Profile backup syntax

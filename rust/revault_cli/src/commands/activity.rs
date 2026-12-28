@@ -185,6 +185,7 @@ pub(super) fn notice() -> CliResult<()> {
 
 pub(super) struct Request {
     details: serde_json::Value,
+    outstanding: bool,
 }
 impl Request {
     fn record(&self, status: &str) -> CliResult<()> {
@@ -228,13 +229,16 @@ impl Request {
         };
         let profile = profile.unwrap_or("Session or automatic selection");
         let chain = desktop::ancestry().unwrap_or_else(|_| "Unavailable".to_owned());
-        let request = Self {
+        let mut request = Self {
             details: serde_json::json!({"profile":profile,"operation":operation,"target":target,"parents":chain}),
+            outstanding: false,
         };
         request.record("requested")?;
+        request.outstanding = true;
         if !prompts_for_approval {
             if policy == "approve" {
                 if let Err(e) = desktop::confirm(profile, operation, &target) {
+                    request.outstanding = false;
                     request.record("denied")?;
                     return Err(e.into());
                 }
@@ -248,9 +252,25 @@ impl Request {
         Ok(Some(request))
     }
 
-    pub(super) fn complete(self, success: bool) {
-        if let Err(error) = self.record(if success { "completed" } else { "failed" }) {
+    pub(super) fn complete(mut self, success: bool) {
+        self.finish(if success { "completed" } else { "failed" });
+    }
+
+    fn finish(&mut self, status: &str) {
+        self.outstanding = false;
+        if let Err(error) = self.record(status) {
             eprintln!("Could not record desktop access result: {error}");
+        }
+    }
+}
+
+impl Drop for Request {
+    fn drop(&mut self) {
+        // A normal early return (e.g. a dispatch option error) after the
+        // requested event must not leave it looking indefinitely pending.
+        // Abrupt process termination and I/O errors remain advisory limits.
+        if self.outstanding {
+            self.finish("failed");
         }
     }
 }

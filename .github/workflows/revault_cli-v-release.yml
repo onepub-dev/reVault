@@ -97,6 +97,11 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
+      - name: Refuse a tag-triggered rebuild of a release
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        run: |
+          echo "Publish only the sealed and hardware-qualified candidate using revault-tool release publish." >&2
+          exit 1
       - name: Validate candidate version
         if: inputs.candidate
         env:
