@@ -445,6 +445,13 @@ fn published_previous_line_migrates(
             std::fs::read(root.path().join("after.pub")).unwrap()
         );
         assert_eq!(
+            std::fs::read(root.path().join("shared.lbox")).unwrap(),
+            old_archive
+        );
+        // The baseline session was stopped. Reopen with the migrated Vault
+        // before checking the payload and variable through the new CLI.
+        success(candidate, &["shared.lbox", "open"]);
+        assert_eq!(
             success(candidate, &["shared.lbox", "cat", "/payload"]),
             payload
         );
