@@ -53,6 +53,7 @@ pub enum Verification<'a> {
     Verified(Option<&'a str>),
 }
 pub use platform::capabilities;
+pub mod browser;
 pub mod desktop;
 pub mod machine;
 

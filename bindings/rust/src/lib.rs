@@ -54,11 +54,12 @@ pub mod vault {
         put_platform_vault_password, put_vault_unlock_key, restore_default_vault, serve_agent,
         set_auto_open_scope, start, stop, verify_agent_transport_security, AccessSlotLabel,
         AgentSleepSupport, AutoOpenScope, CachedLockbox, ComparisonChannel, ContactExchangeCommand,
-        ContactExchangeStatus, ContentKeyStore, FidoCredential, FidoPolicy, KeyFormat,
-        KnownLockbox, NoopStore, PlatformSecretStoreStatus, ProfileEnrollment, ProfileGeneration,
-        ProfileGenerationStatus, ProfileHistory, ProtectedProfile, ProtectedProfileInfo,
-        SecretActivityGuard, SecretActivityKind, SecretString, SecretVec, StoredContact,
-        VaultBackupManifest, CURRENT_VAULT_STRUCTURE_VERSION, FINGERPRINT_CODE_96_LEN,
+        ContactExchangeStatus, ContentKeyStore, FidoCredential, FidoPolicy, FidoProvider,
+        KeyFormat, KnownLockbox, NoopStore, PlatformSecretStoreStatus, ProfileEnrollment,
+        ProfileGeneration, ProfileGenerationStatus, ProfileHistory, ProtectedProfile,
+        ProtectedProfileInfo, SecretActivityGuard, SecretActivityKind, SecretString, SecretVec,
+        StoredContact, VaultBackupManifest, CURRENT_VAULT_STRUCTURE_VERSION,
+        FINGERPRINT_CODE_96_LEN,
     };
 
     /// Persistent encrypted local store for profiles, keys, contacts, and
@@ -89,7 +90,7 @@ pub mod vault {
         ) -> revault_lockbox_api::Result<ProtectedProfileInfo<Option<ContactPublicKey>>> {
             self.0.protected_unlock_info(name)
         }
-        /// Supply the secret of a freshly verified hardware assertion.
+        /// Supply the secret of a freshly verified FIDO2 assertion.
         pub fn unlock_fido_profile(
             &self,
             name: &str,

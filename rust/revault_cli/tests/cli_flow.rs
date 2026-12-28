@@ -303,7 +303,7 @@ fn help_is_grouped_and_commands_have_specific_help() {
             "Commands by task",
             "Manage Profiles",
             "Unlock methods",
-            "Physical security keys",
+            "FIDO2 enrolments",
             "Cryptographic keys",
             "Recovery",
             "Read a password",
@@ -342,6 +342,8 @@ fn help_is_grouped_and_commands_have_specific_help() {
         vault_profile_create_help.contains("lbx vault profiles production create --protect device")
     );
     assert!(vault_profile_create_help.contains("--label"));
+    assert!(vault_profile_create_help.contains("--provider"));
+    assert!(vault_profile_create_help.contains("--protect device --provider browser"));
     assert!(!vault_profile_create_help.contains("--with-spare"));
     for verb in ["ls", "list"] {
         let output = run_output(bin, &["vault", "profiles", "devices", verb]);
@@ -368,6 +370,21 @@ fn help_is_grouped_and_commands_have_specific_help() {
     assert!(devices.contains("lbx vault profiles production devices remove backup"));
     assert!(devices.contains("--authorise-with"));
     assert!(devices.contains("devices verify backup"));
+    let add = run_output(
+        bin,
+        &[
+            "vault",
+            "profiles",
+            "production",
+            "devices",
+            "add",
+            "--help",
+        ],
+    );
+    assert_success(&add);
+    let add = String::from_utf8_lossy(&add.stdout);
+    assert!(add.contains("--provider") && add.contains("browser"));
+    assert!(add.contains("may sync"));
     assert!(!devices.contains("--fido-key"));
     assert!(!keys.contains("devices remove"));
     assert!(!devices.contains("keys export"));

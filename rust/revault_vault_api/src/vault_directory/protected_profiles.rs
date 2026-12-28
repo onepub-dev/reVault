@@ -7,6 +7,11 @@ mod pin;
 
 const ROOT: &str = "/protected-profiles";
 const MAGIC: &[u8; 4] = b"RPP1";
+// Older software must not silently ignore browser metadata when editing a
+// record: it could otherwise drop the provider information and strand that
+// unlock route. Native-only records retain the original RPP1 representation.
+const BROWSER_MAGIC: &[u8; 4] = b"RPP2";
+const BROWSER_RP_ID: &str = "revault.localhost";
 
 pub(super) fn path(name: &str) -> Result<LockboxPath> {
     LockboxPath::new(format!("{ROOT}/{}.lbox", validate_record_name(name)?))
@@ -21,13 +26,58 @@ pub enum FidoPolicy {
     Pin,
 }
 
-/// Public, non-discoverable FIDO2 credential. The device retains the secret.
+/// Public FIDO2 credential. The selected provider retains the secret.
+/// Browser passkeys may be discoverable and synchronised between devices.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct FidoCredential {
     /// Base64 credential ID.
     pub id: String,
     /// Base64-encoded COSE verification key.
     pub public_key: String,
+}
+
+/// How to request and verify a particular enrolled FIDO2 credential.
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum FidoProvider {
+    /// Existing native CTAP2/Windows verification for reVault's native RP.
+    #[default]
+    Native,
+    /// Browser WebAuthn PRF with user verification. A passkey may be synced;
+    /// its presence does not prove possession of an independent physical key.
+    Browser {
+        /// The relying party identity used during registration and assertions.
+        rp_id: String,
+    },
+}
+
+impl FidoProvider {
+    /// Browser provider restricted to the product-specific loopback RP.
+    pub fn browser() -> Self {
+        Self::Browser {
+            rp_id: BROWSER_RP_ID.into(),
+        }
+    }
+
+    /// Whether this enrolment uses browser WebAuthn rather than native CTAP.
+    pub fn is_browser(&self) -> bool {
+        matches!(self, Self::Browser { .. })
+    }
+
+    fn validate(&self, policy: Option<FidoPolicy>) -> Result<()> {
+        match self {
+            Self::Native => Ok(()),
+            Self::Browser { rp_id }
+                if rp_id == BROWSER_RP_ID && policy == Some(FidoPolicy::Pin) =>
+            {
+                Ok(())
+            }
+            _ => Err(Error::InvalidInput(
+                "Browser passkeys require verified FIDO2 and the reVault loopback relying party"
+                    .into(),
+            )),
+        }
+    }
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -39,6 +89,8 @@ struct Header {
     salt: [u8; 32],
     policy: Option<FidoPolicy>,
     devices: Vec<FidoCredential>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    providers: Option<Vec<FidoProvider>>,
     recovery: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     desktop_pin: bool,
@@ -52,15 +104,18 @@ pub struct ProtectedProfileInfo<C = ContactPublicKey> {
     pub contact: C,
     /// Public signing key for fingerprint checks and publication.
     pub signing: Vec<u8>,
-    /// Per-enrolment hmac-secret salt.
+    /// Stable hmac-secret / WebAuthn PRF salt.
     pub salt: [u8; 32],
-    /// Required hardware policy, absent for passphrases.
+    /// Required FIDO2 verification policy, absent for passphrases.
     pub policy: Option<FidoPolicy>,
     /// Local key names in the same order as the credentials.
     pub names: Vec<String>,
     slots: Vec<u64>,
-    /// Independent credentials sharing the same verification policy.
+    /// Alternative credentials sharing the same verification policy.
     pub devices: Vec<FidoCredential>,
+    /// Provider and relying-party metadata in the same order as the labels,
+    /// credentials and slots. Legacy native enrolments default to Native.
+    pub providers: Vec<FidoProvider>,
     /// Whether offline recovery is available.
     pub recovery: bool,
     /// A desktop PIN and local keyring secret protect this Profile.
@@ -104,7 +159,7 @@ pub struct ProfileEnrollment {
     desktop_pin: bool,
     passphrase: Option<SecretString>,
     policy: Option<FidoPolicy>,
-    devices: Vec<(FidoCredential, SecretString)>,
+    devices: Vec<(FidoCredential, SecretString, FidoProvider)>,
     recovery: Option<SecretString>,
 }
 
@@ -128,12 +183,12 @@ impl ProfileEnrollment {
         Self::start(Some(passphrase), None)
     }
 
-    /// Enrol hardware without a Profile passphrase.
+    /// Enrol FIDO2 authentication without a Profile passphrase.
     pub fn fido2(policy: FidoPolicy) -> Result<Self> {
         Self::start(None, Some(policy))
     }
 
-    /// Stable salt for the hmac-secret extension, distinct from the fresh assertion challenge.
+    /// Stable hmac-secret / PRF salt, distinct from a fresh assertion challenge.
     pub fn challenge(&self) -> &[u8; 32] {
         &self.challenge
     }
@@ -153,13 +208,26 @@ impl ProfileEnrollment {
         device: FidoCredential,
         response: SecretString,
     ) -> Result<()> {
+        self.add_named_device_with_provider(label, device, response, FidoProvider::Native)
+    }
+
+    /// Register a named credential with its locally verified provider metadata.
+    /// The caller must verify the assertion and obtain the 32-byte PRF output.
+    pub fn add_named_device_with_provider(
+        &mut self,
+        label: &str,
+        device: FidoCredential,
+        response: SecretString,
+        provider: FidoProvider,
+    ) -> Result<()> {
         check_label(label, &self.names)?;
+        provider.validate(self.policy)?;
         if self.policy.is_none()
             || self.devices.len() + usize::from(self.recovery.is_some()) >= BUDGET as usize
             || self
                 .devices
                 .iter()
-                .any(|(d, r)| d.id == device.id || *r == response)
+                .any(|(d, r, _)| d.id == device.id || *r == response)
             || !response.with_bytes(|b| b.len() == 32)?
         {
             return Err(Error::InvalidInput(
@@ -167,7 +235,7 @@ impl ProfileEnrollment {
             ));
         }
         self.names.push(label.to_owned());
-        self.devices.push((device, response));
+        self.devices.push((device, response, provider));
         Ok(())
     }
 
@@ -416,12 +484,25 @@ struct Record {
     encrypted: Vec<u8>,
 }
 
+// Omit the new field and retain the original magic for native-only records.
+fn stored_providers(providers: Vec<FidoProvider>) -> Option<Vec<FidoProvider>> {
+    providers
+        .iter()
+        .any(FidoProvider::is_browser)
+        .then_some(providers)
+}
+
 fn encode_header(header: &Header) -> Result<Vec<u8>> {
     let json = serde_json::to_vec(header).map_err(|_| corrupt())?;
     if json.len() > 65536 {
         return Err(corrupt());
     }
-    let mut bytes = MAGIC.to_vec();
+    let magic = if header.providers.is_some() {
+        BROWSER_MAGIC
+    } else {
+        MAGIC
+    };
+    let mut bytes = magic.to_vec();
     bytes.extend_from_slice(&(json.len() as u32).to_le_bytes());
     bytes.extend_from_slice(&json);
     Ok(bytes)
@@ -429,9 +510,10 @@ fn encode_header(header: &Header) -> Result<Vec<u8>> {
 
 impl Record {
     fn parse(mut bytes: Vec<u8>) -> Result<Self> {
-        if bytes.len() < 8 || &bytes[..4] != MAGIC {
+        if bytes.len() < 8 || (&bytes[..4] != MAGIC && &bytes[..4] != BROWSER_MAGIC) {
             return Err(corrupt());
         }
+        let browser_record = &bytes[..4] == BROWSER_MAGIC;
         let len = u32::from_le_bytes(bytes[4..8].try_into().map_err(|_| corrupt())?) as usize;
         if len > 65536 || len >= bytes.len() - 8 {
             return Err(corrupt());
@@ -443,6 +525,7 @@ impl Record {
             salt,
             policy,
             devices,
+            providers,
             recovery,
             desktop_pin,
             contact,
@@ -454,7 +537,23 @@ impl Record {
         {
             return Err(corrupt());
         }
-        if names.is_empty() && slots.is_empty() && devices.len() <= 2 {
+        let providers = match (browser_record, providers) {
+            (false, None) => vec![FidoProvider::Native; devices.len()],
+            (true, Some(providers))
+                if providers.len() == devices.len()
+                    && providers.iter().any(FidoProvider::is_browser) =>
+            {
+                providers
+            }
+            _ => return Err(corrupt()),
+        };
+        for provider in &providers {
+            provider.validate(policy).map_err(|_| corrupt())?;
+        }
+        if browser_record && !recovery && providers.iter().all(FidoProvider::is_browser) {
+            return Err(corrupt());
+        }
+        if !browser_record && names.is_empty() && slots.is_empty() && devices.len() <= 2 {
             names = ["primary", "spare"]
                 .into_iter()
                 .take(devices.len())
@@ -477,6 +576,7 @@ impl Record {
             salt,
             policy,
             devices,
+            providers,
             recovery,
             desktop_pin,
             // An empty contact denotes a password-only payload. The header
@@ -552,6 +652,12 @@ impl ReadOnlyVaultDirectory {
         }
         Ok(owner)
     }
+}
+
+enum ProfileKeyEdit<'a> {
+    Add(FidoCredential, &'a SecretString, FidoProvider),
+    Remove,
+    Rename(&'a str),
 }
 
 impl VaultDirectory {
@@ -636,6 +742,7 @@ impl VaultDirectory {
             names: info.names,
             slots: info.slots,
             devices: info.devices,
+            providers: info.providers,
             salt: info.salt,
             policy: info.policy,
             recovery: info.recovery,
@@ -744,10 +851,21 @@ impl VaultDirectory {
                 "enrol a second device or set up offline recovery".into(),
             ));
         }
+        if factors.policy.is_some()
+            && factors.recovery.is_none()
+            && factors
+                .devices
+                .iter()
+                .all(|(_, _, provider)| provider.is_browser())
+        {
+            return Err(Error::InvalidInput(
+                "Browser-only enrolment requires offline recovery; synced passkeys may not be independent".into(),
+            ));
+        }
         let primary = factors
             .passphrase
             .as_ref()
-            .or_else(|| factors.devices.first().map(|(_, r)| r))
+            .or_else(|| factors.devices.first().map(|(_, r, _)| r))
             .ok_or_else(|| Error::InvalidInput("missing primary credential".into()))?;
         let first = if factors.desktop_pin {
             primary.try_clone()?
@@ -760,7 +878,7 @@ impl VaultDirectory {
         if factors.policy.is_some() {
             slots.push(inner.list_key_slots().first().ok_or_else(corrupt)?.id);
         }
-        for (_, response) in factors.devices.iter().skip(1) {
+        for (_, response, _) in factors.devices.iter().skip(1) {
             slots.push(inner.add_password(&credential(response, factors.policy)?)?);
             inner.commit()?;
         }
@@ -771,7 +889,14 @@ impl VaultDirectory {
         let mut bytes = encode_header(&Header {
             salt: factors.challenge,
             policy: factors.policy,
-            devices: factors.devices.iter().map(|(d, _)| d.clone()).collect(),
+            devices: factors.devices.iter().map(|(d, _, _)| d.clone()).collect(),
+            providers: stored_providers(
+                factors
+                    .devices
+                    .iter()
+                    .map(|(_, _, provider)| provider.clone())
+                    .collect(),
+            ),
             names: factors.names,
             slots,
             recovery: factors.recovery.is_some(),
@@ -1021,7 +1146,32 @@ impl VaultDirectory {
         key: FidoCredential,
         response: &SecretString,
     ) -> Result<()> {
-        self.edit_profile_key(name, current, label, Some((key, response)))
+        self.add_profile_key_with_provider(
+            name,
+            current,
+            label,
+            key,
+            response,
+            FidoProvider::Native,
+        )
+    }
+
+    /// Add a locally verified credential while preserving its provider and RP.
+    pub fn add_profile_key_with_provider(
+        &self,
+        name: &str,
+        current: &SecretString,
+        label: &str,
+        key: FidoCredential,
+        response: &SecretString,
+        provider: FidoProvider,
+    ) -> Result<()> {
+        self.edit_profile_key(
+            name,
+            current,
+            label,
+            ProfileKeyEdit::Add(key, response, provider),
+        )
     }
 
     /// Remove the named encrypted slot using a different enrolled key.
@@ -1031,7 +1181,19 @@ impl VaultDirectory {
         current: &SecretString,
         label: &str,
     ) -> Result<()> {
-        self.edit_profile_key(name, current, label, None)
+        self.edit_profile_key(name, current, label, ProfileKeyEdit::Remove)
+    }
+
+    /// Rename an existing credential label without changing its encrypted slot,
+    /// provider, recovery route or underlying FIDO2 credential.
+    pub fn rename_profile_key(
+        &self,
+        name: &str,
+        current: &SecretString,
+        old: &str,
+        new: &str,
+    ) -> Result<()> {
+        self.edit_profile_key(name, current, old, ProfileKeyEdit::Rename(new))
     }
 
     fn edit_profile_key(
@@ -1039,7 +1201,7 @@ impl VaultDirectory {
         name: &str,
         current: &SecretString,
         label: &str,
-        addition: Option<(FidoCredential, &SecretString)>,
+        edit: ProfileKeyEdit<'_>,
     ) -> Result<()> {
         let record = self.protected_record(name)?;
         let mut info = record.info;
@@ -1072,43 +1234,71 @@ impl VaultDirectory {
         {
             return Err(corrupt());
         }
-        let verify = if let Some((key, response)) = addition {
-            info.check_new_key(label)?;
-            if info.devices.iter().any(|d| d.id == key.id) {
-                return Err(Error::AlreadyExists("FIDO2 credential".into()));
-            }
-            let second = credential(response, Some(policy))?;
-            for id in &info.slots {
-                if inner.password_opens_slot(*id, &second)? {
-                    return Err(Error::AlreadyExists("FIDO2 unlock secret".into()));
+        let verify = match edit {
+            ProfileKeyEdit::Add(key, response, provider) => {
+                info.check_new_key(label)?;
+                provider.validate(Some(policy))?;
+                if info.devices.iter().any(|d| d.id == key.id) {
+                    return Err(Error::AlreadyExists("FIDO2 credential".into()));
                 }
+                let second = credential(response, Some(policy))?;
+                for id in &info.slots {
+                    if inner.password_opens_slot(*id, &second)? {
+                        return Err(Error::AlreadyExists("FIDO2 unlock secret".into()));
+                    }
+                }
+                info.slots.push(inner.add_password(&second)?);
+                inner.commit()?;
+                info.devices.push(key);
+                info.providers.push(provider);
+                info.names.push(label.into());
+                second
             }
-            info.slots.push(inner.add_password(&second)?);
-            inner.commit()?;
-            info.devices.push(key);
-            info.names.push(label.into());
-            second
-        } else {
-            let index = info
-                .names
-                .iter()
-                .position(|n| n == label)
-                .ok_or_else(|| Error::NotFound(format!("key {label}")))?;
-            if slots.len() <= 2 || info.devices.len() <= 1 {
-                return Err(Error::InvalidOperation(
-                    "keep two unlock routes. Add another key first".into(),
+            ProfileKeyEdit::Remove => {
+                let index = info
+                    .names
+                    .iter()
+                    .position(|n| n == label)
+                    .ok_or_else(|| Error::NotFound(format!("key {label}")))?;
+                if slots.len() <= 2 || info.devices.len() <= 1 {
+                    return Err(Error::InvalidOperation(
+                        "keep two unlock routes. Add another key first".into(),
+                    ));
+                }
+                if !info.recovery
+                    && info
+                        .providers
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| *i != index)
+                        .all(|(_, provider)| provider.is_browser())
+                {
+                    return Err(Error::InvalidOperation(
+                    "Keep a native device or offline recovery; synced passkeys may not be independent".into(),
                 ));
+                }
+                let id = info.slots.remove(index);
+                if inner.password_opens_slot(id, &first)? {
+                    return Err(Error::InvalidOperation(
+                        "authorise removal with a different key".into(),
+                    ));
+                }
+                inner.delete_key(id)?;
+                info.names.remove(index);
+                info.devices.remove(index);
+                info.providers.remove(index);
+                first
             }
-            let id = info.slots.remove(index);
-            if inner.password_opens_slot(id, &first)? {
-                return Err(Error::InvalidOperation(
-                    "authorise removal with a different key".into(),
-                ));
+            ProfileKeyEdit::Rename(new) => {
+                check_label(new, &info.names)?;
+                let index = info
+                    .names
+                    .iter()
+                    .position(|name| name == label)
+                    .ok_or_else(|| Error::NotFound(format!("key {label}")))?;
+                info.names[index] = new.into();
+                first
             }
-            inner.delete_key(id)?;
-            info.names.remove(index);
-            info.devices.remove(index);
-            first
         };
         let mut bytes = encode_header(&Header {
             salt: info.salt,
@@ -1116,6 +1306,7 @@ impl VaultDirectory {
             names: info.names,
             slots: info.slots,
             devices: info.devices,
+            providers: stored_providers(info.providers),
             recovery: info.recovery,
             desktop_pin: false,
             contact: profile.public_contact(),
@@ -1225,6 +1416,378 @@ mod tests {
 
     fn secret(value: &[u8]) -> SecretString {
         SecretString::try_from_slice(value).unwrap()
+    }
+
+    fn simulated_credential(id: &str) -> FidoCredential {
+        FidoCredential {
+            id: id.into(),
+            public_key: "simulated public key; no real device".into(),
+        }
+    }
+
+    #[test]
+    fn provider_headers_preserve_legacy_and_reject_malformed_metadata() -> Result<()> {
+        let encode = |header: &Header| -> Result<Vec<u8>> {
+            let mut bytes = encode_header(header)?;
+            bytes.push(0); // Parsing public metadata does not open the nested Lockbox.
+            Ok(bytes)
+        };
+        let mut header = Header {
+            names: vec!["physical".into(), "travel".into()],
+            slots: vec![1, 2],
+            salt: [9; 32],
+            policy: Some(FidoPolicy::Pin),
+            devices: vec![simulated_credential("a"), simulated_credential("b")],
+            providers: None,
+            recovery: false,
+            desktop_pin: false,
+            contact: Vec::new(),
+            signing: Vec::new(),
+        };
+        let legacy = encode(&header)?;
+        assert_eq!(&legacy[..4], MAGIC);
+        assert!(!String::from_utf8_lossy(&legacy).contains("providers"));
+        assert_eq!(
+            Record::parse(legacy.clone())?.info.providers,
+            vec![FidoProvider::Native; 2]
+        );
+
+        let mut missing = legacy;
+        missing[..4].copy_from_slice(BROWSER_MAGIC);
+        assert!(Record::parse(missing).is_err());
+
+        header.providers = Some(vec![FidoProvider::Native, FidoProvider::browser()]);
+        let valid = encode(&header)?;
+        assert_eq!(&valid[..4], BROWSER_MAGIC);
+        assert_eq!(
+            Record::parse(valid.clone())?.info.providers,
+            header.providers.clone().unwrap()
+        );
+        // A downgraded magic cannot make old-provider defaults apply.
+        let mut downgrade = valid;
+        downgrade[..4].copy_from_slice(MAGIC);
+        assert!(Record::parse(downgrade).is_err());
+
+        for providers in [
+            vec![],
+            vec![FidoProvider::browser()],
+            vec![FidoProvider::Native; 2],
+            vec![
+                FidoProvider::Native,
+                FidoProvider::Browser {
+                    rp_id: "localhost".into(),
+                },
+            ],
+            vec![FidoProvider::browser(); 2], // browser-only must retain offline recovery
+        ] {
+            header.providers = Some(providers);
+            assert!(Record::parse(encode(&header)?).is_err());
+        }
+        header.providers = Some(vec![FidoProvider::Native, FidoProvider::browser()]);
+        header.policy = Some(FidoPolicy::Touch);
+        assert!(Record::parse(encode(&header)?).is_err());
+        header.policy = Some(FidoPolicy::Pin);
+        header.names.clear();
+        header.slots.clear();
+        assert!(Record::parse(encode(&header)?).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn browser_only_profile_requires_verified_presence_and_offline_recovery() -> Result<()> {
+        let root = tempfile::tempdir().unwrap();
+        set_private_dir_permissions(root.path())?;
+        let outer = secret(b"ordinary fixture Vault passphrase");
+        let first = secret(&[1; 32]);
+        let second = secret(&[2; 32]);
+        let recovery = secret(b"separate fixture offline recovery");
+        let vault = VaultDirectory::create_file(root.path().join("vault.lbox"), &outer)?;
+        let mut touch = ProfileEnrollment::fido2(FidoPolicy::Touch)?;
+        assert!(touch
+            .add_named_device_with_provider(
+                "browser",
+                simulated_credential("a"),
+                first.try_clone()?,
+                FidoProvider::browser()
+            )
+            .is_err());
+
+        let mut verified = ProfileEnrollment::fido2(FidoPolicy::Pin)?;
+        assert!(verified
+            .add_named_device_with_provider(
+                "bad-rp",
+                simulated_credential("a"),
+                first.try_clone()?,
+                FidoProvider::Browser {
+                    rp_id: "other.localhost".into()
+                }
+            )
+            .is_err());
+        assert!(verified
+            .add_named_device_with_provider(
+                "short",
+                simulated_credential("a"),
+                secret(&[1; 31]),
+                FidoProvider::browser()
+            )
+            .is_err());
+        verified.add_named_device_with_provider(
+            "primary",
+            simulated_credential("a"),
+            first.try_clone()?,
+            FidoProvider::browser(),
+        )?;
+        assert!(verified
+            .add_named_device("duplicate", simulated_credential("a"), second.try_clone()?)
+            .is_err());
+        assert!(verified
+            .add_named_device("duplicate", simulated_credential("c"), first.try_clone()?)
+            .is_err());
+        verified.add_named_device_with_provider(
+            "spare",
+            simulated_credential("b"),
+            second.try_clone()?,
+            FidoProvider::browser(),
+        )?;
+        assert!(vault
+            .create_protected_password_profile("no-recovery", verified)
+            .is_err());
+        assert!(!vault.profile_exists("no-recovery")?);
+
+        let mut with_recovery = ProfileEnrollment::fido2(FidoPolicy::Pin)?;
+        with_recovery.add_named_device_with_provider(
+            "primary",
+            simulated_credential("a"),
+            first.try_clone()?,
+            FidoProvider::browser(),
+        )?;
+        with_recovery.set_recovery(recovery.try_clone()?)?;
+        vault.create_protected_password_profile("browser", with_recovery)?;
+        assert!(vault.load_profile_password("browser").is_err());
+        assert!(vault.unlock_fido_profile("browser", &second).is_err());
+        assert!(vault.unlock_protected_profile("browser", &outer).is_err());
+        let expected = vault
+            .unlock_fido_profile("browser", &first)?
+            .password()?
+            .unwrap();
+        assert!(
+            vault
+                .unlock_protected_profile("browser", &recovery)?
+                .password()?
+                .unwrap()
+                == expected
+        );
+
+        let backup = root.path().join("browser.backup");
+        vault.backup(&backup, false)?;
+        drop(vault);
+        let restored_root = tempfile::tempdir().unwrap();
+        set_private_dir_permissions(restored_root.path())?;
+        let dest = restored_root.path().join("vault.lbox");
+        let (mut reader, manifest) = read_vault_backup_manifest(&backup)?;
+        let mut output = fs::File::create_new(&dest).map_err(|e| Error::Io(e.to_string()))?;
+        copy_verified_vault_backup(&mut reader, &mut output, &manifest)?;
+        drop(output);
+        set_private_file_permissions(&dest)?;
+        let restored = VaultDirectory::open_file(dest, &outer)?;
+        let info = restored.protected_unlock_info("browser")?;
+        assert_eq!(info.providers, [FidoProvider::browser()]);
+        assert!(info.recovery);
+        assert!(
+            restored
+                .unlock_fido_profile("browser", &first)?
+                .password()?
+                .unwrap()
+                == expected
+        );
+        assert!(
+            restored
+                .unlock_protected_profile("browser", &recovery)?
+                .password()?
+                .unwrap()
+                == expected
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn mixed_provider_lifecycle_preserves_authenticated_slots_and_identity() -> Result<()> {
+        let root = tempfile::tempdir().unwrap();
+        set_private_dir_permissions(root.path())?;
+        let path = root.path().join("vault.lbox");
+        let vault =
+            VaultDirectory::create_file(&path, &secret(b"ordinary fixture Vault passphrase"))?;
+        let a = secret(&[1; 32]);
+        let b = secret(&[2; 32]);
+        let c = secret(&[3; 32]);
+        let recovery = secret(b"separate fixture offline recovery");
+        let mut factors = ProfileEnrollment::fido2(FidoPolicy::Pin)?;
+        factors.add_named_device("native", simulated_credential("a"), a.try_clone()?)?;
+        factors.set_recovery(recovery.try_clone()?)?;
+        vault.create_protected_profile("mixed", factors)?;
+        let original_info = vault.protected_profile_info("mixed")?;
+        assert_eq!(original_info.providers, [FidoProvider::Native]);
+        assert_eq!(&vault.protected_record("mixed")?.header[..4], MAGIC);
+
+        vault.add_profile_key_with_provider(
+            "mixed",
+            &a,
+            "browser",
+            simulated_credential("b"),
+            &b,
+            FidoProvider::browser(),
+        )?;
+        let info = vault.protected_profile_info("mixed")?;
+        assert_eq!(
+            info.providers,
+            [FidoProvider::Native, FidoProvider::browser()]
+        );
+        assert_eq!(info.names, ["native", "browser"]);
+        assert_eq!(info.salt, original_info.salt);
+        assert_eq!(info.signing, original_info.signing);
+        let record = vault.protected_record("mixed")?;
+        assert_eq!(&record.header[..4], BROWSER_MAGIC);
+        let saved = [record.header.as_slice(), record.encrypted.as_slice()].concat();
+        let mut altered: Header =
+            serde_json::from_slice(&record.header[8..]).map_err(|_| corrupt())?;
+        altered.providers.as_mut().unwrap().swap(0, 1);
+        // An ordinary Vault writer can alter the outer public metadata but
+        // cannot authenticate it inside the independently sealed Lockbox.
+        let mut bytes = encode_header(&altered)?;
+        bytes.extend_from_slice(&record.encrypted);
+        vault.put_record_replace(&super::path("mixed")?, &bytes)?;
+        assert!(vault.unlock_fido_profile("mixed", &a).is_err());
+        assert!(vault.unlock_fido_profile("mixed", &b).is_err());
+        assert!(vault.unlock_protected_profile("mixed", &recovery).is_err());
+        vault.put_record_replace(&super::path("mixed")?, &saved)?;
+
+        let slots_before_rename = vault.protected_profile_info("mixed")?.slots;
+        let stale = vault.unlock_fido_profile("mixed", &a)?;
+        assert!(vault
+            .rename_profile_key("mixed", &b, "browser", "native")
+            .is_err());
+        assert!(vault
+            .rename_profile_key("mixed", &c, "browser", "renamed")
+            .is_err());
+        vault.rename_profile_key("mixed", &b, "browser", "renamed")?;
+        assert!(vault.protect_with_vault(stale).is_err());
+        let info = vault.protected_profile_info("mixed")?;
+        assert_eq!(
+            info.providers,
+            [FidoProvider::Native, FidoProvider::browser()]
+        );
+        assert_eq!(info.names, ["native", "renamed"]);
+        assert_eq!(info.slots, slots_before_rename);
+        assert_eq!(info.devices[1].id, "b");
+        assert_eq!(info.salt, original_info.salt);
+
+        let archive = root.path().join("signed.lbox");
+        let payload = LockboxPath::new("/payload")?;
+        let profile = vault.unlock_fido_profile("mixed", &b)?;
+        let mut lockbox = profile.create(&archive)?;
+        lockbox.add_file(&payload, b"mixed credential fixture", false)?;
+        lockbox.commit()?;
+        drop(lockbox);
+        vault.rename_unlocked_profile(profile, "renamed-profile")?;
+        drop(vault);
+
+        let vault =
+            VaultDirectory::open_file(&path, &secret(b"ordinary fixture Vault passphrase"))?;
+        let info = vault.protected_profile_info("renamed-profile")?;
+        assert_eq!(info.names, ["native", "renamed"]);
+        assert_eq!(
+            info.providers,
+            [FidoProvider::Native, FidoProvider::browser()]
+        );
+        assert_eq!(info.signing, original_info.signing);
+        assert_eq!(info.contact.to_bytes(), original_info.contact.to_bytes());
+        for key in [&a, &b] {
+            assert_eq!(
+                vault
+                    .unlock_fido_profile("renamed-profile", key)?
+                    .open(&archive)?
+                    .get_file(&payload)?,
+                b"mixed credential fixture"
+            );
+        }
+        assert_eq!(
+            vault
+                .unlock_protected_profile("renamed-profile", &recovery)?
+                .open(&archive)?
+                .get_file(&payload)?,
+            b"mixed credential fixture"
+        );
+        vault.add_profile_key_with_provider(
+            "renamed-profile",
+            &b,
+            "new-browser",
+            simulated_credential("c"),
+            &c,
+            FidoProvider::browser(),
+        )?;
+        assert!(vault
+            .remove_profile_key("renamed-profile", &b, "renamed")
+            .is_err());
+        vault.remove_profile_key("renamed-profile", &c, "renamed")?;
+        assert!(vault.unlock_fido_profile("renamed-profile", &b).is_err());
+        let info = vault.protected_profile_info("renamed-profile")?;
+        assert_eq!(info.names, ["native", "new-browser"]);
+        assert_eq!(
+            info.providers,
+            [FidoProvider::Native, FidoProvider::browser()]
+        );
+        assert_eq!(info.devices[1].id, "c");
+        vault.remove_profile_key("renamed-profile", &a, "new-browser")?;
+        assert_eq!(
+            &vault.protected_record("renamed-profile")?.header[..4],
+            MAGIC
+        );
+        assert_eq!(
+            vault.protected_profile_info("renamed-profile")?.providers,
+            [FidoProvider::Native]
+        );
+        vault
+            .unlock_protected_profile("renamed-profile", &recovery)?
+            .lock();
+        vault.unlock_fido_profile("renamed-profile", &a)?.lock();
+        Ok(())
+    }
+
+    #[test]
+    fn mixed_without_recovery_cannot_drop_last_native_route() -> Result<()> {
+        let root = tempfile::tempdir().unwrap();
+        set_private_dir_permissions(root.path())?;
+        let vault = VaultDirectory::create_file(
+            root.path().join("vault.lbox"),
+            &secret(b"ordinary fixture Vault passphrase"),
+        )?;
+        let a = secret(&[1; 32]);
+        let b = secret(&[2; 32]);
+        let c = secret(&[3; 32]);
+        let mut factors = ProfileEnrollment::fido2(FidoPolicy::Pin)?;
+        factors.add_named_device("native", simulated_credential("a"), a.try_clone()?)?;
+        factors.add_named_device_with_provider(
+            "first",
+            simulated_credential("b"),
+            b.try_clone()?,
+            FidoProvider::browser(),
+        )?;
+        vault.create_protected_profile("mixed", factors)?;
+        vault.add_profile_key_with_provider(
+            "mixed",
+            &a,
+            "second",
+            simulated_credential("c"),
+            &c,
+            FidoProvider::browser(),
+        )?;
+        let before = vault.get_record(&super::path("mixed")?)?;
+        assert!(vault.remove_profile_key("mixed", &b, "native").is_err());
+        assert_eq!(vault.get_record(&super::path("mixed")?)?, before);
+        for key in [&a, &b, &c] {
+            vault.unlock_fido_profile("mixed", key)?.lock();
+        }
+        Ok(())
     }
 
     #[test]
@@ -1429,6 +1992,10 @@ mod tests {
         assert_eq!(
             vault.protected_profile_info("prod")?.names,
             ["primary", "spare"]
+        );
+        assert_eq!(
+            vault.protected_profile_info("prod")?.providers,
+            [FidoProvider::Native, FidoProvider::Native]
         );
         let stale = vault.unlock_fido_profile("prod", &a)?;
         vault.add_profile_key("prod", &b, "office", device("c"), &c)?;

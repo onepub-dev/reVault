@@ -132,6 +132,13 @@ fn hardware_cli_lifecycle() {
     profile("travel create --protect device", true);
     profile("travel devices add backup --authorise-with primary", true);
     profile("travel devices verify backup", true);
+    profile(
+        "travel devices add web --provider browser --authorise-with backup",
+        true,
+    );
+    profile("travel devices verify web", true);
+    profile("travel verify", false);
+    profile("travel devices remove web --authorise-with primary", true);
     profile("travel verify --recover --profile-stdin", true);
     profile("travel protect vault --recover --profile-stdin", true);
     profile(
@@ -144,5 +151,51 @@ fn hardware_cli_lifecycle() {
     profile("travel protect device --label a --label b --label c", false);
     profile("travel verify --authorise-with safe", true);
     profile("travel verify --recover --profile-stdin", false);
+    // Exercise browser provider metadata and dispatch with synthetic credentials
+    // only; the independent browser transport is qualified separately.
+    profile(
+        "travel devices add browser --provider browser --authorise-with safe",
+        false,
+    );
+    assert!(!profile("travel devices list", true).contains("browser passkey"));
+    profile(
+        "cloud create --device --provider browser --touch-only",
+        false,
+    );
+    profile(
+        "cloud create --device --provider browser --label one --label two",
+        false,
+    );
+    profile(
+        "cloud create --device --provider browser --label laptop",
+        true,
+    );
+    let devices = profile("cloud devices list", true);
+    assert!(devices.contains("laptop") && devices.contains("browser passkey (may sync"));
+    assert!(devices.contains("Offline recovery: yes"));
+    let profiles = profile("list", true);
+    assert!(profiles.contains("browser passkey (may sync)"));
+    profile("cloud verify", true);
+    profile("cloud devices verify laptop", true);
+    profile(
+        "cloud devices add usb --provider native --authorise-with laptop",
+        true,
+    );
+    profile("cloud verify", false);
+    profile("cloud verify --authorise-with usb", true);
+    profile("cloud verify --authorise-with laptop", true);
+    profile("cloud devices rename laptop renamed", false);
+    profile(
+        "cloud devices rename laptop renamed --authorise-with usb",
+        true,
+    );
+    profile("cloud devices verify laptop", false);
+    profile("cloud devices verify renamed", true);
+    profile("cloud devices remove usb --authorise-with usb", false);
+    profile("cloud devices remove usb --authorise-with renamed", true);
+    profile("cloud devices verify usb", false);
+    profile("cloud rename cloud2 --authorise-with renamed", true);
+    profile("cloud2 devices verify renamed", true);
+    profile("cloud2 verify --recover --profile-stdin", true);
     invoke(false, &["session", "stop"], true);
 }

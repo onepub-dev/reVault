@@ -3074,6 +3074,8 @@ dependencies = [
  "p256",
  "rand",
  "security-framework",
+ "serde",
+ "serde_json",
  "sha2 0.11.0",
  "subtle",
  "windows-sys 0.61.2",

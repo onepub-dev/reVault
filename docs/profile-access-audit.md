@@ -56,6 +56,17 @@ application's protected-flow acceptance is established by the shared ABI.
   A parent process can be a shell/broker; this does not authenticate the human
   or agent. A native application approval names the Profile and a general
   five-minute application access request, not an archive or a transaction.
+* The browser passkey preview (#405) separately displays the Profile,
+  operation, inspected Lockbox path/ID where applicable, and OS process
+  ancestry at the paired local random subdomain of `revault.localhost`. An 80-bit
+  one-time native pairing code gates all Profile metadata and request
+  authority before the paired page. It requires fresh signed
+  UP and UV, exact origin/challenge/RP/credential verification, WebAuthn PRF
+  and a local one-time request token. Enrollment also requires matching the
+  browser's public confirmation code at the initiating private terminal.
+  Browser/provider, extensions and local account trust remain necessary;
+  browser passkeys may synchronise. No new remote audit service is added.
+  See [browser qualification](browser-passkey-qualification.md).
 * FIDO2 assertions use a fresh challenge and verified response; they approve
   obtaining access to software-held keys, not individual archive transactions.
   A stable authenticator extension response may be captured by a compromised

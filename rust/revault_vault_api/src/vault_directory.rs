@@ -46,7 +46,8 @@ mod lockbox_aliases;
 mod password_profiles;
 mod protected_profiles;
 pub use protected_profiles::{
-    FidoCredential, FidoPolicy, ProfileEnrollment, ProtectedProfile, ProtectedProfileInfo,
+    FidoCredential, FidoPolicy, FidoProvider, ProfileEnrollment, ProtectedProfile,
+    ProtectedProfileInfo,
 };
 mod profile_rename;
 pub use lockbox_aliases::LockboxAlias;

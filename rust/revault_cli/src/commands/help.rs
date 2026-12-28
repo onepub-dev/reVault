@@ -91,7 +91,7 @@ pub(crate) fn command(verbose: bool) -> Command {
         )
         .arg(
             Arg::new("fido-key").long("authorise-with").alias("fido-key").global(true).value_name("EXISTING_LABEL")
-                .help("Require this enrolled device to unlock the Profile. By default, any enrolled device can approve."),
+                .help("Require this enrolled device or browser passkey to unlock the Profile. Required when eligible providers are mixed. If only one provider is eligible, any of its eligible credentials may approve."),
         )
         .arg(
             Arg::new("key")
@@ -426,7 +426,7 @@ Usage: lockbox [LOCKBOX] <command> [arguments]
 Global options:
     --verbose        Show detailed command forms and advanced options.
     --profile NAME  Select a key-pair Profile for one command.
-    --authorise-with LABEL  Require this enrolled device to unlock the Profile.
+    --authorise-with LABEL  Require this enrolled device or browser passkey to unlock the Profile. Required when eligible providers are mixed.
 -h, --help           Print this usage information.
 -V, --version        Print version information.
 
@@ -2143,7 +2143,7 @@ const PROFILE_OVERVIEW: &str = "\
 Commands by task
   Manage Profiles          list   create   rename   remove   email
   Unlock methods           protect   verify   passphrase
-  Physical security keys   devices
+  FIDO2 enrolments         devices
   Cryptographic keys       keys
   Recovery                 backup   restore
   Read a password          password
@@ -2196,7 +2196,7 @@ fn vault_profile_command(verbose: bool) -> Command {
                 .args(super::protected::factor_args())
                 .after_help(verbose_help(
                     verbose,
-                    "Examples:\n  lbx vault profiles create\n  lbx vault profiles laptop create\n  lbx vault profiles laptop keys export ./laptop.pub\n  lbx vault profiles production create --protect device\n  lbx vault profiles deployment create --type password --protect passphrase\n  lbx vault profiles production devices add backup\n  lbx vault profiles production devices list",
+                    "Examples:\n  lbx vault profiles create\n  lbx vault profiles laptop create\n  lbx vault profiles laptop keys export ./laptop.pub\n  lbx vault profiles production create --protect device\n  lbx vault profiles laptop create --protect device --provider browser\n  lbx vault profiles deployment create --type password --protect passphrase\n  lbx vault profiles production devices add backup\n  lbx vault profiles production devices list",
                     "Context:\n  Profiles create generates a new profile in your vault. Use --type password with an explicit name to store a generated 256-bit password. With no name, reVault creates the `default` profile. For a named Profile, use `lbx vault profiles laptop keys publish` or `lbx vault profiles laptop keys export ./laptop.pub`.",
                 ))
                 .arg(

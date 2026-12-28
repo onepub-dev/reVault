@@ -1,4 +1,4 @@
-//! One desktop decision per hardware request, independent of terminal state.
+//! Route each enrolled credential to its registered FIDO2 provider.
 use super::*;
 use revault_authenticator::{self as native, Credential, Verification};
 
@@ -40,15 +40,42 @@ pub(super) fn enrol(
     salt: &[u8; 32],
     label: &str,
     existing: &[FidoCredential],
+    provider: &FidoProvider,
 ) -> CliResult<(FidoCredential, SecretString)> {
+    let browser = checked_browser_provider(provider)?;
+    if browser && policy != FidoPolicy::Pin {
+        return Err(cli_error("Browser passkeys require user verification."));
+    }
     #[cfg(all(test, target_os = "linux"))]
     if crate::commands::hardware_fixture::active() {
+        let id = if browser {
+            format!("browser:{label}")
+        } else {
+            label.to_string()
+        };
+        let response = crate::commands::hardware_fixture::response(&id, salt)?;
         return Ok((
             FidoCredential {
-                id: label.into(),
+                id,
                 public_key: "fixture".into(),
             },
-            crate::commands::hardware_fixture::response(label, salt)?,
+            response,
+        ));
+    }
+    let exclude = existing.iter().map(native_key).collect::<Vec<_>>();
+    if browser {
+        // A successful browser assertion is insufficient to commit a new
+        // enrolment. Confirm the public code from this browser at the private
+        // CLI terminal; this binds the visible browser to the initiating user.
+        require_enrolment_terminal()?;
+        let (key, output, confirmation) = native::browser::enrol(salt, &exclude, name, label)?;
+        confirm_browser_enrolment(&confirmation)?;
+        return Ok((
+            FidoCredential {
+                id: key.id,
+                public_key: key.public_key,
+            },
+            SecretString::try_from_slice(&*output)?,
         ));
     }
     let action = if existing.is_empty() {
@@ -56,7 +83,6 @@ pub(super) fn enrol(
     } else {
         format!("Register new device {label}")
     };
-    let exclude = existing.iter().map(native_key).collect::<Vec<_>>();
     let (key, output) = request(name, &action, None, policy, |v| {
         native::enrol_excluding(v, salt, &exclude)
     })?;
@@ -69,6 +95,66 @@ pub(super) fn enrol(
     ))
 }
 
+fn checked_browser_provider(provider: &FidoProvider) -> CliResult<bool> {
+    match provider {
+        FidoProvider::Native => Ok(false),
+        FidoProvider::Browser { rp_id } if rp_id == native::browser::RP_ID => Ok(true),
+        FidoProvider::Browser { .. } => {
+            Err(cli_error("Unsupported browser passkey relying party."))
+        }
+    }
+}
+
+fn read_confirmation(reader: impl io::BufRead, expected: &str) -> CliResult<()> {
+    use std::io::BufRead;
+    let mut input = Zeroizing::new(String::new());
+    reader.take(128).read_line(&mut input)?;
+    let entered = input
+        .strip_suffix('\n')
+        .map(|s| s.strip_suffix('\r').unwrap_or(s));
+    if entered != Some(expected) || expected.is_empty() {
+        return Err(cli_error(
+            "Browser enrolment cancelled or confirmation did not match; no Profile changes saved.",
+        ));
+    }
+    Ok(())
+}
+
+fn await_confirmation(
+    wait: std::time::Duration,
+    input: impl FnOnce() -> bool + Send + 'static,
+) -> CliResult<()> {
+    let (send, receive) = std::sync::mpsc::sync_channel(1);
+    // The CLI is a one-shot process. The worker owns only a public matching
+    // code and terminal input, never the PRF response or any Vault state. On
+    // timeout the caller drops its PRF immediately and exits the process,
+    // even if the terminal read itself is still blocked.
+    let _worker = std::thread::Builder::new()
+        .name("browser-confirmation".into())
+        .spawn(move || {
+            let _ = send.send(input());
+        })?;
+    match receive.recv_timeout(wait) {
+        Ok(true) => Ok(()),
+        Ok(false) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err(cli_error(
+            "Browser enrolment cancelled or confirmation did not match; no Profile changes saved.",
+        )),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(cli_error(
+            "Browser enrolment confirmation expired; no Profile changes saved.",
+        )),
+    }
+}
+
+fn confirm_browser_enrolment(expected: &str) -> CliResult<()> {
+    require_enrolment_terminal()?;
+    eprint!("Type the confirmation code displayed in the reVault browser page (not your PIN or recovery code): ");
+    io::stderr().flush()?;
+    let expected = expected.to_owned();
+    await_confirmation(std::time::Duration::from_secs(120), move || {
+        read_confirmation(io::stdin().lock(), &expected).is_ok()
+    })
+}
+
 fn native_key(key: &FidoCredential) -> Credential {
     Credential {
         id: key.id.clone(),
@@ -76,20 +162,45 @@ fn native_key(key: &FidoCredential) -> Credential {
     }
 }
 
+struct EligibleKeys {
+    browser: bool,
+    keys: Vec<Credential>,
+    names: Vec<String>,
+}
+
 fn eligible_keys(
     names: &[String],
     devices: &[FidoCredential],
+    providers: &[FidoProvider],
     selected: Option<&str>,
     exclude: Option<&str>,
-) -> Vec<Credential> {
-    names
-        .iter()
-        .zip(devices)
-        .filter(|(label, _)| {
-            selected.is_none_or(|s| s == label.as_str()) && exclude != Some(label.as_str())
-        })
-        .map(|(_, key)| native_key(key))
-        .collect()
+) -> CliResult<EligibleKeys> {
+    if names.len() != devices.len() || names.len() != providers.len() {
+        return Err(cli_error("Invalid FIDO2 enrolment provider metadata."));
+    }
+    let mut browser = None;
+    let mut keys = Vec::new();
+    let mut eligible_names = Vec::new();
+    for ((label, key), provider) in names.iter().zip(devices).zip(providers) {
+        if selected.is_some_and(|s| s != label.as_str()) || exclude == Some(label.as_str()) {
+            continue;
+        }
+        let route = checked_browser_provider(provider)?;
+        if browser.is_some_and(|previous| previous != route) {
+            return Err(cli_error("Multiple enrolment providers are eligible. Use --authorise-with LABEL to select a browser passkey or native device."));
+        }
+        browser = Some(route);
+        eligible_names.push(label.clone());
+        keys.push(native_key(key));
+    }
+    let browser = browser.ok_or_else(|| {
+        cli_error("no eligible key. Use devices list and authorise with a different enrolled key")
+    })?;
+    Ok(EligibleKeys {
+        browser,
+        keys,
+        names: eligible_names,
+    })
 }
 
 #[test]
@@ -99,11 +210,62 @@ fn selected_enrolment_never_falls_back_to_another_key() {
         id: id.into(),
         public_key: String::new(),
     });
-    let selected = eligible_keys(&names, &devices, Some("travel"), None);
-    assert_eq!(selected.len(), 1);
-    assert_eq!(selected[0].id, "second");
-    assert!(eligible_keys(&names, &devices, Some("unknown"), None).is_empty());
-    assert_eq!(eligible_keys(&names, &devices, None, None).len(), 2);
+    let native = [FidoProvider::Native, FidoProvider::Native];
+    let mixed = [FidoProvider::Native, FidoProvider::browser()];
+    let selected = eligible_keys(&names, &devices, &native, Some("travel"), None).unwrap();
+    assert_eq!(selected.keys.len(), 1);
+    assert_eq!(selected.keys[0].id, "second");
+    assert!(!selected.browser);
+    assert!(eligible_keys(&names, &devices, &native, Some("unknown"), None).is_err());
+    assert_eq!(
+        eligible_keys(&names, &devices, &native, None, None)
+            .unwrap()
+            .keys
+            .len(),
+        2
+    );
+    assert!(eligible_keys(&names, &devices, &mixed, None, None).is_err());
+    let selected = eligible_keys(&names, &devices, &mixed, Some("travel"), None).unwrap();
+    assert!(selected.browser);
+    assert_eq!(selected.keys[0].id, "second");
+    let selected = eligible_keys(&names, &devices, &mixed, None, Some("travel")).unwrap();
+    assert!(!selected.browser);
+    assert_eq!(selected.keys[0].id, "first");
+    assert!(eligible_keys(&names, &devices, &mixed, Some("travel"), Some("travel")).is_err());
+    assert!(eligible_keys(&names, &devices, &[], None, None).is_err());
+    let invalid = [
+        FidoProvider::Native,
+        FidoProvider::Browser {
+            rp_id: "localhost".into(),
+        },
+    ];
+    assert!(eligible_keys(&names, &devices, &invalid, Some("travel"), None).is_err());
+}
+
+#[test]
+fn browser_confirmation_times_out_without_waiting_for_terminal() {
+    use std::time::Duration;
+    assert!(await_confirmation(Duration::from_secs(1), || true).is_ok());
+    assert!(await_confirmation(Duration::from_secs(1), || false).is_err());
+    let (release, blocked) = std::sync::mpsc::channel::<()>();
+    let result = await_confirmation(Duration::from_millis(5), move || {
+        blocked.recv().unwrap();
+        true
+    });
+    release.send(()).unwrap();
+    assert!(result.unwrap_err().to_string().contains("expired"));
+}
+
+#[test]
+fn browser_enrolment_confirmation_must_match_exactly() {
+    for valid in ["AB12\n", "AB12\r\n"] {
+        assert!(read_confirmation(valid.as_bytes(), "AB12").is_ok());
+    }
+    for invalid in ["AB12", "ab12\n", " AB12\n", "AB12 \n", "\n", "", "wrong\n"] {
+        assert!(read_confirmation(invalid.as_bytes(), "AB12").is_err());
+    }
+    assert!(read_confirmation("\n".as_bytes(), "").is_err());
+    assert!(read_confirmation(format!("{}\n", "x".repeat(256)).as_bytes(), "AB12").is_err());
 }
 
 fn approval_operation(operation: &str, names: &[String], selected: Option<&str>) -> String {
@@ -150,24 +312,38 @@ pub(super) fn unlock(
     operation: &str,
     lockbox: bool,
 ) -> CliResult<SecretString> {
-    let keys = eligible_keys(&info.names, &info.devices, selected, exclude);
-    if keys.is_empty() {
-        return Err(cli_error(
-            "no eligible key. Use devices list and authorise with a different enrolled key",
-        ));
+    let eligible = eligible_keys(
+        &info.names,
+        &info.devices,
+        &info.providers,
+        selected,
+        exclude,
+    )?;
+    let policy = info.policy.ok_or_else(|| cli_error("FIDO2 required"))?;
+    if eligible.browser && policy != FidoPolicy::Pin {
+        return Err(cli_error("Browser passkeys require user verification."));
     }
     #[cfg(all(test, target_os = "linux"))]
     if crate::commands::hardware_fixture::active() {
-        return crate::commands::hardware_fixture::response(&keys[0].id, &info.salt);
+        return crate::commands::hardware_fixture::response(&eligible.keys[0].id, &info.salt);
     }
-    let policy = info.policy.ok_or_else(|| cli_error("FIDO2 required"))?;
     let target = lockbox
         .then(|| approval_target(operation == "create"))
         .transpose()?;
-    let display = approval_operation(operation, &info.names, selected);
-    let output = request(name, &display, target.as_deref(), policy, |v| {
-        native::unlock_any(v, &info.salt, &keys)
-    })?;
+    let display = approval_operation(operation, &eligible.names, selected);
+    let output = if eligible.browser {
+        native::browser::unlock(
+            &info.salt,
+            &eligible.keys,
+            name,
+            &display,
+            target.as_deref(),
+        )?
+    } else {
+        request(name, &display, target.as_deref(), policy, |v| {
+            native::unlock_any(v, &info.salt, &eligible.keys)
+        })?
+    };
     Ok(SecretString::try_from_slice(&*output)?)
 }
 
