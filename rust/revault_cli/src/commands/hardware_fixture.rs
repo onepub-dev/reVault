@@ -61,6 +61,7 @@ fn hardware_cli_lifecycle() {
         ])
         .current_dir(root)
         .env(CHILD, serde_json::to_string(args).unwrap())
+        .env("XDG_STATE_HOME", root.join("state"))
         .env(
             "LOCKBOX_VAULT_DIR",
             root.join(if system { "system" } else { "user" }),
@@ -145,9 +146,14 @@ fn hardware_cli_lifecycle() {
     profile("work fido2 verify travel", true);
     profile("work fido2 remove travel", true);
     profile("work fido2 verify travel", false);
-    profile("work keys add legacy", true);
+    profile("work keys add legacy --provider security-key", true);
     assert!(profile("work keys list", true).contains("legacy"));
-    profile("work keys remove legacy", true);
+    profile(
+        "work keys rename legacy renamed-legacy --authorise-with office",
+        true,
+    );
+    assert!(profile("work keys list", true).contains("renamed-legacy"));
+    profile("work keys remove renamed-legacy", true);
     assert!(!profile("work fido2 list", true).contains("legacy"));
     profile("travel create --protect fido2", true);
     profile("travel fido2 add backup --authorise-with primary", true);
@@ -163,7 +169,7 @@ fn hardware_cli_lifecycle() {
     profile("travel verify --recover --profile-stdin", true);
     profile("travel protect vault --recover --profile-stdin", true);
     profile(
-        "travel protect fido2 --label replacement --label safe --touch-only",
+        "travel protect fido2 --provider security-key --label replacement --label safe --touch-only",
         true,
     );
     profile("travel fido2 verify replacement", true);
@@ -214,6 +220,8 @@ fn hardware_cli_lifecycle() {
     let profiles = profile("list", true);
     assert!(profiles.contains("browser passkey (may sync)"));
     profile("cloud verify", true);
+    profile("cloud fido2 browser laptop manual", true);
+    profile("cloud fido2 browser laptop default", true);
     profile("cloud fido2 verify laptop", true);
     global("add usb", true);
     profile(

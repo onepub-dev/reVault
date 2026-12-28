@@ -129,6 +129,7 @@ fn run_args(args: Vec<String>) -> CliResult<()> {
         )));
     }
     if vault_selection::dispatch(&matches, command, command_matches)? {
+        record_e2e_invocation(command, command_matches, true);
         return Ok(());
     }
     if command == "vault" {

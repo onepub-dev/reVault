@@ -242,6 +242,8 @@ fn cli_shards() -> Vec<(&'static str, Vec<&'static str>)> {
                 "--test",
                 "agent_flow",
                 "--test",
+                "terminal_vaults",
+                "--test",
                 "completion",
                 "--test",
                 "contact_receive_alias",
