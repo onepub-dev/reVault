@@ -1,3 +1,9 @@
+## 0.8.0
+
+- Align the Dart package version with the reVault 0.8.0 native release line.
+- Retain the existing Dart API; native CLI browser passkey enrolment and named
+  Vault commands are not exposed as new Dart binding methods.
+
 ## 0.7.1
 
 - Support protected Profiles across native bindings and skip unnecessary Lockbox unlocks during migration
