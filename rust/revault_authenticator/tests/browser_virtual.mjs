@@ -107,10 +107,18 @@ try {
     process.exitCode=1;
 } finally{
     ws?.close();
-    if(child && child.exitCode===null){
+    const running=()=>child && child.exitCode===null && child.signalCode===null;
+    if(running()){
+        const exited=new Promise(resolve=>child.once("exit",resolve));
         child.kill("SIGTERM");
-        await Promise.race([new Promise(resolve=>child.once("exit",resolve)),pause(3000)]);
-        if(child.exitCode===null)child.kill("SIGKILL");
+        await Promise.race([exited,pause(3000)]);
+        if(running()){
+            child.kill("SIGKILL");
+            await exited;
+        }
     }
-    await rm(home,{recursive:true,force:true});
+    // A Chromium subprocess may finish its disposable profile writes just
+    // after the main process exits. Retry transient removal races, but still
+    // fail the fixture if cleanup cannot be completed.
+    await rm(home,{recursive:true,force:true,maxRetries:10,retryDelay:100});
 }
