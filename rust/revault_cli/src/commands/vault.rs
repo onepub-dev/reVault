@@ -98,6 +98,7 @@ pub(crate) fn run_matches(matches: &ArgMatches, access: &Access) -> CliResult<()
         "restore" => restore_options(required_value(sub, "backup"), sub.get_flag("overwrite")),
         "passphrase" => change_passphrase(&[]),
         "forms" => vault_form_matches(sub),
+        "devices" => super::protected::devices::run(sub),
         "profiles" => vault_profile_matches(sub),
         "contacts" => vault_contact_matches(sub, access),
         "lockboxes" => vault_lockbox_matches(sub),

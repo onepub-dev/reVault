@@ -1,79 +1,62 @@
 //! One desktop decision per hardware request, independent of terminal state.
 use super::*;
-use revault_authenticator::{self as native, Credential, Verification};
+use revault_authenticator::{self as native, Credential};
 
-fn request<T: Send>(
-    name: &str,
-    operation: &str,
-    target: Option<&str>,
-    policy: FidoPolicy,
-    run: impl FnOnce(Verification<'_>) -> native::Result<T> + Send,
-) -> CliResult<T> {
-    let verified = policy == FidoPolicy::Pin;
-    if !verified && cfg!(windows) {
-        return Err(cli_error(
-            "Windows requires verified FIDO2 keys. Touch-only is unavailable",
-        ));
-    }
-    let pin = native::desktop::approve(name, operation, target, verified)?;
-    let verification = if verified {
-        Verification::Verified(pin.as_deref().map(String::as_str))
-    } else {
-        Verification::Touch
-    };
-    #[cfg(target_os = "linux")]
-    {
-        Ok(native::desktop::with_touch_prompt(name, move || {
-            run(verification)
-        })?)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        eprintln!("Touch the security key when it flashes.");
-        Ok(run(verification)?)
-    }
-}
-
-pub(super) fn enrol(
+#[path = "../../device_access.rs"]
+mod device_access;
+use device_access::{native_key, request};
+pub(super) fn registered(
+    vault: &VaultDirectory,
+    profile: &str,
     name: &str,
     policy: FidoPolicy,
     salt: &[u8; 32],
-    label: &str,
-    existing: &[FidoCredential],
 ) -> CliResult<(FidoCredential, SecretString)> {
     #[cfg(all(test, target_os = "linux"))]
     if crate::commands::hardware_fixture::active() {
-        return Ok((
-            FidoCredential {
-                id: label.into(),
-                public_key: "fixture".into(),
-            },
-            crate::commands::hardware_fixture::response(label, salt)?,
-        ));
+        let dir = vault.device_directory()?;
+        let key = match dir.credential(name, policy)? {
+            Some(c) => c.clone(),
+            None => {
+                let key = FidoCredential {
+                    id: format!("touch-{name}"),
+                    public_key: "fixture".into(),
+                };
+                vault.register_touch_credential(name, key.clone())?;
+                key
+            }
+        };
+        let response = crate::commands::hardware_fixture::response(&key.id, salt)?;
+        return Ok((key, response));
     }
-    let action = if existing.is_empty() {
-        format!("Register and test key {label}")
-    } else {
-        format!("Register new device {label}")
-    };
-    let exclude = existing.iter().map(native_key).collect::<Vec<_>>();
-    let (key, output) = request(name, &action, None, policy, |v| {
-        native::enrol_excluding(v, salt, &exclude)
-    })?;
-    Ok((
-        FidoCredential {
-            id: key.id,
-            public_key: key.public_key,
-        },
-        SecretString::try_from_slice(&*output)?,
-    ))
+    device_access::registered(vault, profile, name, policy, salt)
 }
 
-fn native_key(key: &FidoCredential) -> Credential {
-    Credential {
-        id: key.id.clone(),
-        public_key: key.public_key.clone(),
+pub(super) fn register_identity(
+    label: &str,
+    existing: &[FidoCredential],
+) -> CliResult<FidoCredential> {
+    #[cfg(all(test, target_os = "linux"))]
+    if crate::commands::hardware_fixture::active() {
+        return Ok(FidoCredential {
+            id: format!("identity-{label}"),
+            public_key: "fixture".into(),
+        });
     }
+    let mut salt = [0; 32];
+    getrandom::fill(&mut salt).map_err(|_| cli_error("Cannot generate device salt"))?;
+    let exclude = existing.iter().map(native_key).collect::<Vec<_>>();
+    let (key, _) = request(
+        "Vault devices",
+        &format!("Register Vault device {label} without granting Profile access"),
+        None,
+        FidoPolicy::Pin,
+        |v| native::enrol_excluding(v, &salt, &exclude),
+    )?;
+    Ok(FidoCredential {
+        id: key.id,
+        public_key: key.public_key,
+    })
 }
 
 fn eligible_keys(

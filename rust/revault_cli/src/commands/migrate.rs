@@ -309,7 +309,7 @@ fn migrate_vault(
     let upgrade_suite = source_container_version == u32::from(LOCKBOX_FORMAT_VERSION)
         && needs_suite_migration(&source.join("local-vault.lbox"))?;
     let source_version = if matches!(source_container_version, 4 | 5) {
-        CURRENT_VAULT_STRUCTURE_VERSION
+        3 // Both frozen exporters require Vault structure 3 for raw records.
     } else {
         probe_vault_source_version(&source, &source_password, exporter.as_deref())?
     };
@@ -335,7 +335,9 @@ fn migrate_vault(
     // A current structure needs only a container rewrite. Preserve every raw
     // record through the archive workflow, including aliases and credentials
     // that are not represented by historical Vault migration schemas.
-    let preserve_records = source_version == CURRENT_VAULT_STRUCTURE_VERSION;
+    let preserve_records = source_version >= 3;
+    let upgrade_devices =
+        source_version == 3 && source_container_version == u32::from(LOCKBOX_FORMAT_VERSION);
     let rekey = source_container_version < u32::from(LOCKBOX_FORMAT_VERSION);
     let fingerprint = fingerprint_path(&source.join("local-vault.lbox"))?;
     let operation_id = deterministic_operation_id(
@@ -429,7 +431,9 @@ fn migrate_vault(
         save_journal(&mut journal, &journal_path, &source_password)?;
     }
     if journal.current_stage == MigrationStage::Import {
-        let complete = output.exists()
+        // Rebuild interrupted device conversions from the authenticated artifact.
+        let complete = !upgrade_devices
+            && output.exists()
             && probe_archive_path(&output.join("local-vault.lbox"))
                 .is_ok_and(|version| version == u32::from(LOCKBOX_FORMAT_VERSION))
             && !needs_suite_migration(&output.join("local-vault.lbox"))?
@@ -467,6 +471,19 @@ fn migrate_vault(
                     output.join("local-vault.lbox"),
                     fs::metadata(source.join("local-vault.lbox"))?.permissions(),
                 )?;
+                if upgrade_devices {
+                    let container = output.join("local-vault.lbox");
+                    revault_migration::verify_imported_archive(
+                        &upgraded,
+                        &migration_key,
+                        &container,
+                    )?;
+                    let staged = VaultDirectory::open_staged_v3(&output, &source_password)?;
+                    super::protected::devices::migrate_v3(&staged)?;
+                    staged.finish_device_migration()?;
+                    drop(staged);
+                    journal.verified_output_fingerprint = Some(fingerprint_path(&container)?);
+                }
             } else if rekey {
                 revault_migration::import_rekeyed_logical_vault(
                     &upgraded,
@@ -488,7 +505,7 @@ fn migrate_vault(
         {
             return Err(cli_error("migrated vault container validation failed"));
         }
-        if preserve_records && !rekey {
+        if preserve_records && !rekey && !upgrade_devices {
             revault_migration::verify_imported_archive(
                 &upgraded,
                 &migration_key,
@@ -499,7 +516,13 @@ fn migrate_vault(
         // Require the same output before and after validating it.
         let container = output.join("local-vault.lbox");
         let before_validation = fingerprint_path(&container)?;
+        if upgrade_devices && journal.verified_output_fingerprint != Some(before_validation) {
+            return Err(cli_error(
+                "Staged Vault changed after device migration. Source preserved.",
+            ));
+        }
         let imported = VaultDirectory::open_file(&container, &source_password)?;
+        imported.verify_device_migration()?;
         if imported.structure_version()? != CURRENT_VAULT_STRUCTURE_VERSION {
             return Err(cli_error("migrated vault validation failed"));
         }

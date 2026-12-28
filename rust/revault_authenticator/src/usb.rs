@@ -99,7 +99,15 @@ pub(super) fn enrol(
     salt: &[u8; 32],
     existing: &[Vec<u8>],
 ) -> Result<(Vec<u8>, CredentialPublicKey, Output)> {
-    let mut auth = choose(true)?;
+    enrol_on(&mut choose(true)?, policy, salt, existing)
+}
+
+fn enrol_on(
+    auth: &mut Authenticator,
+    policy: Verification<'_>,
+    salt: &[u8; 32],
+    existing: &[Vec<u8>],
+) -> Result<(Vec<u8>, CredentialPublicKey, Output)> {
     if auth
         .info()?
         .max_credential_count_in_list
@@ -127,7 +135,7 @@ pub(super) fn enrol(
         ));
     }
     let pair = (credential.id, credential.public_key);
-    let output = assert_with(&mut auth, policy, salt, std::slice::from_ref(&pair))?;
+    let output = assert_with(auth, policy, salt, std::slice::from_ref(&pair))?;
     Ok((pair.0, pair.1, output))
 }
 
@@ -138,6 +146,16 @@ pub(super) fn assert_key(
 ) -> Result<Output> {
     assert_with(&mut choose(false)?, policy, salt, allowed)
 }
+pub(super) fn enrol_touch(
+    verification: Verification<'_>,
+    identity: Allowed,
+    salt: &[u8; 32],
+) -> Result<(Vec<u8>, CredentialPublicKey, Output)> {
+    let mut auth = choose(true)?;
+    assert_with(&mut auth, verification, &rand::random(), &[identity])?;
+    enrol_on(&mut auth, Verification::Touch, salt, &[])
+}
+
 fn assert_with(
     auth: &mut Authenticator,
     policy: Verification<'_>,

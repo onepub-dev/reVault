@@ -2547,7 +2547,7 @@ fn doctor_lockbox_reports_closed_metadata_and_open_guidance() {
     assert!(doctor.contains(lockbox.to_str().unwrap()));
     assert!(doctor.starts_with("Lockbox\n  format version: 6\n"));
     assert!(doctor.contains("Local vault\n  container format version: 6\n"));
-    assert!(doctor.contains("structure version: 3"));
+    assert!(doctor.contains("structure version: 4"));
     assert!(doctor.contains(vault_root.join("local-vault.lbox").to_str().unwrap()));
     assert!(doctor.contains("Configured access\n"));
     assert!(!doctor.contains("(public header)"));
@@ -6195,7 +6195,7 @@ fn session_default_sets_default_lockbox_for_commands() {
         doctor.contains("Local vault\n  container format version: 6\n"),
         "{doctor}"
     );
-    assert!(doctor.contains("structure version: 3"), "{doctor}");
+    assert!(doctor.contains("structure version: 4"), "{doctor}");
     assert!(!doctor.contains("  slots:\n"), "{doctor}");
 
     let session = run_output_without_content_key(bin, &["session"], &vault_root, &agent_root);

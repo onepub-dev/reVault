@@ -39,6 +39,58 @@ impl std::ops::Deref for MigrationVault {
 }
 
 impl VaultDirectory {
+    /// Open a verified staging copy, never the live source.
+    #[doc(hidden)]
+    pub fn open_staged_v3(root: &Path, password: &SecretString) -> Result<Self> {
+        let path = root.join(VAULT_FILE_NAME);
+        let guard = VaultFileLock::acquire(&path)?;
+        let lockbox = open_vault_lockbox_for_write(&path, password)?;
+        let vault = Self {
+            root: root.to_path_buf(),
+            path,
+            lockbox: RefCell::new(lockbox),
+            _guard: guard,
+        };
+        if vault.structure_version()? != 3 {
+            return Err(Error::InvalidOperation(
+                "Expected a staged structure 3 Vault".into(),
+            ));
+        }
+        Ok(vault)
+    }
+
+    /// Finalise only after every legacy hardware grant has been converted.
+    #[doc(hidden)]
+    pub fn finish_device_migration(&self) -> Result<()> {
+        if self.structure_version()? != 3 {
+            return Err(Error::InvalidOperation("Expected Vault structure 3".into()));
+        }
+        self.verify_device_migration()?;
+        self.initialize_device_structure()
+    }
+
+    /// Check every hardware slot against the directory and its verification class.
+    #[doc(hidden)]
+    pub fn verify_device_migration(&self) -> Result<()> {
+        let directory = self.device_directory()?;
+        for name in self.list_protected_profiles()? {
+            let info = self.protected_unlock_info(&name)?;
+            for device in &info.devices {
+                let owner = directory.owner(device).ok_or_else(|| {
+                    Error::InvalidOperation(format!(
+                        "Incomplete device migration for Profile {name}"
+                    ))
+                })?;
+                let expected =
+                    directory.credential(owner, info.policy.ok_or(Error::InvalidKey)?)?;
+                if expected.is_none_or(|key| key.id != device.id) {
+                    return Err(Error::InvalidKey);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Retains an opaque historical public Contact in migration-only escrow.
     #[doc(hidden)]
     pub fn store_opaque_migration_contact(
@@ -178,6 +230,9 @@ impl VaultDirectory {
             }
         }
         vault.store_vault_container_signing_key(signer)?;
+        if vault.structure_version()? == 3 {
+            vault.finish_device_migration()?;
+        }
         vault.ensure_structure_version(false)?;
         Ok(vault)
     }

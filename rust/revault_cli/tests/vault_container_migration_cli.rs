@@ -280,7 +280,7 @@ fn current_vault_structure_in_old_container_preserves_metadata_and_rotates_keys(
     );
 
     // The CLI cannot create a backup from an earlier container upgrade.
-    let previous = root.join("vault.v3-v3.pre-migration");
+    let previous = root.join("vault.v3-v4.pre-migration");
     std::fs::create_dir(&previous).unwrap();
     let previous_container = previous.join("local-vault.lbox");
     std::fs::write(&previous_container, b"earlier backup").unwrap();

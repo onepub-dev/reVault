@@ -361,6 +361,24 @@ pub fn export_vault<P: MigrationPassphrase + ?Sized>(
     artifact_passphrase: &P,
     operation_id: [u8; 16],
 ) -> Result<u64> {
+    // Logical artifacts cannot represent nested Profile bindings to the
+    // original container. Refuse a lossy export before creating a file.
+    if vault
+        .device_directory()
+        .map_err(core_error)?
+        .entries()
+        .next()
+        .is_some()
+        || !vault
+            .list_protected_profiles()
+            .map_err(core_error)?
+            .is_empty()
+    {
+        return Err(MigrationError::CorruptFrame(
+            "Use doctor migrate vault --output DIR to preserve devices and protected Profiles"
+                .into(),
+        ));
+    }
     let file = create_new(output)?;
     let header = MigrationHeader {
         artifact_kind: ArtifactKind::Vault,

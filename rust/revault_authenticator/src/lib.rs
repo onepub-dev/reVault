@@ -92,6 +92,31 @@ pub fn enrol_excluding(
     ))
 }
 
+/// Create a separate presence-only credential on the same open USB key
+/// after verifying its registered PIN-protected Vault identity.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub fn enrol_touch(
+    verification: Verification<'_>,
+    identity: &Credential,
+    salt: &[u8; 32],
+) -> Result<(Credential, Output)> {
+    if matches!(verification, Verification::Touch) {
+        return Err(Error::Parse("device identity requires PIN verification"));
+    }
+    let allowed = (
+        decode(&identity.id)?,
+        CredentialPublicKey::from_cose_bytes(decode(&identity.public_key)?)?,
+    );
+    let (id, key, output) = platform::enrol_touch(verification, allowed, salt)?;
+    Ok((
+        Credential {
+            id: STANDARD.encode(id),
+            public_key: STANDARD.encode(key.as_cose_bytes()),
+        },
+        output,
+    ))
+}
+
 fn decode(text: &str) -> Result<Vec<u8>> {
     if text.is_empty() || text.len() > 2048 {
         return Err(Error::Parse("invalid FIDO2 credential length"));

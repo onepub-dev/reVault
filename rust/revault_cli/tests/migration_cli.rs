@@ -227,7 +227,7 @@ fn vault_migration_commands_and_options_execute_end_to_end() {
     assert_success(&already_current);
     assert!(String::from_utf8_lossy(&already_current.stdout).contains("No migration needed"));
     assert_current_vault(&fixture.vault);
-    assert!(!fixture.root.join("vault.v2-v3.pre-migration").exists());
+    assert!(!fixture.root.join("vault.v2-v4.pre-migration").exists());
 }
 
 #[test]
@@ -399,11 +399,11 @@ fn vault_v1_replace_uses_the_explicit_historical_exporter() {
         revault_vault_api::CURRENT_VAULT_STRUCTURE_VERSION
     )));
     assert_current_vault(&fixture.vault);
-    assert!(fixture.root.join("vault.v1-v3.pre-migration").is_dir());
+    assert!(fixture.root.join("vault.v1-v4.pre-migration").is_dir());
     let repeated = fixture.run(&["doctor", "migrate", "vault", "--replace"]);
     assert_success(&repeated);
     assert!(String::from_utf8_lossy(&repeated.stdout).contains("No migration needed"));
-    assert!(!fixture.root.join("vault.v2-v3.pre-migration").exists());
+    assert!(!fixture.root.join("vault.v2-v4.pre-migration").exists());
 }
 
 #[test]
@@ -480,7 +480,7 @@ fn vault_v2_replace_rotates_profile_keys_and_preserves_password_profiles() {
     let repeated = fixture.run(&["vault", "profile", "password", "server"]);
     assert_success(&repeated);
     assert_eq!(secret.stdout, repeated.stdout);
-    assert!(fixture.root.join("vault.v2-v3.pre-migration").is_dir());
+    assert!(fixture.root.join("vault.v2-v4.pre-migration").is_dir());
 }
 
 #[test]
@@ -503,8 +503,8 @@ fn vault_structure_v2_in_container_v1_migrates_end_to_end() {
     ]);
     assert_success(&output);
     assert_current_vault(&fixture.vault);
-    assert!(fixture.root.join("vault.v2-v3.pre-migration").is_dir());
-    assert!(!fixture.root.join("vault.v1-v3.pre-migration").exists());
+    assert!(fixture.root.join("vault.v2-v4.pre-migration").is_dir());
+    assert!(!fixture.root.join("vault.v1-v4.pre-migration").exists());
     let password = SecretString::try_from_slice(VAULT_PASSWORD.as_bytes()).unwrap();
     let migrated = VaultDirectory::open_or_create(&fixture.vault, &password).unwrap();
     assert_eq!(
@@ -2269,7 +2269,7 @@ fn doctor_reports_vault_versions_and_future_vault_errors_identify_the_path() {
         report.contains("Local vault\n  container format version: 6\n"),
         "{report}"
     );
-    assert!(report.contains("structure version: 3"), "{report}");
+    assert!(report.contains("structure version: 4"), "{report}");
     assert_eq!(std::fs::read(&container).unwrap(), original);
 
     let closed = fixture
@@ -2444,7 +2444,7 @@ fn vault_v3_container_upgrade_preserves_profiles_and_enables_compaction() {
         "--exporter",
         path(&exporter),
     ]);
-    let backup = fixture.vault.with_file_name("vault.v3-v3.pre-migration");
+    let backup = fixture.vault.with_file_name("vault.v3-v4.pre-migration");
     assert_eq!(
         std::fs::read(backup.join("local-vault.lbox")).unwrap(),
         original
@@ -2603,7 +2603,7 @@ fn automatic_exporter_discovery_skips_obsolete_protocol_but_explicit_selection_r
         std::fs::read(
             fixture
                 .vault
-                .with_file_name("vault.v3-v3.pre-migration")
+                .with_file_name("vault.v3-v4.pre-migration")
                 .join("local-vault.lbox")
         )
         .unwrap(),
@@ -2612,4 +2612,65 @@ fn automatic_exporter_discovery_skips_obsolete_protocol_but_explicit_selection_r
     let profiles = fixture.success(&["vault", "profile", "list"]);
     assert!(String::from_utf8_lossy(&profiles.stdout).contains("default"));
     assert_current_vault(&fixture.vault);
+}
+
+#[test]
+fn vault_v3_current_container_upgrades_to_device_directory() {
+    let fixture = Fixture::new("vault-v3-to-device-directory");
+    // The current CLI cannot write structure 3. Use the immutable format-6
+    // fixture produced by the actual historical Vault writer.
+    let original =
+        include_bytes!("../../revault_migration/tests/retained/vault-v3-container-v6/native.bin");
+    let source = fixture.vault.join("local-vault.lbox");
+    std::fs::create_dir_all(&fixture.vault).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fixture.vault, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    std::fs::write(&source, original).unwrap();
+    let run = |args: &[&str]| {
+        fixture
+            .command(args)
+            .env(
+                "LOCKBOX_VAULT_PASSWORD",
+                "PUBLIC fixture password - never use outside tests",
+            )
+            .test_output()
+            .unwrap()
+    };
+    assert!(!run(&["vault", "profiles", "list"]).status.success());
+    let output = fixture.root.join("staged");
+    assert_success(&run(&[
+        "doctor",
+        "migrate",
+        "vault",
+        "--output",
+        path(&output),
+    ]));
+    assert_eq!(
+        std::fs::read(&source).unwrap().as_slice(),
+        original.as_slice()
+    );
+    let probe = fixture
+        .command(&["vault", "devices", "list"])
+        .env("LOCKBOX_VAULT_DIR", &output)
+        .env(
+            "LOCKBOX_VAULT_PASSWORD",
+            "PUBLIC fixture password - never use outside tests",
+        )
+        .test_output()
+        .unwrap();
+    assert_success(&probe);
+    assert!(String::from_utf8_lossy(&probe.stdout).contains("No registered devices"));
+    assert_success(&run(&["doctor", "migrate", "vault", "--replace"]));
+    let profiles = run(&["vault", "profiles", "list"]);
+    assert_success(&profiles);
+    assert!(String::from_utf8_lossy(&profiles.stdout).contains("service"));
+    let report = run(&["doctor"]);
+    assert_success(&report);
+    assert!(String::from_utf8_lossy(&report.stdout).contains("structure version: 4"));
+    let repeat = run(&["doctor", "migrate", "vault", "--replace"]);
+    assert_success(&repeat);
+    assert!(String::from_utf8_lossy(&repeat.stdout).contains("No migration needed"));
 }

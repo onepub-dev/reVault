@@ -336,9 +336,17 @@ fn published_previous_line_migrates_without_losing_persisted_content() {
         Path::new(&baseline),
         Path::new(env!("CARGO_BIN_EXE_lockbox")),
         &declaration["migration_baseline"],
-        5,
+        6,
     );
     if std::env::var_os("REVAULT_TEST_INSTALLED_EXPORTERS").is_some() {
+        let format5 = std::env::var_os("REVAULT_FORMAT5_BASELINE_BIN")
+            .expect("registry qualification requires the published format-5 CLI");
+        published_previous_line_migrates(
+            Path::new(&format5),
+            Path::new(env!("CARGO_BIN_EXE_lockbox")),
+            &declaration["format5_baseline"],
+            5,
+        );
         let historical = std::env::var_os("REVAULT_FORMAT4_BASELINE_BIN")
             .expect("registry qualification requires the published format-4 CLI");
         published_previous_line_migrates(
@@ -421,6 +429,48 @@ fn published_previous_line_migrates(
     success(baseline, &["session", "stop"]);
     let old_archive = std::fs::read(root.path().join("shared.lbox")).unwrap();
     let old_vault = std::fs::read(vault.join("local-vault.lbox")).unwrap();
+    if format == 6 {
+        // Only the Vault structure changed. Existing format-6 Lockboxes and
+        // their recipient keys must survive a structure-only upgrade.
+        assert!(!run(candidate, &["vault", "profiles", "list"])
+            .status
+            .success());
+        success(candidate, &["doctor", "migrate", "all", "--replace"]);
+        success(
+            candidate,
+            &["vault", "profile", "export", "after.pub", "--format", "raw"],
+        );
+        assert_eq!(
+            std::fs::read(root.path().join("before.pub")).unwrap(),
+            std::fs::read(root.path().join("after.pub")).unwrap()
+        );
+        assert_eq!(
+            success(candidate, &["shared.lbox", "cat", "/payload"]),
+            payload
+        );
+        assert_eq!(
+            success(candidate, &["shared.lbox", "variable", "get", "VALUE"]),
+            b"original\n"
+        );
+        assert!(
+            String::from_utf8_lossy(&success(candidate, &["vault", "devices", "list"]))
+                .contains("No registered devices")
+        );
+        assert!(std::fs::read_dir(root.path())
+            .unwrap()
+            .flatten()
+            .any(|entry| {
+                entry.file_name().to_string_lossy().starts_with("vault.")
+                    && std::fs::read(entry.path().join("local-vault.lbox"))
+                        .is_ok_and(|bytes| bytes == old_vault)
+            }));
+        success(candidate, &["doctor", "migrate", "vault", "--replace"]);
+        success(candidate, &["session", "stop"]);
+        assert!(!run(baseline, &["vault", "profile", "list"])
+            .status
+            .success());
+        return;
+    }
     assert!(!run(candidate, &["shared.lbox", "cat", "/payload"])
         .status
         .success());
@@ -520,7 +570,7 @@ fn published_previous_line_migrates(
     assert_eq!(
         std::fs::read(
             root.path()
-                .join("vault.v3-v3.pre-migration/local-vault.lbox")
+                .join("vault.v3-v4.pre-migration/local-vault.lbox")
         )
         .unwrap(),
         old_vault

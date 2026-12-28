@@ -229,7 +229,7 @@ fn export_fixture(dir: &Path, manifest: &Manifest, output: &Path) {
                     )
                     .unwrap();
                 }
-                _ if version == CURRENT_VAULT_STRUCTURE_VERSION
+                _ if matches!(version, 3 | CURRENT_VAULT_STRUCTURE_VERSION)
                     && manifest.container_version == LOCKBOX_FORMAT_VERSION =>
                 {
                     // A writable Vault cannot open an original-suite container.
@@ -264,7 +264,18 @@ fn export_fixture(dir: &Path, manifest: &Manifest, output: &Path) {
                         )
                         .unwrap();
                     }
-                    let vault = VaultDirectory::open_or_create(&current, &password()).unwrap();
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        fs::set_permissions(&current, fs::Permissions::from_mode(0o700)).unwrap();
+                    }
+                    let vault = if version == 3 {
+                        VaultDirectory::open_staged_v3(&current, &password()).unwrap()
+                    } else {
+                        let vault = VaultDirectory::open_or_create(&current, &password()).unwrap();
+                        assert_eq!(vault.device_directory().unwrap().entries().count(), 0);
+                        vault
+                    };
                     assert_eq!(vault.structure_version().unwrap(), version);
                     export_vault(&vault, output, ARTIFACT_PASSWORD, [1; 16]).unwrap();
                 }

@@ -34,7 +34,7 @@ const GENERATION_RETIRED: u16 = 2;
 const GENERATION_COMPROMISED: u16 = 3;
 
 /// Current on-disk structure version for records stored inside the local vault.
-pub const CURRENT_VAULT_STRUCTURE_VERSION: u32 = 3;
+pub const CURRENT_VAULT_STRUCTURE_VERSION: u32 = 4;
 
 mod restoration;
 pub use restoration::{ContactRestoration, RestorationContact, RestorationReceipt};
@@ -46,7 +46,8 @@ mod lockbox_aliases;
 mod password_profiles;
 mod protected_profiles;
 pub use protected_profiles::{
-    FidoCredential, FidoPolicy, ProfileEnrollment, ProtectedProfile, ProtectedProfileInfo,
+    DeviceDirectory, FidoCredential, FidoPolicy, ProfileEnrollment, ProtectedProfile,
+    ProtectedProfileInfo,
 };
 mod profile_rename;
 pub use lockbox_aliases::LockboxAlias;
@@ -211,8 +212,19 @@ impl ReadOnlyVaultDirectory {
                 path.display()
             )));
         }
+        let lockbox = Lockbox::open(path, LockboxOpen::Password(password))?;
+        let version =
+            decode_structure_version(&lockbox.get_file(&vault_structure_version_record_path()?)?)?;
+        if version != CURRENT_VAULT_STRUCTURE_VERSION {
+            return Err(Error::UnsupportedFormatVersion {
+                artifact: ArtifactKind::Vault,
+                found: version,
+                supported: CURRENT_VAULT_STRUCTURE_VERSION,
+            });
+        }
+        DeviceDirectory::decode(&lockbox.get_file(&DeviceDirectory::path()?)?)?;
         Ok(Self {
-            lockbox: RefCell::new(Lockbox::open(path, LockboxOpen::Password(password))?),
+            lockbox: RefCell::new(lockbox),
         })
     }
 
@@ -1595,13 +1607,13 @@ impl VaultDirectory {
 
     fn ensure_structure_version(&self, initialize_missing: bool) -> Result<()> {
         match self.read_structure_version()? {
-            Some(CURRENT_VAULT_STRUCTURE_VERSION) => Ok(()),
+            Some(CURRENT_VAULT_STRUCTURE_VERSION) => self.device_directory().map(|_| ()),
             Some(version) => Err(Error::UnsupportedFormatVersion {
                 artifact: ArtifactKind::Vault,
                 found: version,
                 supported: CURRENT_VAULT_STRUCTURE_VERSION,
             }),
-            None if initialize_missing => self.write_structure_version(CURRENT_VAULT_STRUCTURE_VERSION),
+            None if initialize_missing => self.initialize_device_structure(),
             None => Err(Error::Configuration(
                 "local vault structure version is missing; recreate the vault with this reVault build"
                     .to_string(),
@@ -1620,9 +1632,27 @@ impl VaultDirectory {
         decode_structure_version(&self.get_record(&path)?).map(Some)
     }
 
-    fn write_structure_version(&self, version: u32) -> Result<()> {
-        let bytes = format!("{version}\n");
-        self.put_record_replace(&vault_structure_version_record_path()?, bytes.as_bytes())
+    fn initialize_device_structure(&self) -> Result<()> {
+        let directory = DeviceDirectory::path()?;
+        let version = vault_structure_version_record_path()?;
+        let mut outer = self.lockbox.borrow_mut();
+        outer.create_parent_dirs_for(&version)?;
+        if outer.stat(&directory).is_none() {
+            let empty = serde_json::to_vec(&DeviceDirectory::default())
+                .map_err(|e| Error::CorruptVaultRecord(e.to_string()))?;
+            outer.add_file(&directory, &empty, false)?;
+        } else {
+            DeviceDirectory::decode(&outer.get_file(&directory)?)?;
+        }
+        let replace = outer.stat(&version).is_some();
+        outer.add_file(
+            &version,
+            format!("{CURRENT_VAULT_STRUCTURE_VERSION}\n").as_bytes(),
+            replace,
+        )?;
+        outer.commit()?;
+        drop(outer);
+        set_private_file_permissions(&self.path)
     }
 
     fn store_private_key_current_only(&self, name: &str, keypair: &ContactKeyPair) -> Result<()> {

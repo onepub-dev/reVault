@@ -1,4 +1,5 @@
 //! Command-scoped protected Profile operations.
+pub(crate) mod devices;
 mod fido;
 use super::context::{cli_error, profile_vault, validate_new_password, CliResult};
 use crate::secret_prompt::profile_secret;
@@ -148,7 +149,7 @@ pub(super) fn factor_args() -> [Arg; 4] {
             .value_name("NAME")
             .requires("method")
             .action(ArgAction::Append)
-            .help("Name a device (default primary). Repeat --label once to enrol two devices without a recovery code."),
+            .help("Select a registered Vault device (default primary). Repeat --label once to enrol two devices without a recovery code."),
         flag(
             "fido2",
             "Protect this Profile with a FIDO2 device. Requires PIN and touch by default.",
@@ -245,11 +246,11 @@ pub(super) fn commands() -> [Command; 5] {
             .override_usage("lbx vault profiles [NAME] devices list")
             .after_help("Examples:\n  lbx vault profiles devices ls\n  lbx vault profiles production devices ls\n  lbx vault profiles production devices verify backup"))
         .subcommand(Command::new("add")
-            .about("Authorise with an enrolled device, then register the new device.")
-            .override_usage("lbx vault profiles <NAME> devices add <NEW_LABEL> [--authorise-with <EXISTING_LABEL>]")
-            .arg(Arg::new("key-name").value_name("NEW_LABEL").required(true)
-                .help("A unique name you choose, such as backup or office."))
-            .after_help("Example: lbx vault profiles production devices add backup --authorise-with primary\nFirst approve with primary. Then connect the device you want to register as backup. Each PIN belongs to the physical device used at that step."))
+            .about("Grant access to a registered Vault device using an enrolled key.")
+            .override_usage("lbx vault profiles <NAME> devices add <DEVICE> [--authorise-with <EXISTING_LABEL>]")
+            .arg(Arg::new("key-name").value_name("DEVICE").required(true)
+                .help("A registered Vault device name, such as backup or office."))
+            .after_help("Example: lbx vault profiles production devices add backup --authorise-with primary\nFirst register backup with lbx vault devices add backup. Approve with primary, then connect backup. Each PIN belongs to the physical device used at that step."))
         .subcommand(Command::new("verify")
             .about("Test only the enrolment with this label, then lock the Profile again.")
             .override_usage("lbx vault profiles <NAME> devices verify <LABEL>")
@@ -421,7 +422,11 @@ fn recovery_code(name: &str) -> CliResult<SecretString> {
     Ok(secret)
 }
 
-fn enrollment(name: &str, args: &ArgMatches) -> CliResult<ProfileEnrollment> {
+fn enrollment(
+    vault: &VaultDirectory,
+    name: &str,
+    args: &ArgMatches,
+) -> CliResult<ProfileEnrollment> {
     if args
         .try_get_one::<String>("protection")
         .ok()
@@ -450,11 +455,17 @@ fn enrollment(name: &str, args: &ArgMatches) -> CliResult<ProfileEnrollment> {
         };
         let mut factors = ProfileEnrollment::fido2(policy)?;
         let (label, second) = enrolment_labels(args)?;
-        let (key, response) = fido::enrol(name, policy, factors.challenge(), label, &[])?;
-        factors.add_named_device(label, key.clone(), response)?;
+        let directory = vault.device_directory()?;
+        directory.identity(label)?;
+        if let Some(other) = second {
+            directory.identity(other)?;
+        }
+        let (key, response) = fido::registered(vault, name, label, policy, factors.challenge())?;
+        factors.add_named_device(label, key, response)?;
         if let Some(label) = second {
             swap_key(label)?;
-            let (key, response) = fido::enrol(name, policy, factors.challenge(), label, &[key])?;
+            let (key, response) =
+                fido::registered(vault, name, label, policy, factors.challenge())?;
             factors.add_named_device(label, key, response)?;
         } else {
             factors.set_recovery(recovery_code(name)?)?;
@@ -513,6 +524,9 @@ pub(super) fn unlock(
         .unwrap_or(false);
     let selected = key_selector(args);
     if info.policy.is_some() && !recover {
+        let selected = selected
+            .map(|s| devices::resolve(vault, &info, s))
+            .transpose()?;
         let response = fido::unlock(name, &info, selected, None, operation, lockbox)?;
         return Ok(vault.unlock_fido_profile(name, &response)?);
     }
@@ -584,8 +598,12 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
         .subcommand()
         .ok_or_else(|| cli_error("missing device command"))?;
     if action == "list" {
-        for label in &info.names {
+        let directory = vault.device_directory()?;
+        for (label, credential) in info.names.iter().zip(&info.devices) {
             println!("Enrolment label: {label}");
+            if let Some(device) = directory.owner(credential) {
+                println!("Vault device: {device}");
+            }
         }
         println!(
             "Offline recovery: {}",
@@ -601,6 +619,11 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
         .ok_or_else(|| cli_error("missing key name"))?
         .as_str();
     validate_label(label)?;
+    let label = if action == "add" {
+        label
+    } else {
+        devices::resolve(vault, &info, label)?
+    };
     if action == "verify" {
         if key_selector(args).is_some() {
             return Err(cli_error("Specify only the label after devices verify."));
@@ -624,6 +647,11 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
             return Err(cli_error("keep two unlock routes. Add a key first"));
         }
     } else {
+        let dir = vault.device_directory()?;
+        dir.identity(label)?;
+        if info.devices.iter().any(|c| dir.owner(c) == Some(label)) {
+            return Err(cli_error("This device already has access to the Profile."));
+        }
         info.check_new_key(label)?;
         require_enrolment_terminal()?;
     }
@@ -635,7 +663,9 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
     let current = fido::unlock(
         name,
         &info,
-        key_selector(args),
+        key_selector(args)
+            .map(|s| devices::resolve(vault, &info, s))
+            .transpose()?,
         remove.then_some(label),
         &operation,
         false,
@@ -646,7 +676,7 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
     } else {
         vault.unlock_fido_profile(name, &current)?.lock();
         swap_key(label)?;
-        let (key, response) = fido::enrol(name, policy, &info.salt, label, &info.devices)?;
+        let (key, response) = fido::registered(vault, name, label, policy, &info.salt)?;
         vault.add_profile_key(name, &current, label, key, &response)?;
     }
     println!("Profile {name} key {label} {action} succeeded. Update your Vault backup.");
@@ -667,7 +697,7 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
             if vault.profile_exists(name)? || vault.protected_profile_exists(name)? {
                 return Err(cli_error("Profile name already in use"));
             }
-            let factors = enrollment(name, args)?;
+            let factors = enrollment(&vault, name, args)?;
             if password_type(args) {
                 vault.create_protected_password_profile(name, factors)?;
             } else {
@@ -705,7 +735,7 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
                     ));
                 }
                 eprintln!("Older backups and previously issued keys keep their original access. Use a fresh identity if those copies are untrusted.");
-                let factors = enrollment(name, args)?;
+                let factors = enrollment(&vault, name, args)?;
                 if password {
                     vault.protect_password_profile(name, factors)?;
                 } else {
@@ -739,7 +769,7 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
                     return Err(cli_error("interactive enrolment required"));
                 }
             }
-            vault.replace_profile_factors(old, enrollment(name, args)?)?;
+            vault.replace_profile_factors(old, enrollment(&vault, name, args)?)?;
             println!("Other recipients and prior backups retain their access. Review each Lockbox with access list.");
         }
         "verify" => unlock(&vault, name, args, "Verify Profile only", false)?.lock(),

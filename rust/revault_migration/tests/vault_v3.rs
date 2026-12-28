@@ -31,7 +31,10 @@ fn historical_v2_upgrades_and_old_writer_refuses_v3_without_changes() {
     )
     .unwrap();
     let vault = VaultDirectory::open_or_create(&upgraded, &password).unwrap();
-    assert_eq!(vault.structure_version().unwrap(), 3);
+    assert_eq!(
+        vault.structure_version().unwrap(),
+        revault_vault_api::CURRENT_VAULT_STRUCTURE_VERSION
+    );
     assert_ne!(
         vault
             .load_private_key("default")

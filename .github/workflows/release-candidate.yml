@@ -79,13 +79,14 @@ jobs:
           damaged_format_two_recovers_with_current_cli_and_original_credentials
       - uses: dart-lang/setup-dart@v1
         if: inputs.mode == 'prepare' && inputs.scope != 'bindings'
-      - name: Verify published format 4 and 5 migration sources
+      - name: Verify published format 4, 5 and 6 migration sources
         if: inputs.mode == 'prepare' && inputs.scope != 'bindings'
         working-directory: rust
         run: |
           dart pub global activate dcli_sdk 10.3.0 --overwrite
           dart pub get --enforce-lockfile --directory ../.github/scripts
           ../.github/scripts/compatibility_baseline.dart --format4
+          ../.github/scripts/compatibility_baseline.dart --format5
           ../.github/scripts/compatibility_baseline.dart --migration
       - name: Migrate published archives and Vaults with installed registry exporters
         if: inputs.mode == 'prepare' && inputs.scope != 'bindings'
@@ -93,6 +94,8 @@ jobs:
         env:
           REVAULT_TEST_INSTALLED_EXPORTERS: ${{ runner.temp }}/migration-exporters/bin
         run: |
+          cargo test --locked -p revault_cli --bin lockbox vault_device_upgrade_from_previous_cli -- --ignored
+          cargo test --locked -p revault_cli --test migration_cli vault_v3_current_container_upgrades_to_device_directory
           cargo test --locked -p revault_cli --test vault_container_migration_cli
           cargo test --locked -p revault_cli --test line_compatibility -- --ignored --exact published_previous_line_migrates_without_losing_persisted_content
       - uses: actions/upload-artifact@v7

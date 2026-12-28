@@ -5,6 +5,15 @@ use super::*;
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod pin;
 
+mod directory;
+pub use directory::DeviceDirectory;
+
+enum KeyEdit<'a> {
+    Add(FidoCredential, &'a SecretString),
+    Migrate(FidoCredential, &'a SecretString),
+    Remove,
+}
+
 const ROOT: &str = "/protected-profiles";
 const MAGIC: &[u8; 4] = b"RPP1";
 
@@ -976,7 +985,8 @@ impl VaultDirectory {
         key: FidoCredential,
         response: &SecretString,
     ) -> Result<()> {
-        self.edit_profile_key(name, current, label, Some((key, response)))
+        let bytes = self.edit_profile_key(name, current, label, KeyEdit::Add(key, response))?;
+        self.put_record_replace(&path(name)?, &bytes)
     }
 
     /// Remove the named encrypted slot using a different enrolled key.
@@ -986,7 +996,8 @@ impl VaultDirectory {
         current: &SecretString,
         label: &str,
     ) -> Result<()> {
-        self.edit_profile_key(name, current, label, None)
+        let bytes = self.edit_profile_key(name, current, label, KeyEdit::Remove)?;
+        self.put_record_replace(&path(name)?, &bytes)
     }
 
     fn edit_profile_key(
@@ -994,8 +1005,8 @@ impl VaultDirectory {
         name: &str,
         current: &SecretString,
         label: &str,
-        addition: Option<(FidoCredential, &SecretString)>,
-    ) -> Result<()> {
+        edit: KeyEdit<'_>,
+    ) -> Result<Vec<u8>> {
         let record = self.protected_record(name)?;
         let mut info = record.info;
         let policy = info.policy.ok_or(Error::InvalidKey)?;
@@ -1027,43 +1038,67 @@ impl VaultDirectory {
         {
             return Err(corrupt());
         }
-        let verify = if let Some((key, response)) = addition {
-            info.check_new_key(label)?;
-            if info.devices.iter().any(|d| d.id == key.id) {
-                return Err(Error::AlreadyExists("FIDO2 credential".into()));
-            }
-            let second = credential(response, Some(policy))?;
-            for id in &info.slots {
-                if inner.password_opens_slot(*id, &second)? {
-                    return Err(Error::AlreadyExists("FIDO2 unlock secret".into()));
+        let verify = match edit {
+            KeyEdit::Migrate(key, response) => {
+                let index = info
+                    .names
+                    .iter()
+                    .position(|n| n == label)
+                    .ok_or(Error::InvalidKey)?;
+                if !inner.password_opens_slot(info.slots[index], &first)?
+                    || info.devices.iter().any(|c| c.id == key.id)
+                {
+                    return Err(Error::InvalidKey);
                 }
+                let second = credential(response, Some(policy))?;
+                for slot in &slots {
+                    if inner.password_opens_slot(slot.id, &second)? {
+                        return Err(Error::AlreadyExists("FIDO2 unlock secret".into()));
+                    }
+                }
+                info.slots[index] = inner.replace_password(&first, &second)?;
+                info.devices[index] = key;
+                second
             }
-            info.slots.push(inner.add_password(&second)?);
-            inner.commit()?;
-            info.devices.push(key);
-            info.names.push(label.into());
-            second
-        } else {
-            let index = info
-                .names
-                .iter()
-                .position(|n| n == label)
-                .ok_or_else(|| Error::NotFound(format!("key {label}")))?;
-            if slots.len() <= 2 || info.devices.len() <= 1 {
-                return Err(Error::InvalidOperation(
-                    "keep two unlock routes. Add another key first".into(),
-                ));
+            KeyEdit::Add(key, response) => {
+                info.check_new_key(label)?;
+                if info.devices.iter().any(|d| d.id == key.id) {
+                    return Err(Error::AlreadyExists("FIDO2 credential".into()));
+                }
+                let second = credential(response, Some(policy))?;
+                for id in &info.slots {
+                    if inner.password_opens_slot(*id, &second)? {
+                        return Err(Error::AlreadyExists("FIDO2 unlock secret".into()));
+                    }
+                }
+                info.slots.push(inner.add_password(&second)?);
+                inner.commit()?;
+                info.devices.push(key);
+                info.names.push(label.into());
+                second
             }
-            let id = info.slots.remove(index);
-            if inner.password_opens_slot(id, &first)? {
-                return Err(Error::InvalidOperation(
-                    "authorise removal with a different key".into(),
-                ));
+            KeyEdit::Remove => {
+                let index = info
+                    .names
+                    .iter()
+                    .position(|n| n == label)
+                    .ok_or_else(|| Error::NotFound(format!("key {label}")))?;
+                if slots.len() <= 2 || info.devices.len() <= 1 {
+                    return Err(Error::InvalidOperation(
+                        "keep two unlock routes. Add another key first".into(),
+                    ));
+                }
+                let id = info.slots.remove(index);
+                if inner.password_opens_slot(id, &first)? {
+                    return Err(Error::InvalidOperation(
+                        "authorise removal with a different key".into(),
+                    ));
+                }
+                inner.delete_key(id)?;
+                info.names.remove(index);
+                info.devices.remove(index);
+                first
             }
-            inner.delete_key(id)?;
-            info.names.remove(index);
-            info.devices.remove(index);
-            first
         };
         let mut bytes = encode_header(&Header {
             salt: info.salt,
@@ -1083,7 +1118,7 @@ impl VaultDirectory {
         inner.commit()?;
         bytes.extend_from_slice(&inner.try_to_bytes()?);
         self.decode_profile(name, Record::parse(bytes.clone())?, &verify)?;
-        self.put_record_replace(&path(name)?, &bytes)
+        Ok(bytes)
     }
 
     /// The caller verifies the fresh FIDO2 assertion before supplying its secret.

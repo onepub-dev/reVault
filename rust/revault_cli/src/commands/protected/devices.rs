@@ -1,0 +1,308 @@
+//! Vault device inventory. A name is never evidence of possession.
+use super::*;
+use revault_vault_api::DeviceDirectory;
+use std::collections::BTreeMap;
+
+pub(crate) fn command() -> Command {
+    let named = |action: &'static str, about: &'static str| {
+        Command::new(action)
+            .about(about)
+            .arg(Arg::new("device").required(true))
+    };
+    Command::new("devices").about("Manage physical security keys across Profiles")
+        .subcommand_required(true)
+        .subcommand(Command::new("list").visible_alias("ls").about("List registered devices and linked Profiles"))
+        .subcommand(Command::new("status").about("Show backup coverage and unlinked enrolments"))
+        .subcommand(named("add","Register a separate FIDO2 identity with PIN and touch. Grants no Profile access."))
+        .subcommand(named("rename","Change the Vault name while keeping local Profile labels").arg(Arg::new("new-name").required(true)))
+        .subcommand(named("verify","Test each linked Profile and report missing coverage"))
+        .subcommand(named("remove","Review removal of all linked slots. Requires another enrolled key for each Profile.")
+            .arg(Arg::new("confirm").long("confirm").action(ArgAction::SetTrue).help("Authorise removal after reviewing the affected Profiles")))
+        .after_help("Register a key before granting it access.\n  lbx vault devices add everyday\n  lbx vault profiles production create --protect device --label everyday\n  lbx vault devices add backup\n  lbx vault profiles production devices add backup\n  lbx vault devices status\n  lbx vault devices remove everyday")
+}
+
+/// Keep legacy Profile labels usable, but never silently select a different
+/// credential when a global name and a local label overlap.
+pub(super) fn resolve<'a>(
+    vault: &VaultDirectory,
+    info: &'a ProtectedProfileInfo<impl Sync>,
+    selector: &'a str,
+) -> CliResult<&'a str> {
+    let dir = vault.device_directory()?;
+    let mut found = None;
+    for (label, credential) in info.names.iter().zip(&info.devices) {
+        if label == selector || dir.owner(credential) == Some(selector) {
+            if found.is_some() {
+                return Err(cli_error(
+                    "Device name conflicts with a local label. Rename the Vault device first.",
+                ));
+            }
+            found = Some(label.as_str());
+        }
+    }
+    Ok(found.unwrap_or(selector))
+}
+
+struct Coverage {
+    profile: String,
+    linked: BTreeMap<String, String>,
+    pending: Vec<String>,
+    recovery: bool,
+}
+fn inventory(vault: &VaultDirectory, dir: &DeviceDirectory) -> CliResult<Vec<Coverage>> {
+    let mut rows = Vec::new();
+    for profile in vault.list_protected_profiles()? {
+        let info = vault.protected_unlock_info(&profile)?;
+        if info.policy.is_none() {
+            continue;
+        }
+        let mut linked = BTreeMap::new();
+        let mut pending = Vec::new();
+        for (key, label) in info.devices.iter().zip(info.names) {
+            if let Some(name) = dir.owner(key) {
+                if linked.insert(name.to_owned(), label).is_some() {
+                    return Err(cli_error("Duplicate device link in Profile"));
+                }
+            } else {
+                pending.push(label);
+            }
+        }
+        rows.push(Coverage {
+            profile,
+            linked,
+            pending,
+            recovery: info.recovery,
+        });
+    }
+    Ok(rows)
+}
+
+pub(crate) fn run(args: &ArgMatches) -> CliResult<()> {
+    let (action, sub) = args
+        .subcommand()
+        .ok_or_else(|| cli_error("Choose a device action"))?;
+    let vault = profile_vault()?;
+    let dir = vault.device_directory()?;
+    let rows = inventory(&vault, &dir)?;
+    if action == "list" {
+        if dir.entries().next().is_none() {
+            println!(
+                "No registered devices. Use lbx vault devices status to see unlinked enrolments."
+            );
+        }
+        for (name, _) in dir.entries() {
+            let profiles: Vec<_> = rows
+                .iter()
+                .filter(|r| r.linked.contains_key(name))
+                .map(|r| r.profile.as_str())
+                .collect();
+            println!(
+                "{name}  {} linked Profile(s)  {}",
+                profiles.len(),
+                profiles.join(", ")
+            );
+        }
+        return Ok(());
+    }
+    if action == "status" {
+        if rows.is_empty() {
+            println!("No FIDO2 Profiles.");
+        }
+        let registered = dir.entries().map(|(name, _)| name).collect::<Vec<_>>();
+        println!("Registered devices [{}]", registered.join(", "));
+        for row in rows {
+            let missing = registered
+                .iter()
+                .copied()
+                .filter(|n| !row.linked.contains_key(*n))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let linked = row.linked.keys().cloned().collect::<Vec<_>>().join(", ");
+            let warning = if row.linked.len() < 2 {
+                "  Fewer than two linked devices"
+            } else {
+                ""
+            };
+            println!(
+                "{}  linked [{}]  missing [{missing}]  unlinked [{}]  recovery {}{warning}",
+                row.profile,
+                linked,
+                row.pending.join(", "),
+                if row.recovery { "yes" } else { "no" }
+            );
+        }
+        return Ok(());
+    }
+    let value = |key: &str| {
+        sub.get_one::<String>(key)
+            .map(String::as_str)
+            .ok_or_else(|| cli_error("Missing device argument"))
+    };
+    let name = value("device")?;
+    validate_label(name)?;
+    match action {
+        "add" => {
+            if dir.entries().any(|(n, _)| n == name) {
+                return Err(cli_error("Device name already registered"));
+            }
+            require_enrolment_terminal()?;
+            let existing = dir
+                .entries()
+                .map(|(_, key)| key.clone())
+                .collect::<Vec<_>>();
+            vault.register_device(name, fido::register_identity(name, &existing)?)?;
+            println!("Registered {name}. No Profile access granted.");
+        }
+        "rename" => vault.rename_device(name, value("new-name")?)?,
+        "verify" => {
+            dir.identity(name)?;
+            let mut verified = 0;
+            for row in &rows {
+                let Some(label) = row.linked.get(name) else {
+                    println!("{}  No linked enrolment", row.profile);
+                    continue;
+                };
+                let info = vault.protected_unlock_info(&row.profile)?;
+                let proof = fido::unlock(
+                    &row.profile,
+                    &info,
+                    Some(label),
+                    None,
+                    &format!("Verify Vault device {name}"),
+                    false,
+                )?;
+                vault.unlock_fido_profile(&row.profile, &proof)?.lock();
+                println!("{}  Verified", row.profile);
+                verified += 1;
+            }
+            println!("{verified} of {} FIDO2 Profiles verified.", rows.len());
+            if verified == 0 || verified != rows.len() {
+                return Err(cli_error("Incomplete device coverage"));
+            }
+            return Ok(());
+        }
+        "remove" => {
+            dir.identity(name)?;
+            remove(&vault, &rows, name, sub.get_flag("confirm"))?;
+        }
+        _ => return Err(cli_error("Unknown device command")),
+    }
+    println!("Update your encrypted Vault backup.");
+    Ok(())
+}
+
+fn remove(vault: &VaultDirectory, rows: &[Coverage], name: &str, confirm: bool) -> CliResult<()> {
+    let mut affected = Vec::new();
+    let mut blocked = false;
+    for row in rows {
+        if !row.pending.is_empty() {
+            eprintln!(
+                "{} has unlinked enrolments [{}]. Check these separately for the lost key.",
+                row.profile,
+                row.pending.join(", ")
+            );
+        }
+        if let Some(label) = row.linked.get(name) {
+            let remaining = row.linked.len() - 1 + row.pending.len() + usize::from(row.recovery);
+            println!(
+                "Remove {name} from {} (label {label}). {remaining} remaining unlock routes.",
+                row.profile
+            );
+            blocked |= remaining < 2;
+            affected.push((&row.profile, label));
+        }
+    }
+    if blocked {
+        return Err(cli_error(
+            "Add a replacement first. Each Profile must retain two unlock routes.",
+        ));
+    }
+    if !confirm {
+        return Err(cli_error(
+            "Preview only. Repeat with --confirm to remove the device and its linked enrolments.",
+        ));
+    }
+    let mut approvals = BTreeMap::new();
+    for (profile, label) in affected {
+        let info = vault.protected_unlock_info(profile)?;
+        let proof = fido::unlock(
+            profile,
+            &info,
+            None,
+            Some(label),
+            &format!("Remove lost device {name} ({label})"),
+            false,
+        )?;
+        approvals.insert(profile.clone(), proof);
+    }
+    vault.remove_device(name, &approvals)?;
+    println!(
+        "Removed {name} and {} linked enrolments. Earlier backups retain access.",
+        approvals.len()
+    );
+    Ok(())
+}
+
+/// Called only on the authenticated staging copy in doctor migrate vault/all.
+/// A legacy label identifies a slot within one Profile, never a physical key.
+pub(crate) fn migrate_v3(vault: &VaultDirectory) -> CliResult<()> {
+    for profile in vault.list_protected_profiles()? {
+        let info = vault.protected_unlock_info(&profile)?;
+        let Some(policy) = info.policy else { continue };
+        for (label, key) in info.names.iter().zip(&info.devices) {
+            let directory = vault.device_directory()?;
+            if directory.owner(key).is_some() {
+                continue;
+            }
+            require_enrolment_terminal()?;
+            let existing = directory.entries().map(|(n, _)| n).collect::<Vec<_>>();
+            let name = migration_name(&profile, label, &existing)?;
+            validate_label(&name)?;
+            let current = vault.protected_unlock_info(&profile)?;
+            if current
+                .devices
+                .iter()
+                .any(|c| directory.owner(c) == Some(&name))
+            {
+                return Err(cli_error(
+                    "This device already unlocks the Profile. Choose another key.",
+                ));
+            }
+            let old = fido::unlock(
+                &profile,
+                &info,
+                Some(label),
+                None,
+                &format!("Transfer legacy enrolment {label} to Vault device {name}"),
+                false,
+            )?;
+            vault.unlock_fido_profile(&profile, &old)?.lock();
+            if !existing.contains(&name.as_str()) {
+                let exclude = directory
+                    .entries()
+                    .map(|(_, c)| c.clone())
+                    .collect::<Vec<_>>();
+                vault.register_device(&name, fido::register_identity(&name, &exclude)?)?;
+            }
+            let (_, new) = fido::registered(vault, &profile, &name, policy, &info.salt)?;
+            vault.migrate_device_slot(&profile, label, &name, &old, &new)?;
+            println!("Migrated Profile {profile} enrolment {label} to {name}.");
+        }
+    }
+    Ok(())
+}
+
+fn migration_name(profile: &str, label: &str, existing: &[&str]) -> CliResult<String> {
+    eprintln!("Profile {profile}, old enrolment {label}. Connect its original key.");
+    eprintln!("Registered devices [{}]. Reuse a name for the same key or enter a new name to register it.", existing.join(", "));
+    eprint!("Destination device (blank cancels migration): ");
+    io::stderr().flush()?;
+    let mut name = String::new();
+    io::stdin().read_line(&mut name)?;
+    if name.trim().is_empty() {
+        return Err(cli_error(
+            "Vault migration cancelled. The source was preserved.",
+        ));
+    }
+    Ok(name.trim().to_owned())
+}

@@ -1853,6 +1853,7 @@ fn vault_command(verbose: bool) -> Command {
                         .value_name("backup-file"),
                 ),
         )
+        .subcommand(super::protected::devices::command())
         .subcommand(vault_profile_command(verbose))
         .subcommand(
             Command::new("forms")

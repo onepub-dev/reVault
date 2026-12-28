@@ -324,6 +324,7 @@ macro_rules! vault_generator {
             drop(vault);
             let mut coverage = vec!["profile-key-and-signing-generations", "retired-generation", "profile-email", "signed-contact", "unsigned-contact", "form-definitions", "known-lockbox", "access-label", "remembered-password", "key-directory-backup"];
             if $version >= 3 { coverage.push("password-profile"); }
+            if $version == 4 { coverage.push("device-directory"); }
             retain("vault", $version, $writer, &fs::read(temp.path().join("local-vault.lbox")).unwrap(), &coverage);
         }
     }
@@ -378,7 +379,7 @@ vault_generator!(
     vault_current,
     revault_vault_api,
     revault_lockbox_api,
-    3,
+    4,
     &current_writer(),
     store_profile_email,
     create_password_profile
@@ -398,7 +399,8 @@ fn append_retained_fixture() {
             assert_eq!(LOCKBOX_FORMAT_VERSION, 6);
             archive_v6();
         }
-        "vault-v3-container-v6" => {
+        "vault-v4" => {
+            assert_eq!(CURRENT_VAULT_STRUCTURE_VERSION, 4);
             assert_eq!(LOCKBOX_FORMAT_VERSION, 6);
             vault_current();
         }

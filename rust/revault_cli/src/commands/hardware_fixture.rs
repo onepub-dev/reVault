@@ -109,6 +109,26 @@ fn hardware_cli_lifecycle() {
         args.extend(tail.split_whitespace());
         invoke(false, &args, ok)
     };
+    let global = |tail: &str, ok| {
+        let mut args = vec!["vault", "devices"];
+        args.extend(tail.split_whitespace());
+        invoke(false, &args, ok)
+    };
+    global("link home work home", false);
+    global("migrate home work home", false);
+    profile("work create --device --label unknown", false);
+    for name in [
+        "home",
+        "office",
+        "travel",
+        "legacy",
+        "primary",
+        "backup",
+        "replacement",
+        "safe",
+    ] {
+        global(&format!("add {name}"), true);
+    }
     profile(
         "work create --device --label home --touch-only --label office",
         true,
@@ -132,6 +152,7 @@ fn hardware_cli_lifecycle() {
     profile("travel create --protect device", true);
     profile("travel devices add backup --authorise-with primary", true);
     profile("travel devices verify backup", true);
+    profile("travel devices add unknown", false);
     profile("travel verify --recover --profile-stdin", true);
     profile("travel protect vault --recover --profile-stdin", true);
     profile(
@@ -144,5 +165,137 @@ fn hardware_cli_lifecycle() {
     profile("travel protect device --label a --label b --label c", false);
     profile("travel verify --authorise-with safe", true);
     profile("travel verify --recover --profile-stdin", false);
+    assert!(global("status", true).contains("linked [home, office]"));
+    global("rename home everyday", true);
+    assert!(profile("work devices list", true).contains("Vault device: everyday"));
+    profile("work devices verify everyday", true);
+    profile("work verify --authorise-with everyday", true);
+    global("remove everyday --confirm", false);
+    global("add spare", true);
+    profile("work devices add spare", true);
+    global("verify spare", false);
+    profile("travel devices add spare", true);
+    assert!(global("verify spare", true).contains("2 of 2"));
+    global("remove spare", false);
+    profile("work devices verify spare", true);
+    global("remove spare --confirm", true);
+    profile("work devices verify spare", false);
+    profile("travel devices verify spare", false);
+    profile("work devices verify home", true);
     invoke(false, &["session", "stop"], true);
+}
+
+#[test]
+#[ignore = "requires the previous 0.7 CLI to create a genuine structure 3 Vault"]
+fn vault_device_upgrade_from_previous_cli() -> CliResult<()> {
+    use revault_vault_api::{FidoCredential, FidoPolicy, ProfileEnrollment, VaultDirectory};
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let source = root.join("vault");
+    let password = "isolated hardware migration";
+    let invoke =
+        |binary: &std::path::Path, args: &[&str], legacy: bool, input: &str, success: bool| {
+            let mut cmd = Command::new(binary);
+            cmd.current_dir(root)
+                .env("LOCKBOX_VAULT_DIR", &source)
+                .env("LOCKBOX_VAULT_PASSWORD", password)
+                .env("LOCKBOX_PLATFORM_SECRET_STORE", "disabled")
+                .env("LOCKBOX_AGENT_PREVENT_SLEEP", "false")
+                .env("LOCKBOX_AGENT_TERMINATE_ON_SUSPEND", "false")
+                .env("LOCKBOX_SESSION_AGENT_DIR", root.join("agent"))
+                .env_remove("LOCKBOX_PASSWORD")
+                .env_remove("LOCKBOX_KEY");
+            if legacy {
+                cmd.args(args);
+            } else {
+                cmd.args([
+                    "--exact",
+                    "commands::hardware_fixture::hardware_cli_lifecycle",
+                    "--nocapture",
+                ])
+                .env(CHILD, serde_json::to_string(args).unwrap());
+            }
+            let mut child = cmd
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(input.as_bytes())
+                .unwrap();
+            let output = child.wait_with_output().unwrap();
+            assert_eq!(output.status.success(), success, "{args:?}: {output:?}");
+            if !success {
+                assert!(String::from_utf8_lossy(&output.stderr).contains("migration cancelled"));
+            }
+            String::from_utf8(output.stdout).unwrap()
+        };
+    let baseline =
+        std::path::PathBuf::from(std::env::var_os("REVAULT_MIGRATION_BASELINE_BIN").unwrap());
+    invoke(&baseline, &["vault", "init"], true, "", true);
+    invoke(&baseline, &["session", "stop"], true, "", true);
+    // Older binaries cannot enrol simulated hardware. Set up two legacy
+    // credentials through the original Profile API in this disposable Vault.
+    let vault = VaultDirectory::open_staged_v3(
+        &source,
+        &SecretString::try_from_slice(password.as_bytes())?,
+    )?;
+    for name in ["alpha", "beta"] {
+        let mut factors = ProfileEnrollment::fido2(FidoPolicy::Pin)?;
+        let secret = response(name, factors.challenge())?;
+        factors.add_device(
+            FidoCredential {
+                id: name.into(),
+                public_key: "fixture".into(),
+            },
+            secret,
+        )?;
+        factors.set_recovery(SecretString::try_from_slice(CODE.as_bytes())?)?;
+        vault.create_protected_password_profile(name, factors)?;
+    }
+    drop(vault);
+    let original = std::fs::read(source.join("local-vault.lbox"))?;
+    let current = std::env::current_exe()?;
+    // Cancel after the first slot has been rewritten on the staging copy.
+    invoke(
+        &current,
+        &["doctor", "migrate", "all", "--replace"],
+        false,
+        "everyday\n\n",
+        false,
+    );
+    assert_eq!(std::fs::read(source.join("local-vault.lbox"))?, original);
+    invoke(
+        &current,
+        &["doctor", "migrate", "all", "--replace"],
+        false,
+        "everyday\neveryday\n",
+        true,
+    );
+    assert_eq!(
+        std::fs::read(root.join("vault.v3-v4.pre-migration/local-vault.lbox"))?,
+        original
+    );
+    assert!(invoke(
+        &current,
+        &["vault", "devices", "verify", "everyday"],
+        false,
+        "",
+        true
+    )
+    .contains("2 of 2"));
+    assert!(invoke(
+        &current,
+        &["doctor", "migrate", "vault", "--replace"],
+        false,
+        "",
+        true
+    )
+    .contains("No migration needed"));
+    invoke(&current, &["session", "stop"], false, "", true);
+    Ok(())
 }

@@ -23,6 +23,17 @@ or release readiness.
 
 ## Engineering requirements
 
+### Vault structure 4
+
+The 0.8 compatibility line requires an encrypted Vault device directory.
+Lockbox format 6 is unchanged. Structure 3 in the current container uses
+the raw archive export so that Profile bindings, aliases and unknown records
+survive. Verify the imported archive before converting hardware enrolments
+in the staging directory. Then validate the structure 4 directory and bind
+the staged file fingerprint to the migration journal before replacement.
+Older containers still use their frozen exporters. See the
+[device migration procedure](decisions/009-vault-devices.md).
+
 ### Format 6
 
 The current writer uses `LBX6HDR`, archive version 6, and suite 2 in
