@@ -606,18 +606,40 @@ fn help_is_grouped_and_commands_have_specific_help() {
     assert_success(&vault_help);
     let vault_help = String::from_utf8_lossy(&vault_help.stdout);
     assert!(vault_help.contains("Manage profiles, contacts, and reusable forms."));
-    assert!(!vault_help.contains("sessions"));
-    assert!(!vault_help.contains("doctor"));
-    assert!(vault_help.contains("profile"));
-    assert!(vault_help.contains("contact"));
-    assert!(vault_help.contains("form"));
-    assert!(!vault_help.contains("  key"));
-    assert!(!vault_help.contains("trust"));
-    assert!(!vault_help.contains("credentials"));
-    assert!(!vault_help.contains("platform-store"));
-    assert!(!vault_help.contains("  open"));
-    assert!(!vault_help.contains("  help"));
-    assert!(!vault_help.contains("path"));
+    let (commands, options) = vault_help
+        .split_once("Commands:")
+        .unwrap()
+        .1
+        .split_once("Options:")
+        .unwrap();
+    let command_names: Vec<_> = commands
+        .lines()
+        .filter(|line| line.starts_with("  ") && !line.starts_with("   "))
+        .filter_map(|line| line.split_whitespace().next())
+        .collect();
+    for public in ["profiles", "contacts", "forms"] {
+        assert!(command_names.contains(&public), "missing command {public}");
+    }
+    for hidden in [
+        "sessions",
+        "doctor",
+        "key",
+        "trust",
+        "credentials",
+        "platform-store",
+        "open",
+        "help",
+        "path",
+    ] {
+        assert!(
+            !command_names.contains(&hidden),
+            "visible hidden command {hidden}"
+        );
+    }
+    assert!(options.contains("--authorise-with <EXISTING_LABEL>"));
+    assert!(options.contains("enrolled device or browser passkey"));
+    assert!(options.contains("Required when eligible providers are mixed"));
+    assert!(options.contains("any of its eligible credentials may approve"));
 
     let vault_path = run_output(bin, &["vault", "path"]);
     assert!(!vault_path.status.success());
