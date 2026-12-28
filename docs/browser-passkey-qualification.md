@@ -139,7 +139,7 @@ prompts. Do not
 forward the port, run with insecure proxy/localhost overrides, use an
 untrusted browser, or expose production signing Profiles to untrusted code.
 If a browser refuses the scoped secure context or PRF, fail closed and
-use a native security key or offline recovery; do not fall back to a broad
+use a physical security key or offline recovery; do not fall back to a broad
 RP. The browser and provider may ask the user to synchronise a credential
 or use a phone; no reVault cloud account, phone or network service is
 required, and the user chooses the provider.
@@ -152,13 +152,13 @@ not proof of the initiating human.
 
 ## Vault compatibility and recovery
 
-Native RPP1 Profile headers omit provider metadata and continue to decode as
-native. Records with any browser enrolment use RPP2, where authenticated
+Legacy RPP1 Profile headers omit provider metadata and continue to decode as
+`security-key`. Records with any passkey enrolment use RPP2, where authenticated
 provider/RP entries align exactly with names, credential IDs and wrapping
 slots. Old RPP1 readers refuse RPP2 instead of dropping unknown metadata;
 a full Vault may still be copied, but browser-containing Profiles require
-a compatible client. Removing the final browser credential restores the
-native-only representation. Changing names does not change a credential's
+a compatible client. Removing the final passkey restores the
+security-key-only representation. Changing names does not change a credential's
 provider or salt, or rename the provider's own passkey. Removing a Vault slot
 does not delete the provider's passkey; users can remove an orphan separately.
 Removal requires another enrolled credential and preserves
@@ -170,7 +170,7 @@ an alternative wrapping slot; it is **not** a second factor required in
 addition to another enrolled device. A browser-only Profile must retain
 offline recovery: two browser credentials might be backed up/synchronised
 by one provider and are not evidence of independent physical possession.
-A mixed Profile may keep native and browser routes; when both are eligible
+A mixed Profile may keep security key and browser routes; when both are eligible
 the CLI requires an explicit authoriser label before attempting either
 provider. Cancellation or rejection never selects another provider.
 The browser credential itself is not a platform keyring/Auto Open route.
@@ -184,13 +184,13 @@ disabled sync/extensions, a local DevTools connection, and software-only
 credentials. No real passkey or provider account is enrolled. Tests include
 bad challenge/origin/RP/ID/signature/flags, missing/invalid PRF, malformed
 headers, wrong host/origin/token, replay, cancellation and timeout.
-Vault/CLI synthetic tests cover provider metadata, old native records,
+Vault/CLI synthetic tests cover provider metadata, old security key records,
 label selection, mixed fallback refusal, recovery, portable backup,
 rename/removal, and inaccessible ordinary/Auto Open paths. These are
 automated evidence, not real browser/provider approval. The opt-in
 `browser_old_reader` integration test was separately exercised against the
 exact sealed Linux 0.7.4 release-candidate executable (workflow 52118971322),
-verifying native RPP1 Profile listing and RPP2 rejection without modifying
+verifying legacy RPP1 Profile listing and RPP2 rejection without modifying
 the Vault or signed archive. The previous reader is not downloaded by
 normal CI; supply its independently verified executable via
 `REVAULT_OLD_CLI` for this immutable-artifact regression.
@@ -215,10 +215,10 @@ provider/platform:
   generated secret after CLI exit, session stop, screen lock/suspend and
   reboot; wrong credential and stale request fail closed. Test the intended
   browser's scoped localhost origin with a fresh random subdomain and port each time.
-- Add a native spare to a browser Profile and browser credential to native
+- Add an external spare to a browser Profile and browser credential to a security key
   verified protection; explicit authoriser, refusal on mixed omission,
   no fallback, label rename/profile rename and removal with another factor.
-  Verify native-only legacy Profiles still work.
+  Verify security-key-only legacy Profiles still work.
 - Copy/restore onto a separate disposable OS account/computer: ordinary
   Vault access and Auto Open do not unlock protected Profiles; verify the
   intended provider and offline recovery without relying on sync. Respect
@@ -233,3 +233,36 @@ provider/platform:
 Retain redacted evidence tied to the candidate checksum. A software virtual
 authenticator cannot replace this human-operated provider qualification or
 the existing physical-device release gate.
+
+## Browser choice and platform passkeys
+
+Use disposable credentials and a fresh Vault on each candidate OS. Record the
+artifact digest, OS, browser, credential provider and outcomes. Never record
+pairing codes, credential IDs, PRF bytes, recovery codes or PINs.
+
+1. On Linux, macOS and Windows choose an installed non-default browser.
+   Verify after restarting the CLI and after renaming the label. Remove the
+   launcher from the test environment and check reselection and manual URL
+   opening. Cancel the chooser and test a browser without PRF. Confirm that
+   the Vault has not changed.
+2. Run `lbx vault profiles work fido2 browser laptop default`. Verify the same
+   credential through another browser with shared access. A different account
+   or credential must fail. Check denial with no terminal or usable desktop.
+3. On Windows check availability with Windows Hello disabled and enabled.
+   Use `--provider platform` with a test Profile that already has a verified
+   external key. Cancel registration and each assertion separately. Test
+   unsupported PRF and verify that no new Profile slot is saved.
+4. For a successful registration require internal transport, PRF enabled,
+   two fresh UV assertions and matching secrets. Restart, verify the platform
+   label, read a disposable encrypted item with that label, then with the
+   external key. Reject unselected mixed providers, test recovery and verify
+   that the platform label never appears as a second physical key.
+   Record unsupported combinations explicitly. A successful availability
+   check alone is insufficient for qualification.
+
+The Windows backend uses the [Win32 WebAuthn API](https://github.com/microsoft/webauthn/blob/master/webauthn.h)
+with the existing native RP `revault.local` and platform attachment.
+The browser RP remains `revault.localhost`. Direct macOS AuthenticationServices
+requires a signed app with an [associated domain](https://developer.apple.com/documentation/authenticationservices/connecting-to-a-service-with-passkeys)
+and a matching web credentials association. This CLI has neither that identity
+nor a qualified Linux OS passkey backend. Keep both unavailable until qualified.

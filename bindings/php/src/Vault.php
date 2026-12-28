@@ -1674,6 +1674,7 @@ enum ProfileOperation: int
     case ProtectKeyPair = 3;
     case ProtectPassword = 4;
     case DesktopApproval = 5;
+    case DesktopApprovalWithLabel = 6;
 }
 /** Expiring credentials. Close each opened file separately. */
 final class ProtectedProfile extends OwnedHandle

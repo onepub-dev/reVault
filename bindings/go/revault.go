@@ -1005,6 +1005,8 @@ const (
 	ProfileProtectPassword
 	// ProfileDesktopApproval selects DesktopApproval.
 	ProfileDesktopApproval
+	// ProfileDesktopApprovalWithLabel requests approval using the supplied UTF-8 enrolment label.
+	ProfileDesktopApprovalWithLabel
 )
 
 // ProtectedProfile retains local credentials for up to five minutes.

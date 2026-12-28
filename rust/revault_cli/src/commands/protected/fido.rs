@@ -1,10 +1,10 @@
 //! Route each enrolled credential to its registered FIDO2 provider.
 use super::*;
-use revault_authenticator::{self as native, Credential};
+use revault_authenticator::{self as authenticator, Credential};
 
 #[path = "../../device_access.rs"]
 mod device_access;
-use device_access::{native_key, request};
+use device_access::{authenticator_credential, request};
 pub(super) fn registered(
     vault: &VaultDirectory,
     profile: &str,
@@ -45,13 +45,16 @@ pub(super) fn register_identity(
     }
     let mut salt = [0; 32];
     getrandom::fill(&mut salt).map_err(|_| cli_error("Cannot generate FIDO2 salt"))?;
-    let exclude = existing.iter().map(native_key).collect::<Vec<_>>();
+    let exclude = existing
+        .iter()
+        .map(authenticator_credential)
+        .collect::<Vec<_>>();
     let (key, _) = request(
         "Vault FIDO2 keys",
         &format!("Register Vault FIDO2 key {label} without granting Profile access"),
         None,
         FidoPolicy::Pin,
-        |v| native::enrol_excluding(v, &salt, &exclude),
+        |v| authenticator::enrol_excluding(v, &salt, &exclude),
     )?;
     Ok(FidoCredential {
         id: key.id,
@@ -59,7 +62,7 @@ pub(super) fn register_identity(
     })
 }
 
-pub(super) fn enrol_browser(
+pub(super) fn enrol_passkey(
     name: &str,
     policy: FidoPolicy,
     salt: &[u8; 32],
@@ -67,8 +70,9 @@ pub(super) fn enrol_browser(
     existing: &[FidoCredential],
     provider: &FidoProvider,
 ) -> CliResult<(FidoCredential, SecretString)> {
-    if !checked_browser_provider(provider)? || policy != FidoPolicy::Pin {
-        return Err(cli_error("Browser passkeys require user verification."));
+    let route = checked_provider(provider)?;
+    if route == Route::SecurityKey || policy != FidoPolicy::Pin {
+        return Err(cli_error("Passkeys require user verification."));
     }
     #[cfg(all(test, target_os = "linux"))]
     if crate::commands::hardware_fixture::active() {
@@ -82,13 +86,43 @@ pub(super) fn enrol_browser(
             response,
         ));
     }
-    let exclude = existing.iter().map(native_key).collect::<Vec<_>>();
+    let exclude = existing
+        .iter()
+        .map(authenticator_credential)
+        .collect::<Vec<_>>();
+    if route == Route::Platform {
+        authenticator::platform_passkey::available()?;
+        authenticator::desktop::confirm(
+            name,
+            &format!("Enrol Windows platform passkey {label}"),
+            "Profile protection",
+        )?;
+        let (key, output) = authenticator::platform_passkey::enrol(salt, &exclude)?;
+        return Ok((
+            FidoCredential {
+                id: key.id,
+                public_key: key.public_key,
+            },
+            SecretString::try_from_slice(&*output)?,
+        ));
+    }
     // A successful browser assertion is insufficient to commit a new
     // enrolment. Confirm the public code from this browser at the private
     // CLI terminal; this binds the visible browser to the initiating user.
     require_enrolment_terminal()?;
-    let (key, output, confirmation) = native::browser::enrol(salt, &exclude, name, label)?;
+    let browser = browser_choice::prompt()?;
+    let (key, output, confirmation) = authenticator::browser::enrol_with_browser(
+        browser, salt, &exclude, name, label,
+    )
+    .inspect_err(|_| {
+        eprintln!(
+            "To try a different PRF-capable browser or open the URL manually, repeat enrolment."
+        )
+    })?;
     confirm_browser_enrolment(&confirmation)?;
+    if let Err(err) = browser_choice::save(&key.id, browser) {
+        eprintln!("Could not save the local browser preference: {err}");
+    }
     Ok((
         FidoCredential {
             id: key.id,
@@ -98,10 +132,20 @@ pub(super) fn enrol_browser(
     ))
 }
 
-fn checked_browser_provider(provider: &FidoProvider) -> CliResult<bool> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Route {
+    SecurityKey,
+    Browser,
+    Platform,
+}
+
+fn checked_provider(provider: &FidoProvider) -> CliResult<Route> {
     match provider {
-        FidoProvider::Native => Ok(false),
-        FidoProvider::Browser { rp_id } if rp_id == native::browser::RP_ID => Ok(true),
+        FidoProvider::SecurityKey => Ok(Route::SecurityKey),
+        FidoProvider::WindowsPlatform => Ok(Route::Platform),
+        FidoProvider::Browser { rp_id } if rp_id == authenticator::browser::RP_ID => {
+            Ok(Route::Browser)
+        }
         FidoProvider::Browser { .. } => {
             Err(cli_error("Unsupported browser passkey relying party."))
         }
@@ -159,7 +203,7 @@ fn confirm_browser_enrolment(expected: &str) -> CliResult<()> {
 }
 
 struct EligibleKeys {
-    browser: bool,
+    route: Route,
     keys: Vec<Credential>,
     names: Vec<String>,
 }
@@ -174,26 +218,26 @@ fn eligible_keys(
     if names.len() != devices.len() || names.len() != providers.len() {
         return Err(cli_error("Invalid FIDO2 enrolment provider metadata."));
     }
-    let mut browser = None;
+    let mut chosen = None;
     let mut keys = Vec::new();
     let mut eligible_names = Vec::new();
     for ((label, key), provider) in names.iter().zip(devices).zip(providers) {
         if selected.is_some_and(|s| s != label.as_str()) || exclude == Some(label.as_str()) {
             continue;
         }
-        let route = checked_browser_provider(provider)?;
-        if browser.is_some_and(|previous| previous != route) {
-            return Err(cli_error("Multiple enrolment providers are eligible. Use --authorise-with LABEL to select a browser passkey or native key."));
+        let route = checked_provider(provider)?;
+        if chosen.is_some_and(|previous| previous != route) {
+            return Err(cli_error("Multiple enrolment providers are eligible. Use --authorise-with LABEL to select an enrolled key or passkey."));
         }
-        browser = Some(route);
+        chosen = Some(route);
         eligible_names.push(label.clone());
-        keys.push(native_key(key));
+        keys.push(authenticator_credential(key));
     }
-    let browser = browser.ok_or_else(|| {
+    let route = chosen.ok_or_else(|| {
         cli_error("no eligible key. Use fido2 list and authorise with a different enrolled key")
     })?;
     Ok(EligibleKeys {
-        browser,
+        route,
         keys,
         names: eligible_names,
     })
@@ -206,15 +250,15 @@ fn selected_enrolment_never_falls_back_to_another_key() {
         id: id.into(),
         public_key: String::new(),
     });
-    let native = [FidoProvider::Native, FidoProvider::Native];
-    let mixed = [FidoProvider::Native, FidoProvider::browser()];
-    let selected = eligible_keys(&names, &devices, &native, Some("travel"), None).unwrap();
+    let security_keys = [FidoProvider::SecurityKey, FidoProvider::SecurityKey];
+    let mixed = [FidoProvider::SecurityKey, FidoProvider::browser()];
+    let selected = eligible_keys(&names, &devices, &security_keys, Some("travel"), None).unwrap();
     assert_eq!(selected.keys.len(), 1);
     assert_eq!(selected.keys[0].id, "second");
-    assert!(!selected.browser);
-    assert!(eligible_keys(&names, &devices, &native, Some("unknown"), None).is_err());
+    assert_eq!(selected.route, Route::SecurityKey);
+    assert!(eligible_keys(&names, &devices, &security_keys, Some("unknown"), None).is_err());
     assert_eq!(
-        eligible_keys(&names, &devices, &native, None, None)
+        eligible_keys(&names, &devices, &security_keys, None, None)
             .unwrap()
             .keys
             .len(),
@@ -222,15 +266,23 @@ fn selected_enrolment_never_falls_back_to_another_key() {
     );
     assert!(eligible_keys(&names, &devices, &mixed, None, None).is_err());
     let selected = eligible_keys(&names, &devices, &mixed, Some("travel"), None).unwrap();
-    assert!(selected.browser);
+    assert_eq!(selected.route, Route::Browser);
+    let passkeys = [FidoProvider::browser(), FidoProvider::WindowsPlatform];
+    assert!(eligible_keys(&names, &devices, &passkeys, None, None).is_err());
+    assert_eq!(
+        eligible_keys(&names, &devices, &passkeys, Some("travel"), None)
+            .unwrap()
+            .route,
+        Route::Platform
+    );
     assert_eq!(selected.keys[0].id, "second");
     let selected = eligible_keys(&names, &devices, &mixed, None, Some("travel")).unwrap();
-    assert!(!selected.browser);
+    assert_eq!(selected.route, Route::SecurityKey);
     assert_eq!(selected.keys[0].id, "first");
     assert!(eligible_keys(&names, &devices, &mixed, Some("travel"), Some("travel")).is_err());
     assert!(eligible_keys(&names, &devices, &[], None, None).is_err());
     let invalid = [
-        FidoProvider::Native,
+        FidoProvider::SecurityKey,
         FidoProvider::Browser {
             rp_id: "localhost".into(),
         },
@@ -319,8 +371,8 @@ pub(super) fn unlock(
         exclude,
     )?;
     let policy = info.policy.ok_or_else(|| cli_error("FIDO2 required"))?;
-    if eligible.browser && policy != FidoPolicy::Pin {
-        return Err(cli_error("Browser passkeys require user verification."));
+    if eligible.route != Route::SecurityKey && policy != FidoPolicy::Pin {
+        return Err(cli_error("Passkeys require user verification."));
     }
     #[cfg(all(test, target_os = "linux"))]
     if crate::commands::hardware_fixture::active() {
@@ -330,17 +382,26 @@ pub(super) fn unlock(
         .then(|| approval_target(operation == "create"))
         .transpose()?;
     let display = approval_operation(operation, &eligible.names, selected);
-    let output = if eligible.browser {
-        native::browser::unlock(
+    let output = if eligible.route == Route::Platform {
+        authenticator::platform_passkey::available()?;
+        authenticator::desktop::confirm(
+            name,
+            &display,
+            target.as_deref().unwrap_or("Profile protection"),
+        )?;
+        authenticator::platform_passkey::unlock(&info.salt, &eligible.keys)?
+    } else if eligible.route == Route::Browser {
+        authenticator::browser::unlock_with_browser(
+            browser_choice::for_unlock(&eligible.keys)?,
             &info.salt,
             &eligible.keys,
             name,
             &display,
             target.as_deref(),
-        )?
+        ).inspect_err(|_| eprintln!("To change browser or use manual opening for this same passkey, run lbx vault profiles {name} fido2 browser LABEL."))?
     } else {
         request(name, &display, target.as_deref(), policy, |v| {
-            native::unlock_any(v, &info.salt, &eligible.keys)
+            authenticator::unlock_any(v, &info.salt, &eligible.keys)
         })?
     };
     Ok(SecretString::try_from_slice(&*output)?)

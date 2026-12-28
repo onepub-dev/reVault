@@ -5,6 +5,11 @@ import 'package:revault_api/revault_api.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('desktop approval operation numbers match the native ABI', () {
+    expect(ProfileOperation.desktopApproval.index, 5);
+    expect(ProfileOperation.desktopApprovalWithLabel.index, 6);
+  });
+
   test(
     'protected credentials persist and readers cannot mutate files',
     () async {
@@ -29,6 +34,14 @@ void main() {
         final path = '${root.path}/${op.name}.lbox';
         final signer = op == ProfileOperation.createPassword ? owner : null;
         final created = vault.unlockProfile(op.name, phrase, operation: op);
+        expect(
+          () => vault.unlockProfile(
+            op.name,
+            phrase,
+            operation: ProfileOperation.desktopApprovalWithLabel,
+          ),
+          throwsA(isA<RevaultException>()),
+        );
         final box = created.createLockbox(path, signer: signer);
         created.close();
         created.close();

@@ -1,4 +1,5 @@
 //! Command-scoped protected Profile operations.
+mod browser_choice;
 pub(crate) mod devices;
 mod fido;
 use super::context::{cli_error, profile_vault, validate_new_password, CliResult};
@@ -145,8 +146,12 @@ fn provider_arg() -> Arg {
     Arg::new("provider")
         .long("provider")
         .value_name("PROVIDER")
-        .value_parser(["native", "browser"])
-        .help("Choose the new credential provider (native by default). Browser passkeys may sync and require user verification.")
+        .value_parser([
+            clap::builder::PossibleValue::new("security-key"),
+            clap::builder::PossibleValue::new("browser"),
+            clap::builder::PossibleValue::new("platform").hide(revault_authenticator::platform_passkey::available().is_err()),
+        ])
+        .help("Use security-key (default) for external keys. Passkeys require user verification and PRF support.")
 }
 
 fn enrolment_provider(args: &ArgMatches) -> FidoProvider {
@@ -156,8 +161,9 @@ fn enrolment_provider(args: &ArgMatches) -> FidoProvider {
         .flatten()
         .map(String::as_str)
     {
+        Some("platform") => FidoProvider::WindowsPlatform,
         Some("browser") => FidoProvider::browser(),
-        _ => FidoProvider::Native,
+        _ => FidoProvider::SecurityKey,
     }
 }
 
@@ -169,7 +175,7 @@ pub(super) fn factor_args() -> [Arg; 4] {
             .value_name("NAME")
             .requires("method")
             .action(ArgAction::Append)
-            .help("Select a registered Vault FIDO2 key or name a browser passkey (default primary). Repeat --label once for two native keys without a recovery code. Browser enrolment uses one label and offline recovery."),
+            .help("Select a registered Vault FIDO2 key or name a passkey (default primary). Repeat --label once for two security keys without a recovery code. Passkey enrolment uses one label and offline recovery."),
         provider_arg().requires("method"),
         flag(
             "touch-only",
@@ -210,14 +216,18 @@ pub(super) fn validate_method(args: &ArgMatches) -> CliResult<()> {
     }
     if method(args) == "fido2" {
         let (_, second) = enrolment_labels(args)?;
-        if enrolment_provider(args).is_browser() {
+        let provider = enrolment_provider(args);
+        if provider == FidoProvider::WindowsPlatform {
+            revault_authenticator::platform_passkey::available()?;
+        }
+        if provider.is_passkey() {
             if args.get_flag("touch-only") {
                 return Err(cli_error(
-                    "Browser passkeys require user verification; --touch-only is unavailable.",
+                    "Passkeys require user verification; --touch-only is unavailable.",
                 ));
             }
             if second.is_some() {
-                return Err(cli_error("Enrol one browser passkey with offline recovery first. Add more credentials with fido2 add LABEL."));
+                return Err(cli_error("Enrol one passkey with offline recovery first. Add more credentials with fido2 add LABEL."));
             }
         }
     }
@@ -260,7 +270,7 @@ pub(super) fn commands() -> [Command; 5] {
     let recovery = || {
         flag("recover", "Use the offline recovery code for this unlock.").conflicts_with("fido-key")
     };
-    let devices = named("fido2", "List connected security keys or manage a Profile’s native and browser enrolments.")
+    let devices = named("fido2", "Manage security keys and passkeys (FIDO2) for a Profile.")
         .mut_arg("name", |arg| arg.required(false).value_name("NAME"))
         .override_usage("lbx vault profiles fido2 ls\n       lbx vault profiles <NAME> fido2 <COMMAND>")
         .arg_required_else_help(true)
@@ -272,11 +282,15 @@ pub(super) fn commands() -> [Command; 5] {
             .after_help("Examples:\n  lbx vault profiles fido2 ls\n  lbx vault profiles production fido2 ls\n  lbx vault profiles production fido2 verify backup"))
         .subcommand(Command::new("add")
             .about("Authorise with an enrolled credential, then register the new credential.")
-            .override_usage("lbx vault profiles <NAME> fido2 add <NEW_LABEL> [--provider native|browser] [--authorise-with <EXISTING_LABEL>]")
+            .override_usage("lbx vault profiles <NAME> fido2 add <NEW_LABEL> [--provider <PROVIDER>] [--authorise-with <EXISTING_LABEL>]")
             .arg(Arg::new("key-name").value_name("NEW_LABEL").required(true)
-                .help("A registered Vault FIDO2 key or new browser label, such as backup or office."))
+                .help("A registered Vault FIDO2 key or new passkey label, such as backup or office."))
             .arg(provider_arg())
-            .after_help("Examples:\n  lbx vault profiles production fido2 add backup --authorise-with primary\n  lbx vault profiles production fido2 add laptop --provider browser --authorise-with primary\nFirst register native keys with lbx vault fido2 add. Approve with the enrolled credential; for a native key connect the new key. Browser passkeys may sync and are not proof of independent physical keys."))
+            .after_help("Examples:\n  lbx vault profiles production fido2 add backup --authorise-with primary\n  lbx vault profiles production fido2 add laptop --provider browser --authorise-with primary\nFirst register security keys with lbx vault fido2 add. Approve with the enrolled credential; for a security key connect the new key. Passkeys may sync and are not proof of independent physical keys."))
+        .subcommand(Command::new("browser")
+            .about("Choose a local browser for an enrolled passkey. Use default to reset or manual for URL only.")
+            .arg(Arg::new("key-name").value_name("LABEL").required(true).conflicts_with("fido-key"))
+            .arg(Arg::new("browser-choice").value_name("BROWSER").value_parser(revault_authenticator::browser::Browser::ALL.map(|b|b.name()))))
         .subcommand(Command::new("verify")
             .about("Test only the enrolment with this label, then lock the Profile again.")
             .override_usage("lbx vault profiles <NAME> fido2 verify <LABEL>")
@@ -296,7 +310,7 @@ pub(super) fn commands() -> [Command; 5] {
         .override_usage("lbx vault profiles <NAME> keys <COMMAND>")
         .subcommand_required(true)
         .disable_help_subcommand(true)
-        .subcommands(devices.get_subcommands().filter(|cmd| cmd.get_name() != "verify").cloned().map(|cmd| cmd.hide(true)))
+        .subcommands(devices.get_subcommands().filter(|cmd| !matches!(cmd.get_name(),"verify"|"browser")).cloned().map(|cmd| cmd.hide(true)))
         .after_help("Examples:\n  lbx vault profiles laptop keys export laptop.pub\n  lbx vault profiles laptop keys history\n\nTo manage physical security keys, use lbx vault profiles laptop fido2 --help.");
     [
         devices,
@@ -317,7 +331,7 @@ pub(super) fn commands() -> [Command; 5] {
             "Replace the unlock methods while preserving the Profile’s keys or generated password.",
         )
         .override_usage("lbx vault profiles <NAME> protect <METHOD> [OPTIONS]")
-        .after_help("Examples:\n  lbx vault profiles production protect fido2 --label everyday\n  lbx vault profiles production protect fido2 --label everyday --label backup\n  lbx vault profiles production protect fido2 --provider browser --label laptop\n\nRegister native keys first with lbx vault fido2 add. Choose a local label for a browser passkey. One key includes an offline recovery code. Two native keys replace that code; browser enrolment always starts with offline recovery. Changing protection replaces all existing unlock methods.")
+        .after_help("Examples:\n  lbx vault profiles production protect fido2 --label everyday\n  lbx vault profiles production protect fido2 --label everyday --label backup\n  lbx vault profiles production protect fido2 --provider browser --label laptop\n\nRegister security keys first with lbx vault fido2 add. Choose a local label for a passkey. One key includes an offline recovery code. Two security keys replace that code; passkey enrolment always starts with offline recovery. Changing protection replaces all existing unlock methods.")
         .arg(
             Arg::new("protection")
                 .value_name("METHOD")
@@ -418,7 +432,7 @@ fn swap_key(label: &str) -> CliResult<()> {
         return Ok(());
     }
     eprint!(
-        "If you used a native key, remove it. Connect the new native key for {label} and press Enter: "
+        "If you used a security key, remove it. Connect the new security key for {label} and press Enter: "
     );
     io::stderr().flush()?;
     if io::stdin().read_line(&mut String::new())? == 0 {
@@ -502,9 +516,9 @@ fn enrollment(
         let provider = enrolment_provider(args);
         let mut factors = ProfileEnrollment::fido2(policy)?;
         let (label, second) = enrolment_labels(args)?;
-        if provider.is_browser() {
+        if provider.is_passkey() {
             let (key, response) =
-                fido::enrol_browser(name, policy, factors.challenge(), label, &[], &provider)?;
+                fido::enrol_passkey(name, policy, factors.challenge(), label, &[], &provider)?;
             factors.add_named_device_with_provider(label, key, response, provider)?;
         } else {
             let directory = vault.device_directory()?;
@@ -663,13 +677,16 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
             info.names.iter().zip(&info.providers).zip(&info.devices)
         {
             let description = match provider {
-                FidoProvider::Native => "native security key",
+                FidoProvider::SecurityKey => "security key",
+                FidoProvider::WindowsPlatform => {
+                    "Windows platform passkey (independent hardware unverified)"
+                }
                 FidoProvider::Browser { .. } => {
                     "browser passkey (may sync; not proof of a separate physical key)"
                 }
             };
             println!("Enrolment label: {label} [{description}]");
-            if !provider.is_browser() {
+            if !provider.is_passkey() {
                 if let Some(device) = directory.owner(credential) {
                     println!("Vault FIDO2 key: {device}");
                 }
@@ -694,6 +711,20 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
     } else {
         devices::resolve(vault, &info, label)?
     };
+    if action == "browser" {
+        let index = info
+            .names
+            .iter()
+            .position(|n| n == label)
+            .ok_or_else(|| cli_error("Unknown credential label."))?;
+        if !info.providers[index].is_browser() {
+            return Err(cli_error("This credential is not a browser passkey."));
+        }
+        return browser_choice::change(
+            &info.devices[index].id,
+            sub.get_one::<String>("browser-choice").map(String::as_str),
+        );
+    }
     if action == "verify" {
         if key_selector(args).is_some() {
             return Err(cli_error("Specify only the label after fido2 verify."));
@@ -711,6 +742,9 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
     let remove = action == "remove";
     let rename = action == "rename";
     let provider = enrolment_provider(sub);
+    if provider == FidoProvider::WindowsPlatform {
+        revault_authenticator::platform_passkey::available()?;
+    }
     let new_label = if rename {
         Some(
             sub.get_one::<String>("new-key-name")
@@ -736,10 +770,10 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
                     .iter()
                     .enumerate()
                     .filter(|(i, _)| *i != index)
-                    .all(|(_, p)| p.is_browser())
+                    .all(|(_, p)| p.is_passkey())
             {
                 return Err(cli_error(
-                    "Keep offline recovery or at least one native key. Browser passkeys may sync.",
+                    "Keep offline recovery or at least one security key. Passkeys may sync.",
                 ));
             }
         }
@@ -750,15 +784,15 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
             }
         }
     } else if action == "add" {
-        if !provider.is_browser() {
+        if !provider.is_passkey() {
             let dir = vault.device_directory()?;
             dir.identity(label)?;
             if info.devices.iter().any(|c| dir.owner(c) == Some(label)) {
                 return Err(cli_error("This key already has access to the Profile."));
             }
         }
-        if provider.is_browser() && policy != FidoPolicy::Pin {
-            return Err(cli_error("Browser passkeys require user verification. Replace touch-only protection before adding one."));
+        if provider.is_passkey() && policy != FidoPolicy::Pin {
+            return Err(cli_error("Passkeys require user verification. Replace touch-only protection before adding one."));
         }
         info.check_new_key(label)?;
         require_enrolment_terminal()?;
@@ -789,16 +823,16 @@ fn manage_devices(vault: &VaultDirectory, name: &str, args: &ArgMatches) -> CliR
         vault.rename_profile_key(name, &current, label, new_label)?;
     } else {
         vault.unlock_fido_profile(name, &current)?.lock();
-        if provider.is_browser() {
+        if provider.is_passkey() {
             let existing = info
                 .devices
                 .iter()
                 .zip(&info.providers)
-                .filter(|(_, registered)| registered.is_browser() == provider.is_browser())
+                .filter(|(_, registered)| *registered == &provider)
                 .map(|(key, _)| key.clone())
                 .collect::<Vec<_>>();
             let (key, response) =
-                fido::enrol_browser(name, policy, &info.salt, label, &existing, &provider)?;
+                fido::enrol_passkey(name, policy, &info.salt, label, &existing, &provider)?;
             vault.add_profile_key_with_provider(name, &current, label, key, &response, provider)?;
         } else {
             swap_key(label)?;
@@ -891,7 +925,7 @@ pub(super) fn manage(action: &str, args: &ArgMatches) -> CliResult<()> {
             }
             if action == "protect"
                 && method(args) == "fido2"
-                && !enrolment_provider(args).is_browser()
+                && !enrolment_provider(args).is_passkey()
             {
                 eprint!("Connect the new key and press Enter to enrol it: ");
                 io::stderr().flush()?;
@@ -942,7 +976,9 @@ mod tests {
             "vault profiles prod create --protect fido2 --label office",
             "vault profiles prod create --protect fido2 --provider browser --label laptop",
             "vault profiles prod create --type password --protect fido2 --provider browser",
-            "vault profiles prod create --protect fido2 --provider native",
+            "vault profiles prod create --protect fido2 --provider security-key",
+            "vault profiles prod fido2 add local --provider platform --authorise-with home",
+            "vault profiles prod fido2 browser laptop default",
             "vault profiles prod protect fido2 --provider browser --recover",
             "vault profiles prod fido2 add laptop --provider browser --authorise-with home",
             "vault profiles prod fido2 rename laptop newlaptop --authorise-with home",
@@ -968,6 +1004,7 @@ mod tests {
             "vault profiles prod fido2 verify travel --provider browser",
             "vault profiles prod fido2 remove travel --provider browser",
             "vault profiles prod fido2 add travel --provider unknown",
+            "vault profiles prod fido2 add travel --provider native",
             "vault profiles prod fido2 rename travel",
             "vault profiles prod fido2 rename travel newtravel --provider browser",
             "vault profiles prod create --provider browser",
@@ -1007,7 +1044,7 @@ mod tests {
         for args in [
             "vault profiles prod create --protect fido2 --provider browser",
             "vault profiles prod protect fido2 --provider browser --label phone",
-            "vault profiles prod create --protect fido2 --provider native --touch-only --label home --label spare",
+            "vault profiles prod create --protect fido2 --provider security-key --touch-only --label home --label spare",
         ] {
             validate(args).unwrap();
         }
@@ -1015,7 +1052,7 @@ mod tests {
             "vault profiles prod create --protect fido2 --provider browser --touch-only",
             "vault profiles prod protect fido2 --provider browser --label first --label second",
             "vault profiles prod create --protect passphrase --provider browser",
-            "vault profiles prod protect vault --provider native",
+            "vault profiles prod protect vault --provider security-key",
         ] {
             assert!(validate(args).is_err(), "{args}");
         }

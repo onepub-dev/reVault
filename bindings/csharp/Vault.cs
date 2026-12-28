@@ -428,7 +428,9 @@ public sealed class Revault
         /// <summary>Protect an existing password Profile.</summary>
         ProtectPassword,
         /// <summary>Prompt for a desktop PIN or security key. Supply an empty credential.</summary>
-        DesktopApproval
+        DesktopApproval,
+        /// <summary>Request approval with the UTF-8 enrolment label in the credential field.</summary>
+        DesktopApprovalWithLabel
     }
     /// <summary>Local, expiring credentials. Dispose each Lockbox separately.</summary>
     public sealed class ProtectedProfile : IDisposable

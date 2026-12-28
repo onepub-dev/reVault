@@ -2929,7 +2929,7 @@ end
 local SecretString = SecretBytes
 
 -- Opening an existing Vault is distinct from the destructive replacement API.
-local ProfileOperation = {unlock=0,create_key_pair=1,create_password=2,protect_key_pair=3,protect_password=4,desktop_approval=5}
+local ProfileOperation = {unlock=0,create_key_pair=1,create_password=2,protect_key_pair=3,protect_password=4,desktop_approval=5,desktop_approval_with_label=6}
 local ProtectedProfile = {}
 ProtectedProfile.__index = ProtectedProfile
 --- Unlock with UTF-8 credentials. Create and protect persist enrolment.

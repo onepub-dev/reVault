@@ -305,7 +305,9 @@ RevaultBuffer vault_key_hex_decode(const char *text, size_t len);
 /** Pass a writable Vault and UTF-8 name and secret. Operation 0 unlocks with a
  * passphrase or recovery code, 1/2 create a key/password Profile, 3/4 protect
  * an existing key/password Profile, 5 prompts for enrolled desktop PIN or FIDO2
- * approval (supply zero credential bytes). Enrolment persists before unlock.
+ * approval (supply zero credential bytes). Operation 6 prompts for one enrolled
+ * FIDO2 credential (supply its UTF-8 Profile label). Mixed providers require
+ * operation 6. Enrolment persists before unlock.
  * Wipe the input after use. Pass the
  * five-minute handle as lockbox_file's contact with credential protected-profile,
  * empty secret and mode read, write or create. Password writes and creation

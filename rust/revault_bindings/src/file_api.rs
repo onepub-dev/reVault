@@ -379,6 +379,10 @@ mod tests {
             };
             let profile = ProfileHandle(unlock(&vault, factor, operation));
             assert!(!profile.0.is_null(), "{}", diagnostic());
+            // Label selection must never reinterpret the supplied value as a passphrase.
+            assert!(unlock(&vault, factor, 6).is_null());
+            assert!(unlock(&vault, b"", 6).is_null());
+            assert!(unlock(&vault, b"missing", 5).is_null());
             if operation == 2 {
                 // A password profile alone is not an owner's signing identity.
                 let missing_owner = root.path().join("no-owner.lbox");

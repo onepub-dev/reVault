@@ -207,7 +207,7 @@ impl VaultDirectory {
             .iter()
             .position(|n| n == label)
             .ok_or(Error::InvalidKey)?;
-        if info.providers[index].is_browser()
+        if info.providers[index].is_passkey()
             || dir.owner(&info.devices[index]).is_some()
             || info.devices.iter().any(|c| dir.owner(c) == Some(name))
         {
@@ -238,7 +238,7 @@ impl VaultDirectory {
             for ((label, key), provider) in
                 info.names.iter().zip(&info.devices).zip(&info.providers)
             {
-                if provider.is_browser() {
+                if provider.is_passkey() {
                     continue;
                 }
                 if dir.owner(key) == Some(name) {

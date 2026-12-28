@@ -374,7 +374,7 @@ fn help_is_grouped_and_commands_have_specific_help() {
     );
     assert_success(&add);
     let add = String::from_utf8_lossy(&add.stdout);
-    assert!(add.contains("--provider") && add.contains("browser"));
+    assert!(add.contains("--provider") && add.contains("browser") && add.contains("security-key"));
     assert!(add.contains("may sync"));
     assert!(!devices.contains("--fido-key"));
     assert!(!keys.contains("fido2 remove"));
@@ -628,7 +628,7 @@ fn help_is_grouped_and_commands_have_specific_help() {
         );
     }
     assert!(options.contains("--authorise-with <EXISTING_LABEL>"));
-    assert!(options.contains("enrolled security key or browser passkey"));
+    assert!(options.contains("enrolled security key or passkey"));
     assert!(options.contains("Required when eligible providers are mixed"));
     assert!(options.contains("any of its eligible credentials may approve"));
 

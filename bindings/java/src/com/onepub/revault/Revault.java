@@ -698,7 +698,7 @@ public final class Revault {
   }
 
   /** Independent unlock or persistent passphrase enrolment. */
-  public enum ProfileOperation { UNLOCK, CREATE_KEY_PAIR, CREATE_PASSWORD, PROTECT_KEY_PAIR, PROTECT_PASSWORD, DESKTOP_APPROVAL }
+  public enum ProfileOperation { UNLOCK, CREATE_KEY_PAIR, CREATE_PASSWORD, PROTECT_KEY_PAIR, PROTECT_PASSWORD, DESKTOP_APPROVAL, DESKTOP_APPROVAL_WITH_LABEL }
   /** Local, expiring Profile access. Use try-with-resources. */
   public final class ProtectedProfile implements AutoCloseable {
     private MemorySegment handle;

@@ -217,7 +217,7 @@ fn hardware_cli_lifecycle() {
     profile("cloud fido2 verify laptop", true);
     global("add usb", true);
     profile(
-        "cloud fido2 add usb --provider native --authorise-with laptop",
+        "cloud fido2 add usb --provider security-key --authorise-with laptop",
         true,
     );
     profile("cloud verify", false);

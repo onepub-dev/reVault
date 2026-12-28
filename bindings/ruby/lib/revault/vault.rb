@@ -1427,7 +1427,7 @@ module Revault
   class Vault < VaultStore
     # Unlock by UTF-8 name and credential. Create and protect persist enrolment.
     def unlock_profile(name, credential, operation: :unlock)
-      op = %i[unlock create_key_pair create_password protect_key_pair protect_password desktop_approval].index(operation)
+      op = %i[unlock create_key_pair create_password protect_key_pair protect_password desktop_approval desktop_approval_with_label].index(operation)
       raise ArgumentError, 'Invalid Profile operation' unless op
       ProtectedProfile.new(@operations, @operations.unlock_profile(@native_handle, name, credential.to_str, op))
     end

@@ -1,4 +1,4 @@
-//! Windows mediates access to external keys and owns PIN collection.
+//! Windows mediates access to external keys and platform passkeys and owns PIN collection.
 use super::*;
 use std::ptr::{from_mut, null_mut};
 use windows_sys::{
@@ -14,6 +14,39 @@ pub fn capabilities() -> Result<bool> {
         ));
     }
     Ok(true)
+}
+
+const EXTERNAL: u32 = WEBAUTHN_AUTHENTICATOR_ATTACHMENT_CROSS_PLATFORM;
+const INTERNAL: u32 = WEBAUTHN_AUTHENTICATOR_ATTACHMENT_PLATFORM;
+pub(super) fn available() -> Result<()> {
+    capabilities()?;
+    let mut available = 0;
+    // SAFETY: the output pointer is valid through this synchronous API call.
+    let status = unsafe { WebAuthNIsUserVerifyingPlatformAuthenticatorAvailable(&mut available) };
+    if status < 0 {
+        return Err(platform_passkey::windows_error(status));
+    }
+    if available == 0 {
+        return Err(Error::Parse(
+            "Windows platform authenticator unavailable. Check Windows Hello setup.",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn enrol_platform(
+    salt: &[u8; 32],
+    existing: &[Vec<u8>],
+) -> Result<(Vec<u8>, CredentialPublicKey, Output)> {
+    let pair = register(Verification::Verified(None), existing, INTERNAL)?;
+    let allowed = std::slice::from_ref(&pair);
+    let first = assert_platform(salt, allowed)?;
+    let second = assert_platform(salt, allowed)?;
+    Ok((pair.0, pair.1, platform_passkey::repeatable(first, second)?))
+}
+
+pub(super) fn assert_platform(salt: &[u8; 32], allowed: &[Allowed]) -> Result<Output> {
+    assertion(Verification::Verified(None), salt, allowed, INTERNAL)
 }
 
 fn client(policy: Verification<'_>, operation: &str) -> Result<Vec<u8>> {
@@ -61,13 +94,14 @@ pub(super) fn enrol(
     salt: &[u8; 32],
     existing: &[Vec<u8>],
 ) -> Result<(Vec<u8>, CredentialPublicKey, Output)> {
-    let pair = register(policy, existing)?;
+    let pair = register(policy, existing, EXTERNAL)?;
     let output = assert_key(policy, salt, std::slice::from_ref(&pair))?;
     Ok((pair.0, pair.1, output))
 }
 fn register(
     policy: Verification<'_>,
     existing: &[Vec<u8>],
+    attachment: u32,
 ) -> Result<(Vec<u8>, CredentialPublicKey)> {
     let mut json = client(policy, "create")?;
     let mut user_id = rand::random::<[u8; 32]>();
@@ -116,18 +150,22 @@ fn register(
         dwVersion: 6,
         dwTimeoutMilliseconds: 60000,
         bEnablePrf: 1,
-        dwAuthenticatorAttachment: WEBAUTHN_AUTHENTICATOR_ATTACHMENT_CROSS_PLATFORM,
+        dwAuthenticatorAttachment: attachment,
         dwUserVerificationRequirement: WEBAUTHN_USER_VERIFICATION_REQUIREMENT_REQUIRED,
-        Extensions: WEBAUTHN_EXTENSIONS {
-            cExtensions: 1,
-            pExtensions: &mut ext,
+        Extensions: if attachment == INTERNAL {
+            Default::default()
+        } else {
+            WEBAUTHN_EXTENSIONS {
+                cExtensions: 1,
+                pExtensions: &mut ext,
+            }
         },
         ..Default::default()
     };
     let mut result = null_mut();
     // SAFETY: input buffers live through the synchronous call. Copy data before freeing.
-    let data = unsafe {
-        if WebAuthNAuthenticatorMakeCredential(
+    let (data, returned) = unsafe {
+        let status = WebAuthNAuthenticatorMakeCredential(
             GetForegroundWindow(),
             &rp,
             &user,
@@ -135,16 +173,33 @@ fn register(
             &client_data(&mut json),
             &opts,
             &mut result,
-        ) < 0
-            || result.is_null()
-        {
-            return Err(Error::Parse(
-                "Windows security key registration failed or was cancelled",
-            ));
+        );
+        if status < 0 || result.is_null() {
+            return Err(platform_passkey::windows_error(status));
         }
-        let data = bytes((*result).pbAuthenticatorData, (*result).cbAuthenticatorData);
+        let parsed = (|| {
+            let returned = if attachment == INTERNAL {
+                if (*result).dwVersion < 5 || (*result).bPrfEnabled == 0 {
+                    return Err(Error::Parse(
+                        "Windows platform credential does not support PRF",
+                    ));
+                }
+                if (*result).dwUsedTransport != WEBAUTHN_CTAP_TRANSPORT_INTERNAL {
+                    return Err(Error::Parse(
+                        "Windows did not confirm an internal platform credential",
+                    ));
+                }
+                Some(bytes((*result).pbCredentialId, (*result).cbCredentialId)?)
+            } else {
+                None
+            };
+            Ok((
+                bytes((*result).pbAuthenticatorData, (*result).cbAuthenticatorData)?,
+                returned,
+            ))
+        })();
         WebAuthNFreeCredentialAttestation(result);
-        data?
+        parsed?
     };
     check_auth_data(&data, true)?;
     if data.len() < 55 || data[32] & 0x40 == 0 {
@@ -154,6 +209,11 @@ fn register(
     let id = data
         .get(55..end)
         .ok_or(Error::Parse("invalid credential ID"))?;
+    if let Some(returned) = returned {
+        if id != returned || existing.iter().any(|other| other == id) {
+            return Err(Error::Parse("Unexpected platform credential ID"));
+        }
+    }
     Ok((id.to_vec(), cose::parse_authdata_pubkey(&data, end)?.0))
 }
 
@@ -161,6 +221,14 @@ pub(super) fn assert_key(
     policy: Verification<'_>,
     salt: &[u8; 32],
     allowed: &[Allowed],
+) -> Result<Output> {
+    assertion(policy, salt, allowed, EXTERNAL)
+}
+fn assertion(
+    policy: Verification<'_>,
+    salt: &[u8; 32],
+    allowed: &[Allowed],
+    attachment: u32,
 ) -> Result<Output> {
     let mut json = client(policy, "get")?;
     let ids: Vec<_> = allowed.iter().map(|(id, _)| id.as_slice()).collect();
@@ -181,7 +249,7 @@ pub(super) fn assert_key(
             cCredentials: creds.len() as u32,
             pCredentials: creds.as_mut_ptr(),
         },
-        dwAuthenticatorAttachment: WEBAUTHN_AUTHENTICATOR_ATTACHMENT_CROSS_PLATFORM,
+        dwAuthenticatorAttachment: attachment,
         dwUserVerificationRequirement: WEBAUTHN_USER_VERIFICATION_REQUIREMENT_REQUIRED,
         pHmacSecretSaltValues: &mut salts,
         ..Default::default()
@@ -190,20 +258,25 @@ pub(super) fn assert_key(
     // SAFETY: all inputs remain valid until the OS returns. The closure borrows
     // only versioned output fields and completes before the matching free.
     unsafe {
-        if WebAuthNAuthenticatorGetAssertion(
+        let status = WebAuthNAuthenticatorGetAssertion(
             GetForegroundWindow(),
             w!("revault.local"),
             &client_data(&mut json),
             &opts,
             &mut result,
-        ) < 0
-            || result.is_null()
-        {
-            return Err(Error::Parse(
-                "Windows security key verification failed or was cancelled",
-            ));
+        );
+        if status < 0 || result.is_null() {
+            return Err(platform_passkey::windows_error(status));
         }
         let output = (|| {
+            if attachment == INTERNAL
+                && ((*result).dwVersion < 4
+                    || (*result).dwUsedTransport != WEBAUTHN_CTAP_TRANSPORT_INTERNAL)
+            {
+                return Err(Error::Parse(
+                    "Windows did not confirm an internal platform assertion",
+                ));
+            }
             if (*result).dwVersion < 3 {
                 return Err(Error::Parse("unexpected WebAuthn credential"));
             }

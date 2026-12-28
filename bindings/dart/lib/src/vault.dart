@@ -37,6 +37,9 @@ enum ProfileOperation {
 
   /// Supply an empty credential for a desktop PIN or FIDO2 prompt.
   desktopApproval,
+
+  /// Supply the UTF-8 enrolment label to request approval with one credential.
+  desktopApprovalWithLabel,
 }
 
 /// Local access for at most five minutes. Close each Lockbox separately.

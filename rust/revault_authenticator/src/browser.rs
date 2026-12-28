@@ -1,12 +1,14 @@
 //! Loopback-only WebAuthn PRF. The browser is a trusted local intermediary,
 //! never a remote authentication service. A verified assertion is required
 //! before returning any PRF output; the encrypted Profile checks the secret.
+mod launcher;
 use crate::{cbor, cose::CredentialPublicKey, Credential, Error, Output, Result};
 use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD as URL64},
     Engine as _,
 };
 use ciborium::Value;
+pub use launcher::Browser;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use std::{
@@ -934,7 +936,7 @@ fn private_terminal() -> bool {
     use std::io::{self, IsTerminal as _};
     io::stdin().is_terminal() && io::stderr().is_terminal()
 }
-fn terminal_pairing(origin: &str, code: &str) -> Result<()> {
+fn terminal_pairing(browser: Browser, origin: &str, code: &str) -> Result<()> {
     // Only write the secret to a verified terminal descriptor. Never to
     // redirected stdout/stderr, a process argument, URL, or a file.
     if !private_terminal() {
@@ -948,7 +950,7 @@ fn terminal_pairing(origin: &str, code: &str) -> Result<()> {
     )?;
     terminal.flush()?;
     drop(terminal);
-    launch_browser(origin)
+    launch_browser(browser, origin)
 }
 fn discard_prf(completed: &mut Result<Completion>) {
     if let Ok(done) = completed {
@@ -969,10 +971,18 @@ fn finish_native_decision(
     completed
 }
 
-fn run_browser(session: Session<'_>, profile: &str) -> Result<Completion> {
+fn run_browser(browser: Browser, session: Session<'_>, profile: &str) -> Result<Completion> {
     if private_terminal() {
-        return serve(session, terminal_pairing, TIMEOUT);
+        return serve(
+            session,
+            |origin, code| terminal_pairing(browser, origin, code),
+            TIMEOUT,
+        );
     }
+    run_desktop(browser, session, profile)
+}
+
+fn run_desktop(browser: Browser, session: Session<'_>, profile: &str) -> Result<Completion> {
     // The native desktop dialog stays on the calling thread while the
     // generic browser page and local listener run on a scoped worker.
     // A background caller cannot receive pairing authority through logs.
@@ -983,7 +993,7 @@ fn run_browser(session: Session<'_>, profile: &str) -> Result<Completion> {
         "Pair the local browser passkey request. Enter this one-time pairing code in the browser page: {}. Code expires in 90 seconds. Cancel to deny the request.",
         pairing.code.as_str()
     ));
-    launch_browser(&exact_origin)?;
+    launch_browser(browser, &exact_origin)?;
     let stop = AtomicBool::new(false);
     std::thread::scope(|scope| {
         let worker = scope.spawn(|| serve_listener(session, local, pairing, TIMEOUT, &stop));
@@ -999,51 +1009,13 @@ fn run_browser(session: Session<'_>, profile: &str) -> Result<Completion> {
     })
 }
 
-fn launch_browser(origin: &str) -> Result<()> {
+fn launch_browser(browser: Browser, origin: &str) -> Result<()> {
     eprintln!("Complete the reVault passkey approval in your browser: {origin}");
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    {
-        use std::process::{Command, Stdio};
-        let name = if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        };
-        let mut child = Command::new(name)
-            .arg(origin)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| {
-                Error::Desktop(
-                    "Could not open the local browser. Check your desktop browser configuration.",
-                )
-            })?;
-        // The user's browser is independent of the short-lived listener. Reap
-        // the launcher without terminating an existing browser instance.
-        std::thread::spawn(move || {
-            let _ = child.wait();
-        });
-    }
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
-        let url: Vec<u16> = origin.encode_utf16().chain([0]).collect();
-        let verb: Vec<u16> = "open".encode_utf16().chain([0]).collect();
-        let result = unsafe {
-            ShellExecuteW(
-                std::ptr::null_mut(),
-                verb.as_ptr(),
-                url.as_ptr(),
-                std::ptr::null(),
-                std::ptr::null(),
-                SW_SHOWNORMAL,
-            )
-        };
-        if result as isize <= 32 {
-            return Err(Error::Desktop("Could not open the local browser."));
+    if let Err(err) = browser.launch(origin) {
+        if !private_terminal() {
+            return Err(err);
         }
+        eprintln!("{err} Open the URL above manually in a compatible browser, or cancel.");
     }
     Ok(())
 }
@@ -1057,15 +1029,37 @@ pub fn enrol(
     profile: &str,
     label: &str,
 ) -> Result<(Credential, Output, String)> {
+    enrol_with_browser(Browser::Default, salt, existing, profile, label)
+}
+
+pub fn enrol_with_browser(
+    browser: Browser,
+    salt: &[u8; 32],
+    existing: &[Credential],
+    profile: &str,
+    label: &str,
+) -> Result<(Credential, Output, String)> {
     let operation = format!("Register and verify browser passkey {label}");
     let session = Session::new(salt, existing, profile, &operation, None, true)?;
-    let done = run_browser(session, profile)?;
+    let done = run_browser(browser, session, profile)?;
     Ok((
         done.credential.ok_or_else(invalid)?,
         done.output,
         done.confirmation.ok_or_else(invalid)?,
     ))
 }
+/// Application approval always requires native desktop confirmation, even with a TTY.
+pub fn unlock_desktop(
+    browser: Browser,
+    salt: &[u8; 32],
+    credentials: &[Credential],
+    profile: &str,
+    operation: &str,
+) -> Result<Output> {
+    let session = Session::new(salt, credentials, profile, operation, None, false)?;
+    Ok(run_desktop(browser, session, profile)?.output)
+}
+
 /// Verify a fresh UV + UP assertion from an explicitly eligible browser passkey.
 pub fn unlock(
     salt: &[u8; 32],
@@ -1074,8 +1068,26 @@ pub fn unlock(
     operation: &str,
     target: Option<&str>,
 ) -> Result<Output> {
+    unlock_with_browser(
+        Browser::Default,
+        salt,
+        credentials,
+        profile,
+        operation,
+        target,
+    )
+}
+
+pub fn unlock_with_browser(
+    browser: Browser,
+    salt: &[u8; 32],
+    credentials: &[Credential],
+    profile: &str,
+    operation: &str,
+    target: Option<&str>,
+) -> Result<Output> {
     let session = Session::new(salt, credentials, profile, operation, target, false)?;
-    Ok(run_browser(session, profile)?.output)
+    Ok(run_browser(browser, session, profile)?.output)
 }
 
 #[cfg(test)]

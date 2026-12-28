@@ -865,7 +865,7 @@ export class ProfileSigningPublicKey extends OwnedHandle {
 }
 
 /** Independent unlock or persistent passphrase enrolment. */
-export const ProfileOperation = Object.freeze({ Unlock: 0, CreateKeyPair: 1, CreatePassword: 2, ProtectKeyPair: 3, ProtectPassword: 4, DesktopApproval: 5 });
+export const ProfileOperation = Object.freeze({ Unlock: 0, CreateKeyPair: 1, CreatePassword: 2, ProtectKeyPair: 3, ProtectPassword: 4, DesktopApproval: 5, DesktopApprovalWithLabel: 6 });
 /** Local Profile access. Close each Lockbox independently. */
 export class ProtectedProfile extends OwnedHandle {
   /** Release the credential. */

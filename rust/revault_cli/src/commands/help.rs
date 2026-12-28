@@ -92,7 +92,7 @@ pub(crate) fn command(verbose: bool) -> Command {
         )
         .arg(
             Arg::new("fido-key").long("authorise-with").alias("fido-key").global(true).value_name("EXISTING_LABEL")
-                .help("Require this enrolled security key or browser passkey to unlock the Profile. Required when eligible providers are mixed. If only one provider is eligible, any of its eligible credentials may approve."),
+                .help("Require this enrolled security key or passkey to unlock the Profile. Required when eligible providers are mixed. Select a label when saved browsers differ. With one provider and matching browser preferences, any of its eligible credentials may approve."),
         )
         .arg(
             Arg::new("key")
@@ -428,7 +428,7 @@ Global options:
     --verbose        Show detailed command forms and advanced options.
     --vault NAME     Select a Vault by name or directory for one command.
     --profile NAME  Select a key-pair Profile for one command.
-    --authorise-with LABEL  Require this enrolled security key or browser passkey to unlock the Profile. Required when eligible providers are mixed.
+    --authorise-with LABEL  Require this enrolled security key or passkey to unlock the Profile. Required when eligible providers are mixed.
 -h, --help           Print this usage information.
 -V, --version        Print version information.
 

@@ -25,11 +25,16 @@ pub unsafe extern "C" fn vault_profile_unlock(
         revault_vault_api::validate_vault_record_name(name)?;
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         if operation == 5 && credential_len == 0 {
-            return approve(vault, name);
+            return approve(vault, name, None);
         }
         let raw = unsafe { input(credential, credential_len) }
             .filter(|s| !s.is_empty())
             .ok_or_else(invalid)?;
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        if operation == 6 {
+            let label = std::str::from_utf8(raw).map_err(|_| invalid())?;
+            return approve(vault, name, Some(label));
+        }
         let secret = SecretString::try_from_slice(raw)?;
         match operation {
             0 => {}
@@ -64,12 +69,46 @@ pub unsafe extern "C" fn vault_profile_unlock(
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-fn approve(vault: &VaultDirectoryHandle, name: &str) -> LockboxResult<ProtectedProfile> {
+fn select_provider(
+    names: &[String],
+    providers: &[revault_vault_api::FidoProvider],
+    label: Option<&str>,
+) -> LockboxResult<Vec<usize>> {
+    if names.len() != providers.len() {
+        return Err(Error::InvalidInput("Invalid FIDO2 metadata".into()));
+    }
+    let indices: Vec<_> = names
+        .iter()
+        .enumerate()
+        .filter(|(_, name)| label.is_none_or(|l| l == name.as_str()))
+        .map(|(i, _)| i)
+        .collect();
+    let Some(&first) = indices.first() else {
+        return Err(Error::InvalidInput(
+            "No matching enrolled FIDO2 credential".into(),
+        ));
+    };
+    if (label.is_some() && indices.len() != 1)
+        || indices.iter().any(|&i| providers[i] != providers[first])
+    {
+        return Err(Error::InvalidOperation(
+            "Select one credential with DesktopApprovalWithLabel".into(),
+        ));
+    }
+    Ok(indices)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+fn approve(
+    vault: &VaultDirectoryHandle,
+    name: &str,
+    label: Option<&str>,
+) -> LockboxResult<ProtectedProfile> {
     use revault_authenticator::{self as native, Verification};
     let info = vault.protected_unlock_info(name)?;
     let action = "Unlock Profile for application access for up to five minutes";
     let failure = |err: native::Error| Error::InvalidOperation(err.to_string());
-    if info.desktop_pin {
+    if info.desktop_pin && label.is_none() {
         let pin = native::desktop::profile_pin(name, action, None).map_err(failure)?;
         return vault.unlock_desktop_pin(name, &pin);
     }
@@ -82,26 +121,101 @@ fn approve(vault: &VaultDirectoryHandle, name: &str) -> LockboxResult<ProtectedP
             "Windows requires a verified security key".into(),
         ));
     }
-    let devices = info
-        .devices
-        .into_iter()
-        .map(|key| native::Credential {
-            id: key.id,
-            public_key: key.public_key,
+    use revault_vault_api::FidoProvider;
+    let indices = select_provider(&info.names, &info.providers, label)?;
+    let provider = &info.providers[indices[0]];
+    let devices = indices
+        .iter()
+        .map(|&i| {
+            let key = &info.devices[i];
+            native::Credential {
+                id: key.id.clone(),
+                public_key: key.public_key.clone(),
+            }
         })
         .collect::<Vec<_>>();
-    let pin = native::desktop::approve(name, action, None, verified).map_err(failure)?;
-    let verification = if verified {
-        Verification::Verified(pin.as_deref().map(String::as_str))
-    } else {
-        Verification::Touch
+    let description = label.map(|l| format!("{action} (label: {l})"));
+    let action = description.as_deref().unwrap_or(action);
+    let response = match provider {
+        FidoProvider::Browser { rp_id } if verified && rp_id == native::browser::RP_ID => {
+            let mut choice = None;
+            for key in &devices {
+                let saved = native::browser::Browser::saved(&key.id).map_err(failure)?;
+                if choice.is_some_and(|b| b != saved) {
+                    return Err(Error::InvalidOperation(
+                        "Browser choices differ. Use DesktopApprovalWithLabel".into(),
+                    ));
+                }
+                choice = Some(saved);
+            }
+            native::browser::unlock_desktop(
+                choice.unwrap_or_default(),
+                &info.salt,
+                &devices,
+                name,
+                action,
+            )
+            .map_err(failure)?
+        }
+        FidoProvider::WindowsPlatform if verified => {
+            native::platform_passkey::available().map_err(failure)?;
+            native::desktop::confirm(name, action, "Profile access").map_err(failure)?;
+            native::platform_passkey::unlock(&info.salt, &devices).map_err(failure)?
+        }
+        FidoProvider::SecurityKey => {
+            let pin = native::desktop::approve(name, action, None, verified).map_err(failure)?;
+            let verification = if verified {
+                Verification::Verified(pin.as_deref().map(String::as_str))
+            } else {
+                Verification::Touch
+            };
+            let run = || native::unlock_any(verification, &info.salt, &devices);
+            #[cfg(target_os = "linux")]
+            let response = native::desktop::with_touch_prompt(name, run).map_err(failure)?;
+            #[cfg(not(target_os = "linux"))]
+            let response = run().map_err(failure)?;
+            response
+        }
+        _ => {
+            return Err(Error::InvalidOperation(
+                "Invalid passkey policy or relying party".into(),
+            ))
+        }
     };
-    let run = || native::unlock_any(verification, &info.salt, &devices);
-    #[cfg(target_os = "linux")]
-    let response = native::desktop::with_touch_prompt(name, run).map_err(failure)?;
-    #[cfg(not(target_os = "linux"))]
-    let response = run().map_err(failure)?;
     vault.unlock_fido_profile(name, &SecretString::try_from_slice(&*response)?)
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos", windows)))]
+#[test]
+fn desktop_approval_requires_an_unambiguous_provider() {
+    use revault_vault_api::FidoProvider as Provider;
+    let names = ["key".to_owned(), "web".to_owned(), "local".to_owned()];
+    let providers = [
+        Provider::SecurityKey,
+        Provider::browser(),
+        Provider::WindowsPlatform,
+    ];
+    assert!(select_provider(&names, &providers, None).is_err());
+    assert!(select_provider(&names, &providers, Some("unknown")).is_err());
+    for (i, label) in names.iter().enumerate() {
+        assert_eq!(
+            select_provider(&names, &providers, Some(label)).unwrap(),
+            [i]
+        );
+    }
+    assert_eq!(
+        select_provider(
+            &names,
+            &[
+                Provider::SecurityKey,
+                Provider::SecurityKey,
+                Provider::SecurityKey
+            ],
+            None
+        )
+        .unwrap(),
+        [0, 1, 2]
+    );
 }
 
 /// Release a Profile without closing independently opened Lockboxes.

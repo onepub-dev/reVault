@@ -115,10 +115,28 @@ The CLI talks to the key directly or through the operating system. You do not ne
 
 On Linux and macOS the key must support CTAP PIN protocol 1. Use the default PIN and touch mode if you need Windows access. Windows refuses a touch-only Profile. Before relying on a second computer, test the key there with `verify`.
 
+## Choosing a FIDO2 provider
+
+Use `--provider security-key` for an external security key. This is the default. Existing security keys from released versions need no changes. Use `browser` to approve in a browser or `platform` to request a supported OS authenticator directly. reVault never switches providers automatically.
+
+### Windows platform passkeys (preview)
+
+On Windows, check the provider choices in `lbx vault profiles work fido2 add --help`. Windows must report a user-verifying platform authenticator. This check alone cannot establish PRF support. Test with a disposable Profile and a separately verified security key named `everyday`.
+
+```bash
+lbx vault profiles work fido2 add local --provider platform --authorise-with everyday
+lbx vault profiles work fido2 verify local
+lbx vault profiles work fido2 verify everyday
+```
+
+Approve the registration and both verification requests. reVault requires matching PRF output from two fresh assertions. If Windows declines, a prompt is cancelled or the secret cannot be verified, the Profile stays unchanged. Windows might retain an unused credential. Physical qualification is pending.
+
+Direct platform enrolment is unavailable in the standalone macOS and Linux CLI. You can separately enrol a compatible browser passkey. A platform or browser passkey does not prove that you have another physical key. Keep offline recovery for a passkey-only Profile.
+
 ## Browser passkeys (preview)
 
 {% hint style="warning" %}
-Browser passkeys are a separate, unreleased provider. Check for `--provider browser` in your CLI help. Real browser/provider and operating-system qualification remains pending. Use a native physical key for production signing until you have validated your chosen provider and recovery route.
+Browser passkeys are a separate, unreleased provider. Check for `--provider browser` in your CLI help. Real browser/provider and operating-system qualification remains pending. Use an external security key for production signing until you have validated your chosen provider and recovery route.
 {% endhint %}
 
 Use a browser that supports WebAuthn ES256, user verification and the **PRF** extension. Ordinary passkey sign-in support alone is insufficient. reVault opens a local page at `http://session-<random>.revault.localhost:<temporary-port>` (the passkey RP remains `revault.localhost`); it does not send your PRF or Vault contents to a web service. The browser or passkey manager you choose may synchronise credentials using its own account, or offer a phone as an optional authenticator. Neither a phone nor a cloud account is required by reVault itself. Do not approve a passkey prompt you did not initiate.
@@ -131,9 +149,21 @@ lbx vault profiles work fido2 verify laptop
 lbx vault profiles work verify --recover
 ```
 
+At enrolment, press Enter for the system default, choose a listed browser, or enter `manual` to open the displayed URL yourself on this computer. Enter `q` to cancel. reVault remembers the choice in your local user account for this credential, even if you rename the label. Another computer starts with its own default.
+
+To choose again, run the first command below. To reset the preference, use the second. Verify access after a change.
+
+```bash
+lbx vault profiles work fido2 browser laptop
+lbx vault profiles work fido2 browser laptop default
+lbx vault profiles work fido2 verify laptop
+```
+
+Changing browsers leaves the Vault untouched. The new browser must access the same passkey and supply its PRF output. If a saved browser is unavailable, choose another browser or use manual opening. If PRF fails, repeat the browser selection command. When credentials have different browser choices, use `--authorise-with LABEL`.
+
 reVault displays the exact local browser URL and a one-time **16-character pairing code** in the original private terminal or native desktop dialog. Type that code into the generic page within 90 seconds. This prevents another local OS account from claiming the request or seeing Profile details just by finding its loopback port. The page has no access details until you pair it. Check that the address matches the native URL, and do not send the pairing code anywhere else. If a native dialog remains open, confirm it too; cancellation there denies the request. Then read the Profile, operation, target and requesting-process details on the paired page. Select **Approve**, register the passkey, then verify it with the browser. Its own biometric/PIN/user-verification UI appears; do not enter your passkey PIN, recovery code or Vault password into the page or terminal confirmation prompt. Type the second, short public **enrolment confirmation code** displayed in the browser into the original private reVault terminal. This is different from the secret pairing code, and confirms the browser ceremony you just initiated. Save the separate recovery code when reVault prompts; a new browser-only Profile must have offline recovery. No Profile changes are saved if you cancel before final submission, refuse, or enter the wrong confirmation code. The final approval submission cannot be revoked in the browser; if the browser loses the response, check your original reVault terminal rather than assuming cancellation. The local listener times out; if you close the tab without cancelling, the request expires. The terminal confirmation expires after two minutes; Ctrl+C also cancels.
 
-To add a browser passkey to an existing PIN-verified native-device Profile:
+To add a browser passkey to an existing PIN-verified security key Profile:
 
 ```bash
 lbx vault profiles production fido2 add laptop --provider browser --authorise-with everyday
@@ -144,9 +174,9 @@ lbx vault profiles production fido2 rename laptop travel --authorise-with everyd
 lbx vault profiles production fido2 remove travel --authorise-with everyday
 ```
 
-The label selects an existing provider rather than changing the underlying credential. Renaming a label does not rename the passkey in your browser/provider. Removing an enrolment removes the local Vault slot, not the provider’s stored passkey. A cancelled enrolment might have already created an unused passkey in the provider; remove it there if needed. Mixed native/browser Profiles require an explicit authoriser when more than one provider is eligible; there is no automatic fallback from a rejected browser assertion to a hardware key. Browser credentials require user verification, so `--touch-only` cannot enroll one. A browser-only Profile cannot use a second potentially synced passkey instead of offline recovery. To replace lost browser access via the recovery code, run `lbx vault profiles work protect fido2 --provider browser --recover --label replacement`, then verify it and make a fresh full Vault backup.
+The label selects an existing provider rather than changing the underlying credential. Renaming a label does not rename the passkey in your browser/provider. Removing an enrolment removes the local Vault slot, not the provider’s stored passkey. A cancelled enrolment might have already created an unused passkey in the provider; remove it there if needed. Mixed-provider Profiles require an explicit authoriser when more than one provider is eligible; there is no automatic fallback from a rejected browser assertion to a hardware key. Browser credentials require user verification, so `--touch-only` cannot enroll one. A browser-only Profile cannot use a second potentially synced passkey instead of offline recovery. To replace lost browser access via the recovery code, run `lbx vault profiles work protect fido2 --provider browser --recover --label replacement`, then verify it and make a fresh full Vault backup.
 
-Browser passkeys and locally approved physical keys are separate credential types. A browser passkey might move between devices or be copied by its provider; enrolment does not establish a device-bound hardware key, the separation of two physical devices, or a protected signing transaction. Old Vault backups retain the credentials they had when made. New Vault records containing a browser credential require a CLI that understands browser provider metadata; older builds refuse them rather than silently treating browser credentials as native keys. Keep your recovery code separate from the Vault backup and retain a compatible CLI.
+Browser passkeys and locally approved physical keys are separate credential types. A browser passkey might move between devices or be copied by its provider; enrolment does not establish a device-bound hardware key, the separation of two physical devices, or a protected signing transaction. Old Vault backups retain the credentials they had when made. New Vault records containing a browser credential require a CLI that understands browser provider metadata; older builds refuse them rather than silently treating browser credentials as security keys. Keep your recovery code separate from the Vault backup and retain a compatible CLI.
 
 Only approve in your own trusted browser and user session. The local browser, extensions, passkey provider, OS and other processes with sufficient local privileges are in the trust boundary. Another unprivileged local account can find the generic page or cause denial of service, but cannot obtain Profile metadata or callback authority without the pairing code. Use a private OS account/container and a trusted terminal or desktop; a hostile local process that can read your terminal or observe loopback traffic is outside this protection boundary. An approval allows a process to obtain software-held keys for that command; it does not guarantee what the process subsequently does with plaintext. For more detail, see the browser-passkey security design and qualification notes in the repository.
 
@@ -173,7 +203,7 @@ On Linux, the recovery dialog offers **Save to file** and **Copy with Profile na
 
 Selecting the button confirms that you saved the code. reVault cannot check where you stored it. To check the saved copy independently, run `lbx vault profiles production verify --recover` with your Profile name.
 
-Use `fido2` to manage the native security keys and browser passkeys that unlock a Profile. Use `keys` to manage its cryptographic keys, including exporting the public key. Register another physical key for each backup you want. After registering the backup, approve its addition to the Profile with an enrolled key and verify the backup. Keep at least one key in a separate location.
+Use `fido2` to manage the security keys and passkeys that unlock a Profile. Use `keys` to manage its cryptographic keys, including exporting the public key. Register another physical key for each backup you want. After registering the backup, approve its addition to the Profile with an enrolled key and verify the backup. Keep at least one key in a separate location.
 
 ```bash
 lbx vault fido2 add backup
@@ -191,7 +221,7 @@ A label identifies an enrolment within a Profile. It defaults to `primary` and m
 
 ### Choose a key
 
-When adding a device, put the new label after `add`. Use `--authorise-with` to choose which enrolled device must approve the change. If you omit it, any eligible enrolled device of the same provider can approve. If both native and browser credentials are eligible, select a label explicitly.
+When adding a device, put the new label after `add`. Use `--authorise-with` to choose which enrolled device must approve the change. If you omit it, any eligible enrolled device of the same provider can approve. If multiple providers are eligible, select a label explicitly.
 
 ```bash
 lbx vault profiles production fido2 add backup --authorise-with everyday
@@ -249,7 +279,7 @@ Use `--profile production` at creation to choose the signing owner. When the CLI
 
 Use `--profile NAME` to test a particular recipient, to resolve an ambiguous read or when the Vault has no matching owner record. This can happen with a Lockbox created on another computer. Selecting another recipient does not transfer ownership. In a grant, use `profile:production` or `contact:production` to resolve a name collision.
 
-Omit `--authorise-with` to use any eligible key when they all use the same provider. Select an enrolled label explicitly when native and browser providers are both eligible. reVault remembers the verification policy. It keeps the protected keys and resulting content key out of the [Session Agent](../../sessions-and-automation/session-management/revault-session-agent.md).
+Omit `--authorise-with` to use any eligible key when they all use the same provider. Select an enrolled label explicitly when multiple providers are eligible. reVault remembers the verification policy. It keeps the protected keys and resulting content key out of the [Session Agent](../../sessions-and-automation/session-management/revault-session-agent.md).
 
 Each additional recipient or password slot provides another route to the content. An owner can grant access with `lbx shared.lbox access grant production`. This leaves the original owner and other recipients in place. Use `lbx vault profiles production keys export production.pub` to share only the public key. Keep private backups separate.
 

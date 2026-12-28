@@ -1533,13 +1533,18 @@ fn list_profiles_with_format(format: OutputFormat) -> CliResult<()> {
             "key-pair"
         };
         let protection = if let Some(info) = protected {
+            let platform_count = info
+                .providers
+                .iter()
+                .filter(|p| matches!(p, revault_vault_api::FidoProvider::WindowsPlatform))
+                .count();
             let browser_count = info
                 .providers
                 .iter()
                 .filter(|provider| provider.is_browser())
                 .count();
             let method = match info.policy {
-                Some(revault_vault_api::FidoPolicy::Pin) if browser_count > 0 => {
+                Some(revault_vault_api::FidoPolicy::Pin) if browser_count + platform_count > 0 => {
                     "FIDO2 user verification"
                 }
                 None if info.desktop_pin => "Profile PIN",
@@ -1549,13 +1554,22 @@ fn list_profiles_with_format(format: OutputFormat) -> CliResult<()> {
             };
             format!(
                 "{method}{}{}",
-                if browser_count > 0 {
-                    format!(
-                        ", {} native, {} browser passkey{} (may sync)",
-                        info.devices.len() - browser_count,
-                        browser_count,
-                        if browser_count == 1 { "" } else { "s" }
-                    )
+                if browser_count + platform_count > 0 {
+                    let mut summary = format!(
+                        ", {} security key(s)",
+                        info.devices.len() - browser_count - platform_count
+                    );
+                    if browser_count > 0 {
+                        summary.push_str(&format!(
+                            ", {browser_count} browser passkey{} (may sync)",
+                            if browser_count == 1 { "" } else { "s" }
+                        ));
+                    }
+                    if platform_count > 0 {
+                        summary
+                            .push_str(&format!(", {platform_count} Windows platform passkey(s)"));
+                    }
+                    summary
                 } else {
                     match info.devices.len() {
                         0 => String::new(),

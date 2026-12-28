@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Route desktop approval to the enrolled security key, browser or Windows
+  platform provider. Use `DesktopApprovalWithLabel` with a UTF-8 enrolment
+  label for mixed Profiles. Existing operation numbers are unchanged.
+
 - Raise the source-build requirement for the Rust facade and active native
   carriers to Rust 1.95 for the native rind cryptography migration. Prebuilt
   binding users do not need to install Rust. The provider change preserves the

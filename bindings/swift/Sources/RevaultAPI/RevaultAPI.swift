@@ -1580,7 +1580,7 @@ public final class Vault: OwnedHandle {}
 
 /// Independent unlock or persistent passphrase enrolment.
 public enum ProfileOperation: UInt32 {
-    case unlock, createKeyPair, createPassword, protectKeyPair, protectPassword, desktopApproval
+    case unlock, createKeyPair, createPassword, protectKeyPair, protectPassword, desktopApproval, desktopApprovalWithLabel
 }
 /// Local credential access. Close each opened file separately.
 public final class ProtectedProfile: OwnedHandle {

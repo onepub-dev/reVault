@@ -32,7 +32,7 @@ pub(super) fn resolve<'a>(
     let mut found = None;
     for ((label, credential), provider) in info.names.iter().zip(&info.devices).zip(&info.providers)
     {
-        if label == selector || (!provider.is_browser() && dir.owner(credential) == Some(selector))
+        if label == selector || (!provider.is_passkey() && dir.owner(credential) == Some(selector))
         {
             if found.is_some() {
                 return Err(cli_error(
@@ -50,6 +50,7 @@ struct Coverage {
     linked: BTreeMap<String, String>,
     pending: Vec<String>,
     browser: Vec<String>,
+    platform: Vec<String>,
     recovery: bool,
 }
 fn inventory(vault: &VaultDirectory, dir: &DeviceDirectory) -> CliResult<Vec<Coverage>> {
@@ -62,7 +63,12 @@ fn inventory(vault: &VaultDirectory, dir: &DeviceDirectory) -> CliResult<Vec<Cov
         let mut linked = BTreeMap::new();
         let mut pending = Vec::new();
         let mut browser = Vec::new();
+        let mut platform = Vec::new();
         for ((key, label), provider) in info.devices.iter().zip(info.names).zip(info.providers) {
+            if provider == FidoProvider::WindowsPlatform {
+                platform.push(label);
+                continue;
+            }
             if provider.is_browser() {
                 browser.push(label);
                 continue;
@@ -80,6 +86,7 @@ fn inventory(vault: &VaultDirectory, dir: &DeviceDirectory) -> CliResult<Vec<Cov
             linked,
             pending,
             browser,
+            platform,
             recovery: info.recovery,
         });
     }
@@ -133,11 +140,12 @@ pub(crate) fn run(args: &ArgMatches) -> CliResult<()> {
                 ""
             };
             println!(
-                "{}  linked [{}]  missing [{missing}]  unlinked [{}]  browser [{}]  recovery {}{warning}",
+                "{}  linked [{}]  missing [{missing}]  unlinked [{}]  browser [{}]  platform [{}]  recovery {}{warning}",
                 row.profile,
                 linked,
                 row.pending.join(", "),
                 row.browser.join(", "),
+                row.platform.join(", "),
                 if row.recovery { "yes" } else { "no" }
             );
         }
@@ -225,19 +233,20 @@ fn remove(
             );
         }
         if let Some(label) = row.linked.get(name) {
-            let native = row.linked.len() - 1 + row.pending.len();
-            let remaining = native + row.browser.len() + usize::from(row.recovery);
+            let security_keys = row.linked.len() - 1 + row.pending.len();
+            let remaining =
+                security_keys + row.browser.len() + row.platform.len() + usize::from(row.recovery);
             println!(
                 "Remove {name} from {} (label {label}). {remaining} remaining unlock routes.",
                 row.profile
             );
-            blocked |= remaining < 2 || (native == 0 && !row.recovery);
+            blocked |= remaining < 2 || (security_keys == 0 && !row.recovery);
             affected.push((&row.profile, label));
         }
     }
     if blocked {
         return Err(cli_error(
-            "Add a replacement first. Each Profile must retain two unlock routes, including a native key or offline recovery.",
+            "Add a replacement first. Each Profile must retain two unlock routes, including a security key or offline recovery.",
         ));
     }
     if !confirm {
@@ -273,7 +282,7 @@ pub(crate) fn migrate_v3(vault: &VaultDirectory) -> CliResult<()> {
         let info = vault.protected_unlock_info(&profile)?;
         let Some(policy) = info.policy else { continue };
         for ((label, key), provider) in info.names.iter().zip(&info.devices).zip(&info.providers) {
-            if provider.is_browser() {
+            if provider.is_passkey() {
                 continue;
             }
             let directory = vault.device_directory()?;

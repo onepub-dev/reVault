@@ -305,11 +305,13 @@ umask 077
 tmp=$(mktemp "$REVAULT_TEST_VIRTUAL_CLI/request.XXXXXXXX")
 trap 'rm -f -- "$tmp"' EXIT
 printf '%s\n' "$1" > "$tmp"
+printf '%s\n' "${0##*/}" > "$REVAULT_TEST_VIRTUAL_CLI/launcher"
 ln -- "$tmp" "$REVAULT_TEST_VIRTUAL_CLI/request.ready"
 "#,
     )
     .unwrap();
     fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    std::os::unix::fs::symlink(&wrapper, bin.join("google-chrome")).unwrap();
     let original_path = std::env::var_os("PATH").expect("PATH required for test tools");
     let child_path =
         std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&original_path)))
@@ -349,6 +351,9 @@ ln -- "$tmp" "$REVAULT_TEST_VIRTUAL_CLI/request.ready"
             let mut pty = Pty::spawn(&mut cmd).unwrap();
             for (index, (browser, phase)) in phases.iter().enumerate() {
                 eprintln!("Disposable CLI phase {} for {args:?}", index + 1);
+                if index == 1 {
+                    pty.input_line("chrome").unwrap();
+                }
                 browsers[*browser].drive(root.path(), &mut pty, *phase);
             }
             assert!(
@@ -390,8 +395,29 @@ ln -- "$tmp" "$REVAULT_TEST_VIRTUAL_CLI/request.ready"
         None,
     );
 
+    let launcher = || fs::read_to_string(root.path().join("launcher")).unwrap();
+    assert_eq!(launcher().trim(), "google-chrome");
     let path = vault_home.join("vault/local-vault.lbox");
     let before = fs::read(&path).unwrap();
+    assert!(fs::read_dir(vault_home.join("state/revault/browser"))
+        .unwrap()
+        .any(|entry| fs::read(entry.unwrap().path()).unwrap() == b"chrome"));
+    cli(
+        &[
+            "vault", "profiles", PROFILE, "fido2", "browser", "second", "default",
+        ],
+        &[],
+        true,
+        None,
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    cli(
+        &["vault", "profiles", PROFILE, "fido2", "verify", "second"],
+        &[(1, Confirmation::None)],
+        true,
+        None,
+    );
+    assert_eq!(launcher().trim(), "xdg-open");
     cli(
         &[
             "vault",

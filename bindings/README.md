@@ -42,7 +42,24 @@ cannot be wiped by the binding.
 
 For a Profile already enrolled through the CLI, select `DesktopApproval` and
 supply zero credential bytes. On Linux, macOS and Windows, Rust requests the
-desktop PIN or a fresh assertion from an enrolled FIDO2 key. The approval
+desktop PIN or a fresh assertion from an enrolled security key, browser
+passkey or supported Windows platform passkey. Browser approval uses the
+local preference configured with `lbx vault profiles work fido2 browser LABEL`.
+When providers or preferred browsers differ, use `DesktopApprovalWithLabel`
+(operation 6) and supply the exact UTF-8 Profile enrolment label as the
+credential. The label selects one credential and never replaces approval.
+For example, with a Profile named `work` and a passkey labelled `laptop`,
+
+```python
+from revault_api import ProfileOperation, SecretString
+
+with SecretString("laptop") as label:
+    with vault.unlock_profile("work", label, operation=ProfileOperation.DESKTOP_APPROVAL_WITH_LABEL) as profile:
+        with profile.open_lockbox(path) as reader:
+            print(reader.get_variable("STATUS"))
+```
+
+The approval
 covers Profile access for up to five minutes. Close the Profile promptly.
 An open Lockbox retains its own key and file lock until closed. No Session
 Agent entry is created. The desktop PIN guards accidental use by local

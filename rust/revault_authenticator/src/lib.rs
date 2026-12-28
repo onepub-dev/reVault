@@ -56,6 +56,7 @@ pub use platform::capabilities;
 pub mod browser;
 pub mod desktop;
 pub mod machine;
+pub mod platform_passkey;
 
 fn check_auth_data(data: &[u8], verified: bool) -> Result<()> {
     if data.len() < 37
@@ -154,6 +155,10 @@ pub fn unlock_any(
     salt: &[u8; 32],
     credentials: &[Credential],
 ) -> Result<Output> {
+    platform::assert_key(policy, salt, &decode_allowed(credentials)?)
+}
+
+fn decode_allowed(credentials: &[Credential]) -> Result<Vec<Allowed>> {
     if credentials.is_empty() {
         return Err(Error::Parse("no eligible FIDO2 key"));
     }
@@ -168,7 +173,7 @@ pub fn unlock_any(
             CredentialPublicKey::from_cose_bytes(decode(&c.public_key)?)?,
         ));
     }
-    platform::assert_key(policy, salt, &allowed)
+    Ok(allowed)
 }
 
 #[cfg(test)]

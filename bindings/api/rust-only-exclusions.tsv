@@ -140,6 +140,7 @@ add_named_device	Native Profile enrolment builder. The ABI has no hardware chall
 add_named_device_with_provider	Native-only FIDO2 enrolment builder records the provider of a locally verified assertion.
 browser	Native-only browser FIDO2 provider constructor; the generic ABI has no WebAuthn assertion or PRF transport.
 is_browser	Native-only FIDO2 provider metadata; the generic ABI has no hardware or browser enrolment management.
+is_passkey	FIDO2 provider classification for Profile management outside the generic ABI.
 challenge	Native Profile enrolment builder. The ABI has no hardware challenge, desktop PIN or recovery secret transport.
 check_new_key	Native Profile enrolment builder. The ABI has no hardware challenge, desktop PIN or recovery secret transport.
 fido2	Native Profile enrolment builder. The ABI has no hardware challenge, desktop PIN or recovery secret transport.

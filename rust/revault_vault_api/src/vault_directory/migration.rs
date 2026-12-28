@@ -76,7 +76,7 @@ impl VaultDirectory {
         for name in self.list_protected_profiles()? {
             let info = self.protected_unlock_info(&name)?;
             for (device, provider) in info.devices.iter().zip(&info.providers) {
-                if provider.is_browser() {
+                if provider.is_passkey() {
                     continue;
                 }
                 let owner = directory.owner(device).ok_or_else(|| {

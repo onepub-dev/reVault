@@ -936,7 +936,7 @@ class Lockbox {
 };
 
 /** Select independent unlock or persistent passphrase enrolment. */
-enum class ProfileOperation : std::uint32_t { Unlock,CreateKeyPair,CreatePassword,ProtectKeyPair,ProtectPassword,DesktopApproval };
+enum class ProfileOperation : std::uint32_t { Unlock,CreateKeyPair,CreatePassword,ProtectKeyPair,ProtectPassword,DesktopApproval,DesktopApprovalWithLabel };
 /** Scoped native credential. Close each file independently. */
 class ProtectedProfile {
   friend class Vault;

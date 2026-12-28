@@ -1587,6 +1587,7 @@ class ProfileOperation(Enum):
     PROTECT_KEY_PAIR = 3
     PROTECT_PASSWORD = 4
     DESKTOP_APPROVAL = 5
+    DESKTOP_APPROVAL_WITH_LABEL = 6
 
 
 class ProtectedProfile(_OwnedHandle):

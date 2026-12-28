@@ -1,5 +1,5 @@
 //! Hardware operations shared by Profile commands and Vault migration.
-use revault_authenticator::{self as native, Credential, Verification};
+use revault_authenticator::{self as authenticator, Credential, Verification};
 use revault_vault_api::{FidoCredential, FidoPolicy, SecretString, VaultDirectory};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -8,13 +8,13 @@ pub(crate) fn request<T: Send>(
     operation: &str,
     target: Option<&str>,
     policy: FidoPolicy,
-    run: impl FnOnce(Verification<'_>) -> native::Result<T> + Send,
+    run: impl FnOnce(Verification<'_>) -> authenticator::Result<T> + Send,
 ) -> Result<T> {
     let verified = policy == FidoPolicy::Pin;
     if !verified && cfg!(windows) {
         return Err("Windows requires verified FIDO2 keys. Touch-only is unavailable".into());
     }
-    let pin = native::desktop::approve(name, operation, target, verified)?;
+    let pin = authenticator::desktop::approve(name, operation, target, verified)?;
     let verification = if verified {
         Verification::Verified(pin.as_deref().map(String::as_str))
     } else {
@@ -22,9 +22,10 @@ pub(crate) fn request<T: Send>(
     };
     #[cfg(target_os = "linux")]
     {
-        Ok(native::desktop::with_touch_prompt(name, move || {
-            run(verification)
-        })?)
+        Ok(authenticator::desktop::with_touch_prompt(
+            name,
+            move || run(verification),
+        )?)
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -33,7 +34,7 @@ pub(crate) fn request<T: Send>(
     }
 }
 
-pub(crate) fn native_key(key: &FidoCredential) -> Credential {
+pub(crate) fn authenticator_credential(key: &FidoCredential) -> Credential {
     Credential {
         id: key.id.clone(),
         public_key: key.public_key.clone(),
@@ -48,7 +49,7 @@ pub(crate) fn assertion(
     salt: &[u8; 32],
 ) -> Result<SecretString> {
     let output = request(profile, operation, None, policy, |v| {
-        native::unlock(v, salt, &native_key(key))
+        authenticator::unlock(v, salt, &authenticator_credential(key))
     })?;
     Ok(SecretString::try_from_slice(&*output)?)
 }
@@ -78,13 +79,13 @@ pub(crate) fn registered(
     return Err("Windows requires PIN verification. Choose a PIN-protected Profile.".into());
     #[cfg(not(windows))]
     {
-        let identity = native_key(dir.identity(name)?);
+        let identity = authenticator_credential(dir.identity(name)?);
         let (key, output) = request(
             profile,
             &format!("Enable touch-only access on {name} for this Profile"),
             None,
             FidoPolicy::Pin,
-            |v| native::enrol_touch(v, &identity, salt),
+            |v| authenticator::enrol_touch(v, &identity, salt),
         )?;
         let public = FidoCredential {
             id: key.id,

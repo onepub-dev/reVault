@@ -53,6 +53,11 @@ vault profiles production create --protect fido2
 vault profiles production create --protect fido2 --label everyday
 vault profiles production fido2 add backup
 vault profiles production fido2 add backup --authorise-with everyday
+vault profiles work fido2 browser laptop
+vault profiles work fido2 browser laptop default
+vault profiles work fido2 add local --provider platform --authorise-with everyday
+vault profiles work fido2 verify local
+vault profiles work fido2 verify everyday
 vault profiles production fido2 list
 vault profiles production fido2 ls
 vault profiles fido2 ls
